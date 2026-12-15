@@ -281,8 +281,11 @@ local function setup_buffer(buf)
     if nav.open_focus() then return end
     if not ops.follow() then vim.cmd('normal! +') end
   end, { buffer = buf, desc = '開く' })
+  -- Tab / Shift+Tab はリンクからリンクへ、] / [ はアウトライン（見出しから見出しへ）。別々の機能（2026-12-15 利用者）
   vim.keymap.set('n', '<Tab>', function() nav.jump(1) end, { buffer = buf, desc = '次のリンク' })
   vim.keymap.set('n', '<S-Tab>', function() nav.jump(-1) end, { buffer = buf, desc = '前のリンク' })
+  vim.keymap.set({ 'n', 'x' }, ']', function() nav.heading(1) end, { buffer = buf, nowait = true, desc = '次の見出し' })
+  vim.keymap.set({ 'n', 'x' }, '[', function() nav.heading(-1) end, { buffer = buf, nowait = true, desc = '前の見出し' })
   api.nvim_create_autocmd({ 'InsertLeave', 'BufLeave', 'FocusLost' }, {
     group = g, buffer = buf,
     callback = function() M.save(buf) end,
@@ -376,8 +379,9 @@ local function keys()
   map('n', 'gK', function() M.separator(3, true) end, { desc = '小区切り' })
   map('n', 'ga', M.name_block, { desc = 'ブロックの名前' })
   map('n', 'gA', M.name_sub, { desc = '小ブロックの名前' })
-  map('i', '<C-k>', function() M.separator(2, false) end, { desc = '区切り' })
-  map('i', '<C-l>', function() M.separator(3, false) end, { desc = '小区切り' })
+  -- Ctrl+K / Ctrl+L はノーマルでもインサートでも。押した時のモードのまま（2026-12-15 利用者）
+  map({ 'n', 'i' }, '<C-k>', function() M.separator(2, false) end, { desc = '区切り' })
+  map({ 'n', 'i' }, '<C-l>', function() M.separator(3, false) end, { desc = '小区切り' })
   map({ 'n', 'i' }, '<C-j>', M.journal_new_block, { desc = '今日の最後に区切り' })
   -- Ctrl+I（移動の履歴を進む）は Tab と別に残す。端末が両者を区別できる場合に効く
   map('n', '<C-i>', '<C-i>', { desc = '次の位置へ' })

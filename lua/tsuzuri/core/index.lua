@@ -54,7 +54,8 @@ function M.summarize(file, lines)
     end
     local body = body_lines(u.body_first, u.body_last)
     u.excerpt = text.excerpt(body)
-    u.search = table.concat(body, '\n'):lower() -- 検索用（英字は小文字にそろえる）
+    -- 検索用（英字は小文字にそろえる）。リンクは画面に見える名前だけ（行き先の「….md#…」で当たらないように）
+    u.search = (table.concat(body, '\n'):gsub('!?%[([^%]]*)%]%([^%)]*%)', '%1')):lower()
     note.units[#note.units + 1] = u
   end
   -- ノート自体（タイトルの関係の行と、先頭のブロック）

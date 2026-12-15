@@ -76,8 +76,13 @@ function M.open()
     for _, t in ipairs(body) do lines[#lines + 1] = t; owner[#lines] = x end
     if i < #list then lines[#lines + 1] = ''; owner[#lines] = x end
   end
-  vim.cmd("normal! m'")
   local name = 'tsuzuri://thread'
+  -- 終わった時に戻る所（連なりの中で開き直したときは、最初の所のまま）
+  local cur_buf = api.nvim_get_current_buf()
+  if api.nvim_buf_get_name(cur_buf) ~= vim.fn.fnamemodify(name, ':p') and not vim.b[cur_buf].tsuzuri_thread then
+    M.origin = { buf = cur_buf, pos = api.nvim_win_get_cursor(0) }
+  end
+  vim.cmd("normal! m'")
   local buf = vim.fn.bufnr(name)
   if buf == -1 then
     buf = api.nvim_create_buf(true, true)
@@ -105,6 +110,7 @@ function M.open()
       end
     end
   end
+  vim.b[buf].tsuzuri_thread = true
   M.owner = M.owner or {}
   M.owner[buf] = owner
   api.nvim_set_current_buf(buf)
@@ -116,7 +122,7 @@ function M.open()
       break
     end
   end
-  vim.b[buf].tsuzuri_help = { n = { 'Enter 開く', 'gR 今日にリプライ', 'gt タグ', 'V 選ぶ', 'BS 戻る' }, v = { 'gt タグ', 'Esc 戻る' } }
+  vim.b[buf].tsuzuri_help = { n = { 'Enter 開く', 'gR 今日にリプライ', 'gt タグ', 'V 選ぶ', 'q 終わる', 'BS 戻る' }, v = { 'gt タグ', 'Esc 戻る' } }
   require('tsuzuri.nvim.help').update()
 
   local o = { buffer = buf, nowait = true }
@@ -125,6 +131,18 @@ function M.open()
     local x = here()
     if x then ops.open_line(x.note.file, x.unit.line or x.unit.first) end
   end, o)
+  -- q / BS: 連なりを開いた元の画面・カーソルの位置へ戻る
+  local function back()
+    local o = M.origin
+    if o and api.nvim_buf_is_valid(o.buf) then
+      api.nvim_set_current_buf(o.buf)
+      pcall(api.nvim_win_set_cursor, 0, o.pos)
+    else
+      vim.cmd('normal! \15')
+    end
+  end
+  vim.keymap.set('n', 'q', back, o)
+  vim.keymap.set('n', '<BS>', back, o)
   vim.keymap.set('n', 'gR', function()
     local x = here()
     if x then ops.reply_today_to(x) end

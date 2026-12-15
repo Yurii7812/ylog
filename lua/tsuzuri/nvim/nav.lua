@@ -151,6 +151,28 @@ function M.on_cursor_moved(buf)
   if M.sel[buf] then M.clear(buf) end
 end
 
+--- ] / [: 次・前の見出し（# ・## ・###）へ。アウトラインの順に動く（コードの中の # は数えない）
+function M.heading(d)
+  local buf = api.nvim_get_current_buf()
+  if api.nvim_get_mode().mode:match('^[vV\22]') == nil then M.clear(buf) end
+  local doc = require('tsuzuri.core.parse').parse(require('tsuzuri.nvim.links').reveal(buf))
+  local rows = {}
+  for l, h in pairs(doc.headings) do
+    if h.level <= 3 then rows[#rows + 1] = l end
+  end
+  table.sort(rows)
+  local cur = api.nvim_win_get_cursor(0)[1]
+  local target
+  if d > 0 then
+    for _, l in ipairs(rows) do if l > cur then target = l; break end end
+  else
+    for i = #rows, 1, -1 do if rows[i] < cur then target = rows[i]; break end end
+  end
+  if not target then return end
+  vim.cmd("normal! m'")
+  api.nvim_win_set_cursor(0, { target, 0 })
+end
+
 function M.focused_virtual(buf)
   local st = M.sel[buf]
   return st and st.virtual

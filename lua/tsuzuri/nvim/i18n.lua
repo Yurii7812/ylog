@@ -10,6 +10,8 @@ local en = {
   ['gi Index'] = 'gi Index', ['Tab 次のリンク'] = 'Tab next link', ['Enter 開く'] = 'Enter open',
   ['BS 戻る'] = 'BS back', ['gA 小ブロックの名前'] = 'gA sub-block name', ['gT タグの編集'] = 'gT edit tags',
   ['gR 今日にリプライ'] = 'gR reply today', ['gC チェック'] = 'gC checkbox',
+  ['] 次の見出し'] = '] next heading', ['[ 前の見出し'] = '[ previous heading',
+  ['↑ あと'] = '↑', ['↓ あと'] = '↓', ['件'] = 'more', ['アウトライン'] = 'outline',
   ['za たたむ'] = 'za fold', ['gn 資料'] = 'gn material', ['gp 貼る'] = 'gp paste', ['資料'] = 'Materials', ['資料の名前: '] = 'Material name: ', ['資料「%s」を作りました（%d 行）'] = 'Created material "%s" (%d lines)', ['画像を取り出せませんでした'] = 'Could not read the image',
   ['書いている'] = 'WRITING', ['Ctrl+K 区切り'] = 'Ctrl+K block', ['Ctrl+L 小区切り'] = 'Ctrl+L sub-block',
   ['Ctrl+J 今日の最後に区切り'] = 'Ctrl+J new block today', ['Esc 戻る'] = 'Esc back',

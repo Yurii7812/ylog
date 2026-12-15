@@ -53,12 +53,33 @@ local function draw()
   local width = api.nvim_win_get_width(S.list)
   local height = api.nvim_win_get_height(S.list)
   local lines, rows = {}, {}
-  -- 下から積む: 良いもの（1番目）が一番下
+  -- 下から積む: 良いもの（1番目）が一番下。
+  -- 窓に入らないほど多いときは、選んでいる所が見えるように一部だけ出し、上下に「あと N 件」を出す
+  -- （全部の結果は S.items にある。↑↓・PageUp/PageDown で全部見られる）
   local n = #S.items
-  local pad = math.max(height - 1 - n, 0)
+  local room_rows = math.max(height - 1, 1)
+  local lo, hi = 1, n
+  local more_above, more_below = 0, 0
+  if n > room_rows then
+    S.off = S.off or 0
+    local cap = math.max(room_rows - 2, 1)
+    if S.sel - 1 < S.off then S.off = S.sel - 1 end
+    if S.sel > S.off + cap then S.off = S.sel - cap end
+    S.off = math.max(0, math.min(S.off, n - cap))
+    lo, hi = S.off + 1, math.min(S.off + cap, n)
+    more_above, more_below = n - hi, lo - 1
+  else
+    S.off = 0
+  end
+  local pad = math.max(room_rows - (hi - lo + 1) - (more_above > 0 and 1 or 0) - (more_below > 0 and 1 or 0), 0)
   for _ = 1, pad do lines[#lines + 1] = '' end
+  local info = {}
+  if more_above > 0 then
+    lines[#lines + 1] = i18n.t('↑ あと') .. ' ' .. more_above .. ' ' .. i18n.t('件')
+    info[#lines] = true
+  end
   local deco = {}
-  for i = n, 1, -1 do
+  for i = hi, lo, -1 do
     local it = S.items[i]
     local text, date, plen = row_text(it)
     local right = date and ('  ' .. date) or ''
@@ -74,6 +95,10 @@ local function draw()
     rows[#lines] = i
     deco[#lines] = { it = it, plen = plen, text = text, right = right }
   end
+  if more_below > 0 then
+    lines[#lines + 1] = i18n.t('↓ あと') .. ' ' .. more_below .. ' ' .. i18n.t('件')
+    info[#lines] = true
+  end
   lines[#lines + 1] = PROMPT .. S.query
   S.rows = rows
   -- 入力欄の行は、打っている途中（日本語入力）を壊さないように書き換えない
@@ -83,6 +108,9 @@ local function draw()
     api.nvim_buf_set_lines(S.buf, -1, -1, false, { lines[#lines] })
   end
   api.nvim_buf_clear_namespace(S.buf, ns, 0, -1)
+  for row in pairs(info) do
+    api.nvim_buf_set_extmark(S.buf, ns, row - 1, 0, { end_col = #lines[row], hl_group = 'TsuzuriHelp' })
+  end
   local words = S.words or {}
   for row, d in pairs(deco) do
     local r0 = row - 1
@@ -115,8 +143,9 @@ local function draw()
     end
   end
   -- 入力欄の右に範囲
-  local scope = i18n.t(S.scope == 'note' and 'このノート' or '全部')
-  api.nvim_buf_set_extmark(S.buf, ns, #lines - 1, 0, { virt_text = { { scope, 'TsuzuriHelp' } }, virt_text_pos = 'right_align' })
+  local scope = i18n.t(S.query == '' and 'アウトライン' or (S.scope == 'note' and 'このノート' or '全部'))
+  local count = n .. ' ' .. i18n.t('件')
+  api.nvim_buf_set_extmark(S.buf, ns, #lines - 1, 0, { virt_text = { { count .. '  ' .. scope, 'TsuzuriHelp' } }, virt_text_pos = 'right_align' })
   -- 一番下が見えるように
   api.nvim_win_call(S.list, function() vim.cmd('normal! zb') end)
 end
@@ -137,14 +166,22 @@ local function preview()
     if it.kind == 'group' then
       require('tsuzuri.nvim.views').open_group(it.note.file, { preview = true })
     else
-      vim.cmd('keepjumps keepalt edit ' .. vim.fn.fnameescape(store.path(it.note.file)))
+      -- 同じノートなら開き直さない（:edit はファイルを読み直してしまう）
+      local path = store.path(it.note.file)
+      if api.nvim_buf_get_name(0) ~= path then
+        vim.cmd('keepjumps keepalt edit ' .. vim.fn.fnameescape(path))
+      end
       local line = it.unit.line or it.unit.first or 1
       -- 本文に当たったなら、当たった行へ
       if S.words and #S.words > 0 and not it.title_hit then
         local lines = api.nvim_buf_get_lines(0, it.unit.first - 1, it.unit.stop, false)
-        for i, l in ipairs(lines) do
-          if l:lower():find(S.words[1], 1, true) then line = it.unit.first + i - 1; break end
+        local found
+        for _, w in ipairs(S.words) do
+          for i, l in ipairs(lines) do
+            if l:lower():find(w, 1, true) then found = math.min(found or math.huge, i); break end
+          end
         end
+        if found then line = it.unit.first + found - 1 end
       end
       pcall(api.nvim_win_set_cursor, 0, { line, 0 })
       vim.cmd('normal! zz')
@@ -165,6 +202,14 @@ local function refresh()
   if S.scope == 'note' or S.query:match('^%s*$') then opts.file = S.origin_file end
   S.items, S.words = idx:search(S.query, opts)
   S.sel = 1
+  S.off = 0
+  -- 検索語が空（アウトライン）なら、今いる単位を選んでおく
+  if S.query:match('^%s*$') and S.origin_line then
+    for i, it in ipairs(S.items) do
+      local u = it.unit
+      if S.origin_line >= (u.first or 1) and S.origin_line <= (u.stop or u.first or 1) then S.sel = i end
+    end
+  end
   draw()
   preview()
 end
@@ -174,6 +219,11 @@ local function move(d)
   S.sel = math.max(1, math.min(#S.items, S.sel + d))
   draw()
   preview()
+end
+
+local function page(d)
+  local h = valid(S.list) and api.nvim_win_get_height(S.list) or 10
+  move(d * math.max(h - 3, 1))
 end
 
 --- 閉じて、元の窓に戻る。then_fn は元の窓で動かすもの
@@ -200,6 +250,14 @@ end
 local function open_selected()
   local it = current()
   if not it then return end
+  -- 検索語が空（このノートのアウトライン）・このノートの中の当たり: 元の窓のまま、その所へ
+  if S.goto_line and it.kind ~= 'group' and it.note.file == S.origin_file then
+    local s = S
+    return M.close(function()
+      vim.cmd("normal! m'")
+      s.goto_line(it.unit.line or it.unit.first)
+    end)
+  end
   M.close(function()
     if it.kind == 'group' then
       require('tsuzuri.nvim.views').open_group(it.note.file)
@@ -265,12 +323,27 @@ function M.open()
   ops.save_current()
   local origin_win = api.nvim_get_current_win()
   local origin_buf = api.nvim_get_current_buf()
+  local pos = api.nvim_win_get_cursor(origin_win)
   S = {
     origin_win = origin_win, origin_buf = origin_buf,
-    origin_pos = api.nvim_win_get_cursor(origin_win),
+    origin_pos = pos,
     origin_file = store.file_of_buf(origin_buf),
+    origin_line = pos[1],
     query = '', scope = 'all', sel = 1, items = {},
+    goto_line = function(l)
+      if valid(origin_win) then pcall(api.nvim_win_set_cursor, origin_win, { l, 0 }) end
+    end,
   }
+  -- go の中: 今の日のノートを相手にし、行は go の画面の行に直す
+  local go = require('tsuzuri.nvim.go')
+  if go.state[origin_buf] then
+    local file, fline = go.file_pos(origin_buf, pos[1])
+    S.origin_file, S.origin_line = file, fline
+    S.goto_line = function(l)
+      local row = go.buf_line(origin_buf, file, l)
+      if row and valid(origin_win) then pcall(api.nvim_win_set_cursor, origin_win, { row, 0 }) end
+    end
+  end
   -- 新しいタブ: 右は今のノート、左に一覧
   vim.cmd('tab split')
   S.tab = api.nvim_get_current_tabpage()
@@ -279,6 +352,7 @@ function M.open()
   vim.bo[buf].buftype = 'nofile'
   vim.bo[buf].bufhidden = 'wipe'
   S.buf = buf
+  local LIST = LIST_HELP
   local width = math.max(30, math.floor(vim.o.columns * 0.42))
   vim.cmd('topleft vertical ' .. width .. 'split')
   S.list = api.nvim_get_current_win()
@@ -287,7 +361,7 @@ function M.open()
   wo.wrap = false; wo.number = false; wo.relativenumber = false; wo.cursorline = false
   wo.signcolumn = 'no'; wo.foldcolumn = '0'; wo.list = false; wo.winfixwidth = true
   api.nvim_buf_set_lines(buf, 0, -1, false, { PROMPT })
-  vim.b[buf].tsuzuri_help = { n = LIST_HELP, i = INPUT_HELP }
+  vim.b[buf].tsuzuri_help = { n = LIST, i = INPUT_HELP }
 
   local o = { buffer = buf, nowait = true }
   local map = vim.keymap.set
@@ -313,6 +387,12 @@ function M.open()
   map('n', 'j', function() move(-1) end, o)
   map('n', '<Up>', function() move(1) end, o)
   map('n', '<Down>', function() move(-1) end, o)
+  map({ 'n', 'i' }, '<PageUp>', function() page(1) end, o)
+  map({ 'n', 'i' }, '<PageDown>', function() page(-1) end, o)
+  map('n', '<C-u>', function() page(1) end, o)
+  map('n', '<C-d>', function() page(-1) end, o)
+  map('n', 'gg', function() move(#S.items) end, o)
+  map('n', 'G', function() move(-#S.items) end, o)
   map('n', '<CR>', open_selected, o)
   map('n', 'l', function() act('link', current()) end, o)
   map('n', 'r', function() act('reply', current()) end, o)
@@ -362,12 +442,12 @@ function M.open()
       require('tsuzuri.nvim.nav').show_cursor()
       set_help(RIGHT_HELP)
     elseif w == S.list then
-      set_help(api.nvim_get_mode().mode:sub(1, 1) == 'i' and INPUT_HELP or LIST_HELP)
+      set_help(api.nvim_get_mode().mode:sub(1, 1) == 'i' and INPUT_HELP or LIST)
     end
   end })
   api.nvim_create_autocmd('ModeChanged', { group = g, callback = function()
     if S and api.nvim_get_current_win() == S.list then
-      set_help(api.nvim_get_mode().mode:sub(1, 1) == 'i' and INPUT_HELP or LIST_HELP)
+      set_help(api.nvim_get_mode().mode:sub(1, 1) == 'i' and INPUT_HELP or LIST)
     end
   end })
   -- タブを閉じられたら片付ける

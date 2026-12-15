@@ -901,4 +901,90 @@ case('za でブロックをたたむ・最初は全部開いている', function
   s:stop()
 end)
 
+-- 2026-12-15 修正（ORDOCH 仕様） ------------------------------------------
+
+case('] / [ で見出しから見出しへ（アウトライン）・Tab はリンクのまま', function()
+  local s = S.start({ cols = 60, rows = 16, files = { ['a.md'] = { '# a', '', '前', '', '## 一', '', '[b](b.md)', '', '### 小', '', '中', '', '## 二', '', '後' },
+    ['b.md'] = { '# b' } } })
+  s:keys('<Esc>:e $TSUZURI_VAULT/a.md<CR>', 400)
+  s:keys('gg')
+  s:keys(']', 150)
+  t.eq(s:eval('vim.api.nvim_win_get_cursor(0)[1]'), '5', '] で次の ##')
+  s:keys(']', 150)
+  t.eq(s:eval('vim.api.nvim_win_get_cursor(0)[1]'), '9', '] で ###')
+  s:keys(']', 150)
+  t.eq(s:eval('vim.api.nvim_win_get_cursor(0)[1]'), '13', '] で次の ##')
+  s:keys(']', 150)
+  t.eq(s:eval('vim.api.nvim_win_get_cursor(0)[1]'), '13', '最後の見出しでは止まる')
+  s:keys('[', 150)
+  t.eq(s:eval('vim.api.nvim_win_get_cursor(0)[1]'), '9', '[ で前の見出し')
+  s:keys('[[', 150)
+  t.eq(s:eval('vim.api.nvim_win_get_cursor(0)[1]'), '1', '[ でタイトルまで')
+  s:keys('<Tab>', 200)
+  t.eq(s:eval('vim.api.nvim_win_get_cursor(0)'), '{ 7, 0 }', 'Tab はリンクへ')
+  s:stop()
+end)
+
+case('Ctrl+K / Ctrl+L はノーマルでも使え、モードは変わらない', function()
+  local s = S.start({ cols = 60, rows = 16 })
+  s:type('一つ目')
+  s:keys('<Esc>', 300)
+  s:keys('<C-k>', 300)
+  t.eq(s:eval('vim.api.nvim_get_mode().mode'), '"n"', 'ノーマルのまま')
+  s:keys('<C-l>', 300)
+  t.eq(s:eval('vim.api.nvim_get_mode().mode'), '"n"', 'ノーマルのまま（Ctrl+L）')
+  s:keys('i二つ目', 200)
+  s:keys('<C-k>', 200)
+  t.ok(row_of(s, '書いている'), 'インサートのまま')
+  s:keys('<Esc>', 400)
+  local _, l = today_file(s)
+  local body = table.concat(l, '|')
+  t.ok(body:find('一つ目||##|', 1, true) and body:find('|###||二つ目||##|', 1, true), 'ファイルに ## と ### : ' .. body)
+  s:stop()
+end)
+
+case('gc は普通のノートから直接開け、q で元の所へ戻る', function()
+  local s = S.start({ cols = 80, rows = 18, files = {
+    ['20261212080000.md'] = { '---', 'diary: 2026-12-12', '---', '# 2026-12-12', '', '## 始まり', '', '最初の考え。' },
+    ['20261213080000.md'] = { '---', 'diary: 2026-12-13', '---', '# 2026-12-13', '', '## 続き', 'reply: [始まり](20261212080000.md#始まり)', '', '次の考え。' },
+    ['20261214080000.md'] = { '---', 'diary: 2026-12-14', '---', '# 2026-12-14', '', '## 分岐', 'reply: [始まり](20261212080000.md#始まり)', '', '別の考え。',
+      '', '## 循環', 'reply: [続き](20261213080000.md#続き)', 'reply: [循環](20261214080000.md#循環)', '', '回る。' } } })
+  s:keys('<Esc>:e $TSUZURI_VAULT/20261213080000.md<CR>', 400)
+  s:keys(':9<CR>', 200)
+  s:keys('gc', 600)
+  local txt = s:text()
+  local a, b, c, d = txt:find('始まり', 1, true), txt:find('次の考え', 1, true), txt:find('別の考え', 1, true), txt:find('回る', 1, true)
+  t.ok(a and b and c and d and a < b and b < c and c < d, '上も下も分岐も循環も、時間の順: ' .. txt)
+  s:keys('q', 400)
+  t.eq(s:eval('{ vim.fn.expand("%:t"), vim.api.nvim_win_get_cursor(0)[1] }'), '{ "20261213080000.md", 9 }', 'q で元のノートの元の行')
+  s:stop()
+end)
+
+case('検索: 結果がたくさんでも全部取れて、↑↓・PageUp で全部見られる', function()
+  local files = {}
+  for i = 1, 60 do
+    files[string.format('202611%02d080000.md', i % 28 + 1):gsub('080000', string.format('08%02d00', i))] =
+      { '# ノート' .. i, '', '共通の言葉 その' .. i .. '。[リンク](zz.md#x)' }
+  end
+  local s = S.start({ cols = 90, rows = 18, files = files })
+  s:keys('<Esc>gs', 500)
+  s:type('共通', 800)
+  t.ok(row_of(s, '60 件'), '60 件と出る: ' .. s:text())
+  t.ok(row_of(s, '↑ あと'), '入らない分は「↑ あと N 件」')
+  s:keys('<Esc>', 300)
+  for _ = 1, 5 do s:keys('<PageUp>', 150) end
+  t.ok(row_of(s, '↓ あと'), '上へ行くと下にも「↓ あと」')
+  -- 一番上（一番古い・優先の低い）まで
+  s:keys('gg', 300)
+  t.ok(not row_of(s, '↑ あと'), '一番上まで来ると「↑ あと」は消える')
+  t.ok(row_of(s, '↓ あと 47 件'), '一番上の所を出し、下に残りの数')
+  -- リンクの行き先（zz.md）では当たらない
+  s:keys('i', 200)
+  s:keys('<C-u>', 100)
+  s:type('zz.md', 600)
+  t.ok(row_of(s, '0 件'), 'リンクの行き先の文字では当たらない: ' .. s:text())
+  s:keys('<Esc><Esc>', 300)
+  s:stop()
+end)
+
 t.finish('ui')

@@ -194,6 +194,24 @@ local function units_in(buf, a, b)
   return out
 end
 
+--- go の画面の行 row → { その日のファイル, ファイルの中の行 }
+function M.file_pos(buf, row)
+  local s = seg_at(buf, row)
+  if not s then return nil, nil end
+  local fm = M.state[buf].orig[s.file] and M.state[buf].orig[s.file].fm or {}
+  return s.file, #fm + (row - s.first + 1)
+end
+
+--- ファイル file の行 fline → go の画面の行（その日が読み込まれていなければ nil）
+function M.buf_line(buf, file, fline)
+  for _, s in ipairs(M.segments(buf)) do
+    if s.file == file then
+      local fm = M.state[buf].orig[file] and M.state[buf].orig[file].fm or {}
+      return math.max(s.first, math.min(s.last, s.first + fline - #fm - 1))
+    end
+  end
+end
+
 --- カーソルの単位を、索引の当たりの形で（gc・gR を go の中で使うため）
 function M.hit_at_cursor(buf)
   local l = api.nvim_win_get_cursor(0)[1]
@@ -476,6 +494,8 @@ function M.open()
   end })
   map('n', '<Tab>', function() require('tsuzuri.nvim.nav').jump(1) end, o)
   map('n', '<S-Tab>', function() require('tsuzuri.nvim.nav').jump(-1) end, o)
+  map({ 'n', 'x' }, ']', function() require('tsuzuri.nvim.nav').heading(1) end, o)
+  map({ 'n', 'x' }, '[', function() require('tsuzuri.nvim.nav').heading(-1) end, o)
 
   render.render(buf)
   set_help(buf)
