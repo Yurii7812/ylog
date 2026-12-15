@@ -234,4 +234,29 @@ vault['20261205000000.md'] = { '---', 'type: group', '---', '# B', 'tag: [A](202
 idx:refresh()
 t.eq(idx:path('20261204000000.md'), 'B/A', '循環しても止まる')
 
+-- 検索（優先と並び）
+do
+  local v2 = {
+    ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' },
+    ['20261212000000.md'] = { '---', 'diary: 2026-12-12', '---', '# 2026-12-12', '', '## 理解', '', '読書で覚える', '', '##', '', '今日は読書について' },
+    ['20261214000000.md'] = { '---', 'diary: 2026-12-14', '---', '# 2026-12-14', '', '## 方法', 'tag: [読書](20261201000000.md)', '', '声に出す', '', '### 読書の独り言', '', 'x' },
+  }
+  local f2 = {
+    list = function() local o = {} for k in pairs(v2) do o[#o + 1] = k end return o end,
+    read = function(p) return v2[p:match('[^/]+$')] end,
+    mtime = function() return 1 end,
+  }
+  local ix = Index.new(f2, '/v')
+  ix:refresh()
+  local r = ix:search('読書')
+  local got = {}
+  for _, h in ipairs(r) do got[#got + 1] = h.rank .. ':' .. Index.label(h.note, h.unit) end
+  t.eq(got, { '1:読書', '2:方法', '3:読書の独り言', '4:今日は読書について', '4:理解' },
+    '検索の優先: グループ > グループの中 > 名前 > 本文（同じ中は新しい順・同じ単位は1回）')
+  t.eq(#ix:search('読書 覚える'), 1, '空白で区切ると全部を含むものだけ')
+  t.eq(#ix:search('読書', { file = '20261212000000.md' }), 2, 'このノートだけ')
+  local outline = ix:search('', { file = '20261214000000.md' })
+  t.eq(Index.label(outline[#outline].note, outline[#outline].unit), '2026-12-14', '空ならアウトライン（下から積むので逆順）')
+end
+
 t.finish('core')

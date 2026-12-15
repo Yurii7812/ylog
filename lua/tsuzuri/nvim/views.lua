@@ -7,11 +7,14 @@ local icons = require('tsuzuri.nvim.icons')
 
 local M = {}
 local api = vim.api
+local nav_hide
+local T = require('tsuzuri.nvim.i18n').t
 local ns = api.nvim_create_namespace('tsuzuri.views')
 
 -- 行の配列 rows = { {icon=種類|nil, text=, action=function|nil, mark1=bool} } を表示する
-local function show(name, rows, help)
-  vim.cmd("normal! m'")
+local function show(name, rows, help, vopts)
+  vopts = vopts or {}
+  if not vopts.preview then vim.cmd("normal! m'") end
   local bufname = 'tsuzuri://' .. name
   local buf = vim.fn.bufnr(bufname)
   if buf == -1 then
@@ -57,16 +60,51 @@ local function show(name, rows, help)
       if (M.actions[buf] or {})[i] then return api.nvim_win_set_cursor(0, { i, 0 }) end
     end
   end
-  vim.keymap.set('n', '<Tab>', function() jump(1) end, { buffer = buf, nowait = true })
-  vim.keymap.set('n', '<S-Tab>', function() jump(-1) end, { buffer = buf, nowait = true })
+  for _, k in ipairs({ '<Tab>', 'j', '<Down>' }) do
+    vim.keymap.set('n', k, function() jump(1) end, { buffer = buf, nowait = true })
+  end
+  for _, k in ipairs({ '<S-Tab>', 'k', '<Up>' }) do
+    vim.keymap.set('n', k, function() jump(-1) end, { buffer = buf, nowait = true })
+  end
+  -- 選んでいる行は「文字を選んだ」見た目にして、カーソルは消す（利用者の要望 2026-12-15）
+  local g = api.nvim_create_augroup('tsuzuri.view.' .. buf, { clear = true })
+  local nav = require('tsuzuri.nvim.nav')
+  api.nvim_create_autocmd({ 'CursorMoved', 'BufEnter' }, { group = g, buffer = buf, callback = function()
+    if api.nvim_get_current_buf() ~= buf or api.nvim_get_mode().mode:sub(1, 1) == 'i' then return end
+    nav.hide_cursor()
+    M.paint_focus(buf)
+  end })
+  api.nvim_create_autocmd({ 'BufLeave', 'WinLeave' }, { group = g, buffer = buf, callback = function() nav.show_cursor() end })
   require('tsuzuri.nvim.help').update()
   -- 最初の開ける行へ
   for i = 1, #rows do
     if actions[i] then api.nvim_win_set_cursor(0, { i, 0 }); break end
   end
+  M.icon_len[buf] = {}
+  for i, r in ipairs(rows) do M.icon_len[buf][i] = r.icon and (#icons.char(r.icon) + 1) or 0 end
+  if not vopts.preview then nav_hide() end
+  M.paint_focus(buf)
   return buf
 end
 M.actions = {}
+M.icon_len = {}
+local fns = api.nvim_create_namespace('tsuzuri.views.focus')
+
+nav_hide = function() require('tsuzuri.nvim.nav').hide_cursor() end
+
+--- 今の行の名前（アイコンの後ろ）を選んだ見た目に
+function M.paint_focus(buf)
+  api.nvim_buf_clear_namespace(buf, fns, 0, -1)
+  local row = api.nvim_win_get_cursor(0)[1]
+  if not (M.actions[buf] or {})[row] then return end
+  local line = api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ''
+  local s = (M.icon_len[buf] or {})[row] or 0
+  -- 右の日付（薄い字）は選ばない
+  local e = #line
+  local dim = line:match('(  %d%d/%d%d)$')
+  if dim then e = e - #dim end
+  pcall(api.nvim_buf_set_extmark, buf, fns, row - 1, s, { end_col = e, hl_group = 'TsuzuriFocus', priority = 200 })
+end
 
 local function open_note(file, line)
   return function()
@@ -80,7 +118,7 @@ end
 function M.open_index()
   local idx = store.refresh()
   local rows = { { text = '# Index', title = true }, { text = '' },
-    { icon = 'diary', text = '日記', action = M.open_diaries }, { text = '' } }
+    { icon = 'diary', text = T('日記'), action = M.open_diaries }, { text = '' } }
   for _, g in ipairs(idx:top_groups()) do
     rows[#rows + 1] = { icon = 'group', text = g.title, action = function() M.open_group(g.file) end }
   end
@@ -90,7 +128,7 @@ end
 --- 日記の一覧（古い順。下ほど新しい）
 function M.open_diaries()
   local idx = store.refresh()
-  local rows = { { text = '# 日記', title = true },
+  local rows = { { text = T('# 日記'), title = true },
     { icon = 'parent', text = 'Index', action = M.open_index }, { text = '' } }
   for _, n in ipairs(idx:diaries()) do
     rows[#rows + 1] = { icon = 'diary', text = n.date, action = open_note(n.file) }
@@ -100,10 +138,10 @@ function M.open_diaries()
 end
 
 --- グループの画面: 親、小グループ（作った順）、文章（元の記述の時間の順）
-function M.open_group(gfile)
+function M.open_group(gfile, vopts)
   local idx = store.refresh()
   local g = idx.notes[gfile]
-  if not g then return vim.notify('グループがありません', vim.log.levels.WARN) end
+  if not g then return vim.notify(T('グループがありません'), vim.log.levels.WARN) end
   local rows = { { text = '# ' .. g.title, title = true } }
   if #g.parents == 0 then
     rows[#rows + 1] = { icon = 'parent', text = 'Index', action = M.open_index }
@@ -135,7 +173,7 @@ function M.open_group(gfile)
   end
   local help = { 'Enter 開く', 'Tab 次', 'BS 戻る', 'r 改名', 'gC チェック付き⇔普通', 'gi Index', 'gj 今日' }
   if g.check then table.insert(help, 2, 'Space 済み⇔まだ') end
-  local buf = show('group/' .. gfile, rows, help)
+  local buf = show('group/' .. gfile, rows, help, vopts)
   local o = { buffer = buf, nowait = true }
   vim.keymap.set('n', 'r', function() M.rename_group(gfile) end, o)
   vim.keymap.set('n', 'gC', function() M.toggle_check_group(gfile) end, o)
@@ -153,7 +191,7 @@ end
 --- グループの名前を変える（グループのファイルのタイトルと、全部の tag の行の文字）
 function M.rename_group(gfile)
   local g = store.index.notes[gfile]
-  vim.ui.input({ prompt = '新しい名前: ', default = g.title }, function(name)
+  vim.ui.input({ prompt = T('新しい名前: '), default = g.title }, function(name)
     name = name and vim.trim(name) or ''
     if name == '' or name == g.title then return end
     local lines = store.read(gfile)
@@ -197,7 +235,7 @@ function M.toggle_check_group(gfile)
   for _, m in ipairs(members) do if m.check then done = done + 1 end end
   local function off() set_front(false); set_marks(false); M.open_group(gfile) end
   if done == 0 then return off() end
-  vim.ui.input({ prompt = '済みが ' .. done .. ' 件あります。外すなら yes: ' }, function(a)
+  vim.ui.input({ prompt = require('tsuzuri.nvim.i18n').f('済みが %d 件あります。外すなら yes: ', done) }, function(a)
     if a == 'yes' then off() end
   end)
 end

@@ -4,10 +4,11 @@
 -- （旧the-note で「ステータスラインやメッセージ欄に出すのは不可」と言われたため、それらは使わない）。
 local M = {}
 
-local buf, win
+local buf
+local wins = {} -- タブごとの窓（浮かぶ窓はタブの中にしか出ないため）
 -- 項目の配列。画面の幅に入る所までを出す（はみ出した項目は丸ごと省く。途中で切らない）
 M.items = {
-  n = { 'gj 今日', 'gk 区切り', 'gK 小区切り', 'ga 名前', 'gt タグ', 'gl リンク', 'gr リプライ', 'gi Index',
+  n = { 'gj 今日', 'gk 区切り', 'gK 小区切り', 'ga 名前', 'gt タグ', 'gl リンク', 'gr リプライ', 'gs 検索', 'gi Index',
     'Tab 次のリンク', 'Enter 開く', 'BS 戻る', 'gA 小ブロックの名前', 'gT タグの編集', 'gR 今日にリプライ', 'gC チェック' },
   i = { '書いている', 'Ctrl+K 区切り', 'Ctrl+L 小区切り', 'Ctrl+J 今日の最後に区切り', 'Esc 戻る' },
   v = { 'y コピー', 'd 削除', 'gC チェック', 'Esc 戻る' },
@@ -42,6 +43,7 @@ function M.current_text(width)
   width = width or vim.o.columns
   local out = ''
   for _, item in ipairs(items_now()) do
+    item = require('tsuzuri.nvim.i18n').t(item)
     local next_text = out == '' and item or (out .. SEP .. item)
     if vim.fn.strdisplaywidth(next_text) > width - 1 then break end
     out = next_text
@@ -65,12 +67,15 @@ local function ensure()
     zindex = 40,
     noautocmd = true,
   }
-  if win and vim.api.nvim_win_is_valid(win) then
+  local tab = vim.api.nvim_get_current_tabpage()
+  local win = wins[tab]
+  if win and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_tabpage(win) == tab then
     cfg.noautocmd = nil
     vim.api.nvim_win_set_config(win, cfg)
   else
     win = vim.api.nvim_open_win(buf, false, cfg)
     vim.wo[win].winhighlight = 'Normal:TsuzuriHelp,NormalFloat:TsuzuriHelp'
+    wins[tab] = win
   end
 end
 
@@ -83,7 +88,7 @@ function M.setup()
   vim.o.laststatus = 3
   vim.o.statusline = ' '
   local g = vim.api.nvim_create_augroup('tsuzuri.help', { clear = true })
-  vim.api.nvim_create_autocmd({ 'ModeChanged', 'VimResized', 'WinEnter', 'BufEnter' }, {
+  vim.api.nvim_create_autocmd({ 'ModeChanged', 'VimResized', 'WinEnter', 'BufEnter', 'TabEnter' }, {
     group = g,
     callback = function() vim.schedule(M.update) end,
   })

@@ -16,6 +16,9 @@ local ns = api.nvim_create_namespace('tsuzuri.picker')
 ---   multi = true なら Space で複数選べる（picker.marked）
 ---   no_input = true なら入力欄なし（gT）
 function M.open(opts)
+  local t = require('tsuzuri.nvim.i18n').t
+  opts.prompt = opts.prompt and t(opts.prompt)
+  opts.empty = opts.empty and t(opts.empty)
   local origin_win = api.nvim_get_current_win()
   local origin_mode = api.nvim_get_mode().mode
   local self = { sel = 1, items = {}, marked = {}, query = '' }
@@ -48,7 +51,7 @@ function M.open(opts)
       local detail = it.detail and it.detail ~= '' and ('  ' .. it.detail) or ''
       lines[#lines + 1] = mark .. ic .. it.text .. detail
     end
-    if #self.items == 0 then lines[#lines + 1] = opts.empty or '（候補なし）' end
+    if #self.items == 0 then lines[#lines + 1] = opts.empty or require('tsuzuri.nvim.i18n').t('（候補なし）') end
     -- 入力欄は書き換えない（日本語入力の途中を壊さない）
     api.nvim_buf_set_lines(buf, input_offset, -1, false, { unpack(lines, input_offset + 1) })
     if not opts.no_input and api.nvim_buf_get_lines(buf, 0, 1, false)[1] == nil then

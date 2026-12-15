@@ -242,8 +242,7 @@ local function setup_buffer(buf)
   api.nvim_create_autocmd('InsertEnter', {
     group = g, buffer = buf,
     callback = function()
-      nav.focus[buf] = nil
-      api.nvim_buf_clear_namespace(buf, api.nvim_create_namespace('tsuzuri.focus'), 0, -1)
+      nav.clear(buf)
     end,
   })
   api.nvim_create_autocmd({ 'InsertEnter', 'InsertLeave', 'BufEnter' }, {
@@ -306,6 +305,7 @@ local function options()
   o.cmdheight = 1
   o.conceallevel = 2
   o.concealcursor = 'nc'
+  o.showtabline = 0 -- gs は裏でタブを使う。見出しは出さない
   o.fillchars = 'eob: '
   o.shortmess = o.shortmess .. 'IFW'
   o.swapfile = false
@@ -320,6 +320,16 @@ end
 
 local function keys()
   local map = vim.keymap.set
+  -- Neovim の標準のキー（プログラミング用の grn・gra・gri・grr・grt・gO など）を外す。
+  -- 残すと gr・gt などを押したとき、次の文字を待ってしまう。
+  for _, mode in ipairs({ 'n', 'x', 'o', 'i', 's' }) do
+    for _, m in ipairs(api.nvim_get_keymap(mode)) do
+      if not (m.desc or ''):match('^tsuzuri') and (m.lhs:match('^g') or m.lhs:match('^%[') or m.lhs:match('^%]')
+        or m.lhs == '<C-S>' or m.lhs:match('^<C%-W>')) then
+        pcall(vim.keymap.del, mode, m.lhs)
+      end
+    end
+  end
   -- j/k は画面の行で動く（折り返した日本語の行の中を動けるように）
   map({ 'n', 'x' }, 'j', 'gj', { desc = '下（画面の行）' })
   map({ 'n', 'x' }, 'k', 'gk', { desc = '上（画面の行）' })
@@ -343,6 +353,10 @@ local function keys()
   map('n', 'gr', ops.reply, { desc = 'リプライ' })
   map('n', 'gR', ops.reply_today, { desc = '今日の日記でリプライ' })
   map('n', 'gi', views.open_index, { desc = 'Index' })
+  map('n', 'gs', function() require('tsuzuri.nvim.search').open() end, { desc = '検索' })
+  map('n', '<Esc>', function()
+    if not require('tsuzuri.nvim.search').escape() then vim.cmd('nohlsearch') end
+  end, { desc = '戻る' })
   map('n', 'gC', function() local l = api.nvim_win_get_cursor(0)[1]; M.toggle_checkbox(l, l) end, { desc = 'チェックボックス' })
   map('x', 'gC', function()
     local a, b = vim.fn.line('v'), vim.fn.line('.')

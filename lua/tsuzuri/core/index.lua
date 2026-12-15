@@ -52,7 +52,9 @@ function M.summarize(file, lines)
         end
       end
     end
-    u.excerpt = text.excerpt(body_lines(u.body_first, u.body_last))
+    local body = body_lines(u.body_first, u.body_last)
+    u.excerpt = text.excerpt(body)
+    u.search = table.concat(body, '\n'):lower() -- 検索用（英字は小文字にそろえる）
     note.units[#note.units + 1] = u
   end
   -- ノート自体（タイトルの関係の行と、先頭のブロック）
@@ -221,10 +223,75 @@ function M:backlinks(file, anchor)
   return out
 end
 
+--- 検索（仕様書 13.2）。query は空白で区切った語（全部を含むもの）。
+--- 優先: 1 グループの名前 > 2 名前に当たったグループの中の文章 > 3 名前（タイトル）> 4 本文。同じ中では新しいものが先。
+--- 同じ単位は1回だけ（一番高い優先で）。opts.file があればそのノートだけ（グループは出さない）。
+--- 戻り値は良いものが先: { {kind='group'|'unit', note, unit, rank, title_hit} }
+--- query が空なら、opts.file のアウトライン（ノートの中の順の逆。画面では下から積むので上から順に見える）
+function M:search(query, opts)
+  opts = opts or {}
+  local words = {}
+  for w in (query or ''):lower():gmatch('%S+') do words[#words + 1] = w end
+  local out = {}
+  if #words == 0 then
+    local n = opts.file and self.notes[opts.file]
+    if not n then return out end
+    for i = #n.units, 1, -1 do
+      local u = n.units[i]
+      if u.level == 1 or u.name or u.excerpt ~= '' then
+        out[#out + 1] = { kind = 'unit', note = n, unit = u, rank = 0 }
+      end
+    end
+    return out
+  end
+  local function all_in(s)
+    if not s or s == '' then return false end
+    s = s:lower()
+    for _, w in ipairs(words) do if not s:find(w, 1, true) then return false end end
+    return true
+  end
+  local hit_groups = {}
+  if not opts.file then
+    for _, g in ipairs(self:groups()) do
+      if all_in(self:path(g.file)) then
+        hit_groups[g.file] = true
+        out[#out + 1] = { kind = 'group', note = g, unit = g.units[1], rank = 1, title_hit = true, key = g.created }
+      end
+    end
+  end
+  for _, n in pairs(self.notes) do
+    if n.kind ~= 'group' and (not opts.file or n.file == opts.file) then
+      for _, u in ipairs(n.units) do
+        local name = u.level == 1 and n.title or u.name
+        local in_group = false
+        for _, r in ipairs(u.rels) do
+          if r.kind == 'tag' and hit_groups[r.file] then in_group = true end
+        end
+        local rank
+        if in_group then rank = 2
+        elseif all_in(name) then rank = 3
+        elseif all_in((name or '') .. '\n' .. u.search) then rank = 4 end
+        if rank then
+          out[#out + 1] = { kind = 'unit', note = n, unit = u, rank = rank, title_hit = rank == 3,
+            key = time_key(n) .. string.format('%06d', u.first or 0) }
+        end
+      end
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.rank ~= b.rank then return a.rank < b.rank end
+    return a.key > b.key
+  end)
+  M.words = words
+  return out, words
+end
+
 --- 単位の表示名: 名前があれば名前、無ければ本文の冒頭（ファイルには書かない）
 function M.label(note, unit)
   if unit.level == 1 then return note.title end
-  return unit.name or unit.excerpt
+  local l = unit.name or unit.excerpt
+  if l == nil or l == '' then return note.title end -- 本文がまだ無い名前なしのブロック
+  return l
 end
 
 --- 候補（gl・gr・gt で使う）。query を含むもの。名前に当たったものが先、同じ中では新しいものが先

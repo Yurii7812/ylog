@@ -1,19 +1,24 @@
 -- アイコン（仕様書 6.2）。種類・形・色を1か所で決める。どの画面でも同じものを使う。
--- 形は Nerd Font（Symbols Nerd Font Mono）の本物のアイコン。代わりの字は使わない。
+-- 形は Nerd Font（Symbols Nerd Font Mono）の Material Design の線のアイコンにそろえる（2026-12-15 作り直し）。
+-- 代わりの字は使わない。色は控えめな灰色が基本。意味のある所（タグ・済み・リンク切れ）だけ色。
 local M = {}
 
+local GRAY = '#8b929c'
 M.list = {
-  diary    = { char = '\u{f02d}', color = '#d6a35c' }, -- 日記（本）
-  group    = { char = '\u{f07b}', color = '#c9a03f' }, -- グループ（フォルダ）
-  note     = { char = '\u{f0f6}', color = '#9aa5b1' }, -- 個別ノート
-  tag      = { char = '\u{f02b}', color = '#5fa87a' }, -- タグ
-  link     = { char = '\u{f0c1}', color = '#6f8fd8' }, -- 通常のリンク
-  reply    = { char = '\u{f112}', color = '#b48ead' }, -- リプライ
-  backlink = { char = '\u{f090}', color = '#7f9fb8' }, -- バックリンク
-  parent   = { char = '\u{f148}', color = '#9aa5b1' }, -- 親グループ
-  check    = { char = '\u{f046}', color = '#5fa87a' }, -- チェック済み
-  uncheck  = { char = '\u{f096}', color = '#9aa5b1' }, -- 未チェック
-  broken   = { char = '\u{f127}', color = '#d06060' }, -- リンク切れ
+  diary    = { char = '\u{f0ebf}', color = GRAY },      -- 日記（ノート帳）
+  group    = { char = '\u{f0256}', color = GRAY },      -- グループ（フォルダ）
+  note     = { char = '\u{f09ee}', color = GRAY },      -- 個別ノート（文書）
+  tag      = { char = '\u{f04fc}', color = '#5fa87a' }, -- タグ
+  notag    = { char = '\u{f1221}', color = GRAY },      -- 分類不要
+  link     = { char = '\u{f0339}', color = GRAY },      -- 通常のリンク（鎖）
+  reply    = { char = '\u{f045a}', color = GRAY },      -- リプライ（返信の矢印）
+  backlink = { char = '\u{f0042}', color = GRAY },      -- バックリンク（入ってくる矢印）
+  parent   = { char = '\u{f005d}', color = GRAY },      -- 上へ（親）
+  check    = { char = '\u{f0135}', color = '#5fa87a' }, -- 済み
+  uncheck  = { char = '\u{f0131}', color = GRAY },      -- まだ
+  broken   = { char = '\u{f033a}', color = '#d06060' }, -- リンク切れ
+  search   = { char = '\u{f0349}', color = GRAY },      -- 検索
+  settings = { char = '\u{f08bb}', color = GRAY },      -- 設定
 }
 
 function M.hl(kind) return 'TsuzuriIcon_' .. kind end

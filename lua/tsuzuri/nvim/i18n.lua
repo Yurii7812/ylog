@@ -1,0 +1,64 @@
+-- 画面の言葉（仕様書 19：設定で日本語 / English）。
+-- 日本語の文をそのまま鍵にする。英語が無い文は日本語のまま出す（出ないより良い）。
+local M = {}
+
+local en = {
+  -- 操作説明（キー＋説明はまとめて1つ）
+  ['gj 今日'] = 'gj today', ['gk 区切り'] = 'gk block', ['gK 小区切り'] = 'gK sub-block',
+  ['ga 名前'] = 'ga name', ['gt タグ'] = 'gt tag', ['gl リンク'] = 'gl link', ['gr リプライ'] = 'gr reply',
+  ['gs 検索'] = 'gs search', ['go 整理'] = 'go organize', ['gc 連なり'] = 'gc thread',
+  ['gi Index'] = 'gi Index', ['Tab 次のリンク'] = 'Tab next link', ['Enter 開く'] = 'Enter open',
+  ['BS 戻る'] = 'BS back', ['gA 小ブロックの名前'] = 'gA sub-block name', ['gT タグの編集'] = 'gT edit tags',
+  ['gR 今日にリプライ'] = 'gR reply today', ['gC チェック'] = 'gC checkbox',
+  ['za たたむ'] = 'za fold',
+  ['書いている'] = 'WRITING', ['Ctrl+K 区切り'] = 'Ctrl+K block', ['Ctrl+L 小区切り'] = 'Ctrl+L sub-block',
+  ['Ctrl+J 今日の最後に区切り'] = 'Ctrl+J new block today', ['Esc 戻る'] = 'Esc back',
+  ['y コピー'] = 'y copy', ['d 削除'] = 'd delete', ['Enter 実行'] = 'Enter run',
+  ['Enter 決める'] = 'Enter choose', ['↑↓ 選ぶ'] = '↑↓ select', ['Esc やめる'] = 'Esc cancel',
+  ['Enter 付ける（無ければ作る）'] = 'Enter tag (creates if new)', ['親/子 で階層'] = 'parent/child for nesting',
+  ['x 外す'] = 'x remove', ['Space 選ぶ'] = 'Space select', ['Enter グループを開く'] = 'Enter open group',
+  ['Esc 閉じる'] = 'Esc close', ['Enter リンク'] = 'Enter link', ['Enter リプライ'] = 'Enter reply',
+  ['Tab 次'] = 'Tab next', ['r 改名'] = 'r rename', ['gC チェック付き⇔普通'] = 'gC checklist on/off',
+  ['Space 済み⇔まだ'] = 'Space done/undone', ['go 整理'] = 'go organize',
+  ['t 入れる'] = 't add', ['T 外す'] = 'T remove', ['M 移す'] = 'M move', ['X 解体'] = 'X dissolve',
+  ['C チェック'] = 'C checklist', ['m 未分類'] = 'm unsorted', ['x 分類不要'] = 'x no tag needed',
+  ['m 全部'] = 'm show all', ['Esc 終わる'] = 'Esc quit',
+  ['Tab このノート/全部'] = 'Tab this note/all', ['l リンク'] = 'l link', ['r リプライ'] = 'r reply',
+  ['R 今日にリプライ'] = 'R reply today', ['→ 本文へ'] = '→ to text', ['← 一覧へ'] = '← to list',
+  ['j/k 選ぶ'] = 'j/k select', ['Enter 選ぶ'] = 'Enter select', ['←→ 変える'] = '←→ change',
+  ['n 次へ'] = 'n next', ['q やめる'] = 'q quit',
+  -- 画面の文字
+  ['日記'] = 'Journal', ['# 日記'] = '# Journal', ['（候補なし）'] = '(no matches)', ['新しく作る'] = 'create new',
+  ['（タグなし）'] = '(no tags)', ['名前なし'] = 'untitled', ['タグ: '] = 'Tag: ', ['リンク: '] = 'Link: ',
+  ['リプライ: '] = 'Reply to: ', ['検索: '] = 'Search: ', ['新しい名前: '] = 'New name: ',
+  ['グループがありません'] = 'No such group', ['リンク先がありません: '] = 'Link target not found: ',
+  ['このノート'] = 'this note', ['全部'] = 'all', ['分類不要'] = 'no tag needed',
+  ['開く'] = 'Open', ['チュートリアル'] = 'Tutorial', ['設定'] = 'Settings', ['戻る'] = 'Back',
+  ['ノートの置き場'] = 'Notes folder', ['言葉'] = 'Language', ['文字の大きさ'] = 'Font size',
+  ['起動画面'] = 'Start screen', ['出す'] = 'show', ['出さない'] = 'skip', ['端末のまま'] = 'terminal default',
+  ['日本語'] = '日本語', ['Structured Journaling'] = 'Structured Journaling',
+  ['（Konsole だけ）'] = '(Konsole only)',
+  ['ほかの tsuzuri がこのノートを開いています'] = 'Another tsuzuri is already using these notes',
+  ['済みが %d 件あります。外すなら yes: '] = '%d items are done. Type yes to turn the checklist off: ',
+  ['%s を解体する？ 中身は 1 つ上へ戻る。yes: '] = 'Dissolve %s? Its contents move up one level. yes: ',
+  ['移す先: '] = 'Move to: ', ['入れる先: '] = 'Add to: ',
+}
+
+function M.lang()
+  local ok, s = pcall(require, 'tsuzuri.nvim.settings')
+  return ok and s.get('lang') or 'ja'
+end
+
+--- 文を今の言葉にする
+function M.t(s)
+  if M.lang() == 'en' then return en[s] or s end
+  return s
+end
+
+--- 書式つき（%d など）
+function M.f(s, ...)
+  return string.format(M.t(s), ...)
+end
+
+M.en = en
+return M

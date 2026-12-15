@@ -112,7 +112,7 @@ function M.tag()
       if q2 ~= '' then
         local exact = false
         for _, it in ipairs(out) do if it.text == q2 then exact = true end end
-        if not exact then out[#out + 1] = { icon = 'group', text = q2, detail = '新しく作る', new = q2 } end
+        if not exact then out[#out + 1] = { icon = 'group', text = q2, detail = require('tsuzuri.nvim.i18n').t('新しく作る'), new = q2 } end
       end
       return out
     end,
@@ -202,8 +202,20 @@ local function resolve_target(h)
 end
 M.resolve_target = resolve_target
 
+--- buf の pos（カーソル）の文字の後ろに、h（索引の当たり）へのリンクを入れる
+function M.insert_link(buf, win, pos, h)
+  local t = resolve_target(h)
+  local s = '[' .. t.text .. '](' .. rel.target(t.file, t.anchor) .. ')'
+  local line = api.nvim_buf_get_lines(buf, pos[1] - 1, pos[1], false)[1]
+  -- カーソルの文字の後ろに入れる（空の行なら先頭）
+  local col = #line == 0 and 0 or (pos[2] + #vim.fn.strcharpart(line:sub(pos[2] + 1), 0, 1))
+  api.nvim_buf_set_text(buf, pos[1] - 1, col, pos[1] - 1, col, { s })
+  if api.nvim_win_is_valid(win) then api.nvim_win_set_cursor(win, { pos[1], col + #s - 1 }) end
+end
+
 --- gl: カーソルの所にリンクを入れる
 function M.link()
+  if require('tsuzuri.nvim.search').intercept('link') then return end
   M.save_current()
   local idx = store.refresh()
   local win = api.nvim_get_current_win()
@@ -215,13 +227,7 @@ function M.link()
     items = function(q) return unit_items(idx, q, true) end,
     on_choose = function(item)
       if not item then return end
-      local t = resolve_target(item.data)
-      local s = '[' .. t.text .. '](' .. rel.target(t.file, t.anchor) .. ')'
-      local line = api.nvim_buf_get_lines(buf, pos[1] - 1, pos[1], false)[1]
-      -- カーソルの文字の後ろに入れる（空の行なら先頭）
-      local col = #line == 0 and 0 or (pos[2] + #vim.fn.strcharpart(line:sub(pos[2] + 1), 0, 1))
-      api.nvim_buf_set_text(buf, pos[1] - 1, col, pos[1] - 1, col, { s })
-      api.nvim_win_set_cursor(win, { pos[1], col + #s - 1 })
+      M.insert_link(buf, win, pos, item.data)
     end,
   })
 end
@@ -265,8 +271,37 @@ local function end_of_current_block(buf)
   return last
 end
 
+--- 今のブロックの後ろに、h へのリプライを書き始める
+function M.reply_here(buf, h)
+  make_reply(buf, end_of_current_block(buf), resolve_target(h), inherited_tags(h))
+end
+
+--- h へのリプライを、今日の日記の最後に書き始める
+function M.reply_today_to(h)
+  local tags = inherited_tags(h)
+  local t = resolve_target(h)
+  local tbuf = require('tsuzuri.nvim.app').open_today()
+  make_reply(tbuf, api.nvim_buf_line_count(tbuf), t, tags)
+end
+
+--- カーソルの単位を、索引の当たりの形 { kind='unit', note, unit } で
+function M.hit_at_cursor()
+  local unit = M.unit_at_cursor()
+  if not unit then return nil end
+  M.save_current()
+  local idx = store.refresh()
+  local n = idx.notes[unit.file]
+  if not n then idx:update(unit.file); n = idx.notes[unit.file] end
+  if not n then return nil end
+  local u
+  for _, x in ipairs(n.units) do if x.line == unit.line then u = x end end
+  if not u then u = n.units[1] end
+  return { kind = 'unit', note = n, unit = u }
+end
+
 --- gr: リプライ先を選んで、今のブロックの後ろにリプライを書き始める
 function M.reply()
+  if require('tsuzuri.nvim.search').intercept('reply') then return end
   M.save_current()
   local idx = store.refresh()
   local buf = api.nvim_get_current_buf()
@@ -276,37 +311,32 @@ function M.reply()
     items = function(q) return unit_items(idx, q, false) end,
     on_choose = function(item)
       if not item then return end
-      local tags = inherited_tags(item.data)
-      local t = resolve_target(item.data)
-      make_reply(buf, end_of_current_block(buf), t, tags)
+      M.reply_here(buf, item.data)
     end,
   })
 end
 
 --- gR: カーソルの単位へのリプライを、今日の日記の最後に書き始める
 function M.reply_today()
-  local unit = M.unit_at_cursor()
-  if not unit then return end
-  M.save_current()
-  local idx = store.refresh()
-  local n, u = idx:find_unit(unit.file, unit.name)
-  if unit.level > 1 and not unit.name then
-    for _, x in ipairs(idx.notes[unit.file].units) do if x.line == unit.line then u = x end end
-  end
-  local h = { kind = 'unit', note = n, unit = u }
-  local tags = inherited_tags(h)
-  local t = resolve_target(h)
-  local tbuf = require('tsuzuri.nvim.app').open_today()
-  make_reply(tbuf, api.nvim_buf_line_count(tbuf), t, tags)
+  if require('tsuzuri.nvim.search').intercept('reply_today') then return end
+  local h = M.hit_at_cursor()
+  if h then M.reply_today_to(h) end
 end
 
 ---------------------------------------------------------------------------
 -- 開く（Enter）
 ---------------------------------------------------------------------------
 --- file の見出し anchor（nil ならノートの先頭）を開く
+--- ノートを開いて、その行へ
+function M.open_line(file, line)
+  vim.cmd("normal! m'")
+  vim.cmd('edit ' .. vim.fn.fnameescape(store.path(file)))
+  if line then pcall(api.nvim_win_set_cursor, 0, { line, 0 }) end
+end
+
 function M.open_target(file, anchor)
   if not store.index.notes[file] and not vim.uv.fs_stat(store.path(file)) then
-    vim.notify('リンク先がありません: ' .. file .. (anchor and ('#' .. anchor) or ''), vim.log.levels.WARN)
+    vim.notify(require('tsuzuri.nvim.i18n').t('リンク先がありません: ') .. file .. (anchor and ('#' .. anchor) or ''), vim.log.levels.WARN)
     return
   end
   local note = store.index.notes[file]

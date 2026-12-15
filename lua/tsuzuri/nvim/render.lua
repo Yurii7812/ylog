@@ -68,28 +68,28 @@ local function render_links(buf, row, line)
 end
 
 -- 画面だけにある行（上へ・バックリンク）。Tab で選べるように nav に渡す
-local function render_virtual(buf, doc, lines)
+-- base: この部分の1行目のバッファの行（0始まり）。file: この部分のノート
+local function render_virtual(buf, doc, lines, base, file, ctx)
   local st = store()
   local nav = require('tsuzuri.nvim.nav')
-  local items = {}
-  local focus = nav.focus[buf]
-  local by_row = {}
+  local focus = nav.focused_virtual(buf)
   local function add(row, icon, label, open, dim)
-    items[#items + 1] = { row = row, label = label, open = open }
+    local items = ctx.items
+    items[#items + 1] = { row = base + row, label = label, open = open }
     local hl = (focus == #items) and 'TsuzuriFocus' or 'Normal'
     local chunks = { { icons.char(icon) .. ' ', icons.hl(icon) }, { label, hl } }
     if dim then chunks[#chunks + 1] = { dim, 'TsuzuriHelp' } end
-    by_row[row] = by_row[row] or {}
-    table.insert(by_row[row], chunks)
+    local r = base + row
+    ctx.by_row[r] = ctx.by_row[r] or {}
+    table.insert(ctx.by_row[r], chunks)
   end
-  local file = st.index and st.file_of_buf(buf)
-  -- 上へ: 日記は「日記」の一覧へ
-  if doc.title and doc.frontmatter and doc.frontmatter.fields.diary then
-    add(doc.title.line - 1, 'parent', '日記', function() require('tsuzuri.nvim.views').open_diaries() end)
+  -- 上へ: 日記は「日記」の一覧へ（go の中では出さない）
+  if not ctx.stream and doc.title and doc.frontmatter and doc.frontmatter.fields.diary then
+    add(doc.title.line - 1, 'parent', require('tsuzuri.nvim.i18n').t('日記'), function() require('tsuzuri.nvim.views').open_diaries() end)
   end
+  if not (file and st.index) then return end
   -- バックリンク
   local function show_under(row_line, anchor)
-    if not file then return end
     local list = st.index:backlinks(file, anchor)
     if #list == 0 then return end
     local _, last = rel.rels_at(lines, row_line)
@@ -99,9 +99,7 @@ local function render_virtual(buf, doc, lines)
       if b.note.kind == 'diary' and b.unit.level > 1 then dim = '  ' .. b.note.date:sub(6):gsub('%-', '/') end
       local f, line = b.note.file, b.unit.line or b.unit.first
       add(last - 1, 'backlink', label, function()
-        vim.cmd("normal! m'")
-        vim.cmd('edit ' .. vim.fn.fnameescape(st.path(f)))
-        pcall(vim.api.nvim_win_set_cursor, 0, { line, 0 })
+        require('tsuzuri.nvim.ops').open_line(f, line)
       end, dim)
     end
   end
@@ -110,41 +108,28 @@ local function render_virtual(buf, doc, lines)
   for l, h in pairs(doc.headings) do if h.level >= 2 and h.name then hs[#hs + 1] = l end end
   table.sort(hs)
   for _, l in ipairs(hs) do show_under(l, doc.headings[l].name) end
-  -- 同じ行の下に出すものはまとめて1つの印にする（上へ → リプライ・タグの後のバックリンク の順）
-  for row, virt in pairs(by_row) do set(buf, row, 0, { virt_lines = virt }) end
-  -- items はすでに「行の順・その中は足した順」（上へ → タイトルのバックリンク → 見出しの順）
-  nav.virtual[buf] = items
 end
 
-function M.render(buf)
-  if not vim.api.nvim_buf_is_valid(buf) then return end
-  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+-- 1つのノート（またはgo の流れの中の1日分）を飾る
+local function decorate(buf, lines, base, file, ctx)
   local doc = parse.parse(lines)
-  M.docs[buf] = doc
-  local insert_line = -1
-  if vim.api.nvim_get_current_buf() == buf and vim.api.nvim_get_mode().mode:sub(1, 1) == 'i' then
-    insert_line = vim.api.nvim_win_get_cursor(0)[1]
-  end
+  local insert_line = ctx.insert_line - base
 
   if doc.frontmatter then
     local fm = doc.frontmatter
-    set(buf, fm.first - 1, 0, { end_row = fm.last - 1, conceal_lines = '' })
+    set(buf, base + fm.first - 1, 0, { end_row = base + fm.last - 1, conceal_lines = '' })
   end
-
   if doc.title then
     local l = lines[doc.title.line]
     local s = l:find('#', 1, true)
-    set(buf, doc.title.line - 1, s - 1, { end_col = s, hl_group = 'TsuzuriMark1' })
+    set(buf, base + doc.title.line - 1, s - 1, { end_col = s, hl_group = 'TsuzuriMark1' })
   end
-
   for lnum, h in pairs(doc.headings) do
     if h.level == 2 or h.level == 3 then
       local s, e = lines[lnum]:find('#+')
-      set(buf, lnum - 1, s - 1, { end_col = e, hl_group = h.level == 2 and 'TsuzuriMark2' or 'TsuzuriMark3' })
+      set(buf, base + lnum - 1, s - 1, { end_col = e, hl_group = h.level == 2 and 'TsuzuriMark2' or 'TsuzuriMark3' })
     end
   end
-
   -- コードと YAML の中は飾らない
   local skip = {}
   if doc.frontmatter then for i = doc.frontmatter.first, doc.frontmatter.last do skip[i] = true end end
@@ -161,7 +146,6 @@ function M.render(buf)
       end
     end
   end
-  -- 見出しの下の関係の行
   local relrows = {}
   for l, h in pairs(doc.headings) do
     if h.level <= 3 then
@@ -171,13 +155,46 @@ function M.render(buf)
   for i, line in ipairs(lines) do
     if not skip[i] and i ~= insert_line then
       if relrows[i] then
-        render_rel(buf, i - 1, line, relrows[i])
+        render_rel(buf, base + i - 1, line, relrows[i])
       elseif line:find('](', 1, true) then
-        render_links(buf, i - 1, line)
+        render_links(buf, base + i - 1, line)
       end
     end
   end
-  render_virtual(buf, doc, lines)
+  render_virtual(buf, doc, lines, base, file, ctx)
+  return doc
+end
+
+-- go の流れなど、1つのバッファに複数のノートを並べる画面は segments[buf] = function() return { {first, last, file} } end
+M.segments = {}
+
+function M.render(buf)
+  if not vim.api.nvim_buf_is_valid(buf) then return end
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local ctx = { items = {}, by_row = {}, insert_line = -1 }
+  if vim.api.nvim_get_current_buf() == buf and vim.api.nvim_get_mode().mode:sub(1, 1) == 'i' then
+    ctx.insert_line = vim.api.nvim_win_get_cursor(0)[1]
+  end
+  local st = store()
+  local seg = M.segments[buf]
+  if seg then
+    ctx.stream = true
+    for _, sg in ipairs(seg()) do
+      local part = {}
+      for i = sg.first, sg.last do part[#part + 1] = lines[i] end
+      decorate(buf, part, sg.first - 1, sg.file, ctx)
+    end
+    M.docs[buf] = parse.parse(lines)
+  else
+    local file = st.index and st.file_of_buf(buf)
+    -- 書いている途中の内容で索引を新しくする（自分のノートの中のリプライ・リンクもすぐバックリンクに出す）
+    if file then st.index:update(file, lines) end
+    M.docs[buf] = decorate(buf, lines, 0, file, ctx)
+  end
+  -- 同じ行の下に出すものはまとめて1つの印にする
+  for row, virt in pairs(ctx.by_row) do set(buf, row, 0, { virt_lines = virt }) end
+  require('tsuzuri.nvim.nav').virtual[buf] = ctx.items
 end
 
 function M.doc(buf)
