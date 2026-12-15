@@ -5,16 +5,16 @@
 --     どの行がどの日記かは、各日の1行目に付けた印（extmark）で覚える。
 --   ・キー（go の中だけ）: t 入れる / m 未分類だけ⇔全部 / x 分類不要 / Enter 元の日記へ / q・BS 終わる
 --     V で範囲を選んで t・x を押すと、触れた単位すべてが対象。
-local links = require('tsuzuri.nvim.links')
-local parse = require('tsuzuri.core.parse')
-local rel = require('tsuzuri.core.rel')
-local store = require('tsuzuri.nvim.store')
-local help = require('tsuzuri.nvim.help')
+local links = require('ordoch.nvim.links')
+local parse = require('ordoch.core.parse')
+local rel = require('ordoch.core.rel')
+local store = require('ordoch.nvim.store')
+local help = require('ordoch.nvim.help')
 
 local M = {}
 local api = vim.api
-local SEG = api.nvim_create_namespace('tsuzuri.go.seg')
-local FILTER = api.nvim_create_namespace('tsuzuri.go.filter')
+local SEG = api.nvim_create_namespace('ordoch.go.seg')
+local FILTER = api.nvim_create_namespace('ordoch.go.filter')
 local LOAD = 5        -- 一度に読み足す日数
 local EDGE = 40       -- 端からこの行数に近づいたら読み足す
 
@@ -261,8 +261,8 @@ function M.tag_selected()
   local units = units_in(buf, a, b)
   if #units == 0 then return end
   M.save(buf)
-  require('tsuzuri.nvim.ops').pick_group(function(gfile)
-    add_rel_units(buf, units, require('tsuzuri.nvim.ops').tag_rel(gfile))
+  require('ordoch.nvim.ops').pick_group(function(gfile)
+    add_rel_units(buf, units, require('ordoch.nvim.ops').tag_rel(gfile))
   end, { prompt = '入れる先: ' })
 end
 
@@ -355,7 +355,7 @@ local HELP_UNSORTED = { 't 入れる', 'm 全部', 'x 分類不要', 'Enter 開�
 
 local function set_help(buf)
   local st = M.state[buf]
-  vim.b[buf].tsuzuri_help = { n = st.unsorted and HELP_UNSORTED or HELP, v = { 't 入れる', 'x 分類不要', 'Esc 戻る' } }
+  vim.b[buf].ordoch_help = { n = st.unsorted and HELP_UNSORTED or HELP, v = { 't 入れる', 'x 分類不要', 'Esc 戻る' } }
   help.update()
 end
 
@@ -367,7 +367,7 @@ function M.open_original()
   if not s then return end
   M.save(buf)
   local fm = M.state[buf].orig[s.file].fm
-  require('tsuzuri.nvim.ops').open_line(s.file, #fm + (l - s.first) + 1)
+  require('ordoch.nvim.ops').open_line(s.file, #fm + (l - s.first) + 1)
 end
 
 function M.close()
@@ -380,18 +380,18 @@ function M.close()
     api.nvim_set_current_buf(o.buf)
     pcall(api.nvim_win_set_cursor, 0, o.pos)
   else
-    require('tsuzuri.nvim.app').journal()
+    require('ordoch.nvim.app').journal()
   end
 end
 
 --- go（ノートの画面から）
 function M.open()
-  local ops = require('tsuzuri.nvim.ops')
+  local ops = require('ordoch.nvim.ops')
   ops.save_current()
   local idx = store.refresh()
   local list = idx:diaries()
   if #list == 0 then
-    return vim.notify(require('tsuzuri.nvim.i18n').t('日記がまだありません'), vim.log.levels.INFO)
+    return vim.notify(require('ordoch.nvim.i18n').t('日記がまだありません'), vim.log.levels.INFO)
   end
   local origin_buf = api.nvim_get_current_buf()
   local origin = { buf = origin_buf, pos = api.nvim_win_get_cursor(0) }
@@ -401,7 +401,7 @@ function M.open()
   for i, n in ipairs(list) do if n.file == origin_file then ti = i end end
   local first_i, last_i = math.max(1, ti - LOAD), math.min(#list, ti + LOAD)
 
-  local name = 'tsuzuri://go'
+  local name = 'ordoch://go'
   local old = vim.fn.bufnr(name)
   if old ~= -1 then
     if M.state[old] then M.save(old) end
@@ -427,10 +427,10 @@ function M.open()
   vim.bo[buf].modified = false
   vim.bo[buf].undolevels = vim.go.undolevels
   -- 見た目は普通のノートと同じ（日ごとに飾る）
-  local render = require('tsuzuri.nvim.render')
+  local render = require('ordoch.nvim.render')
   render.segments[buf] = function() return M.segments(buf) end
-  vim.bo[buf].filetype = 'tsuzuri'
-  vim.b[buf].tsuzuri = true
+  vim.bo[buf].filetype = 'ordoch'
+  vim.b[buf].ordoch = true
   -- カーソル: 読んでいた日記なら同じ所、そうでなければ最後
   local segs = M.segments(buf)
   local target = api.nvim_buf_line_count(buf)
@@ -454,14 +454,14 @@ function M.open()
     set_help(buf)
   end, o)
   map('n', '<CR>', function()
-    if require('tsuzuri.nvim.nav').open_focus() then return end
+    if require('ordoch.nvim.nav').open_focus() then return end
     if not ops.follow() then M.open_original() end
   end, o)
   -- Esc は癖で押すので閉じない。q と BS で閉じる
   map('n', 'q', M.close, o)
   map('n', '<BS>', M.close, o)
 
-  local g = api.nvim_create_augroup('tsuzuri.go.' .. buf, { clear = true })
+  local g = api.nvim_create_augroup('ordoch.go.' .. buf, { clear = true })
   local timer
   api.nvim_create_autocmd('BufWriteCmd', { group = g, buffer = buf, callback = function() M.save(buf) end })
   api.nvim_create_autocmd('TextYankPost', { group = g, buffer = buf, callback = function() links.on_yank(buf) end })
@@ -486,16 +486,16 @@ function M.open()
   end })
   api.nvim_create_autocmd('CursorMoved', { group = g, buffer = buf, callback = function()
     load_more(buf)
-    require('tsuzuri.nvim.nav').on_cursor_moved(buf)
+    require('ordoch.nvim.nav').on_cursor_moved(buf)
   end })
   api.nvim_create_autocmd('BufWipeout', { group = g, buffer = buf, callback = function()
     M.state[buf] = nil
     render.segments[buf] = nil
   end })
-  map('n', '<Tab>', function() require('tsuzuri.nvim.nav').jump(1) end, o)
-  map('n', '<S-Tab>', function() require('tsuzuri.nvim.nav').jump(-1) end, o)
-  map({ 'n', 'x' }, ']', function() require('tsuzuri.nvim.nav').heading(1) end, o)
-  map({ 'n', 'x' }, '[', function() require('tsuzuri.nvim.nav').heading(-1) end, o)
+  map('n', '<Tab>', function() require('ordoch.nvim.nav').jump(1) end, o)
+  map('n', '<S-Tab>', function() require('ordoch.nvim.nav').jump(-1) end, o)
+  map({ 'n', 'x' }, ']', function() require('ordoch.nvim.nav').heading(1) end, o)
+  map({ 'n', 'x' }, '[', function() require('ordoch.nvim.nav').heading(-1) end, o)
 
   render.render(buf)
   set_help(buf)

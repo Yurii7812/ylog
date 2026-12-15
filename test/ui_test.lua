@@ -5,7 +5,7 @@ package.path = here .. '/?.lua;' .. package.path
 local t = require('lib')
 local S = require('screen')
 
-local only = vim.env.TSUZURI_TEST_ONLY
+local only = vim.env.ORDOCH_TEST_ONLY
 local function case(name, fn)
   if only then
     local hit = false
@@ -24,7 +24,7 @@ local today = os.date('%Y-%m-%d')
 -- 0始まりの行 row に付いた色（開始の列・終わりの列・色の名前）
 local MARKS = [[vim.tbl_map(function(m) return { m[2], m[3], m[4].end_col, m[4].hl_group } end, ]]
   .. [[vim.tbl_filter(function(m) return m[4].hl_group ~= nil end, ]]
-  .. [[vim.api.nvim_buf_get_extmarks(0, require('tsuzuri.nvim.render').ns, { %d, 0 }, { %d, -1 }, { details = true })))]]
+  .. [[vim.api.nvim_buf_get_extmarks(0, require('ordoch.nvim.render').ns, { %d, 0 }, { %d, -1 }, { details = true })))]]
 local function marks(row) return MARKS:format(row, row) end
 
 local function row_of(s, pat)
@@ -64,9 +64,9 @@ case('書く → Ctrl+K → Ctrl+L で区切り、ファイルは仕様の形', 
   t.ok(row_of(s, '###'), '### はそのまま見える')
   t.ok(not s:text():find('─', 1, true), '線にはしない')
   t.ok(not s:text():find('diary:', 1, true), 'YAML は隠れている')
-  t.eq(s:eval(marks(7)), '{ { 7, 0, 2, "TsuzuriMark2" } }', '## の記号だけに色（8行目）')
-  t.eq(s:eval(marks(11)), '{ { 11, 0, 3, "TsuzuriMark3" } }', '### の記号だけに色（12行目）')
-  t.eq(s:eval(marks(3)), '{ { 3, 0, 1, "TsuzuriMark1" } }', '# の記号だけに色（タイトル）')
+  t.eq(s:eval(marks(7)), '{ { 7, 0, 2, "OrdochMark2" } }', '## の記号だけに色（8行目）')
+  t.eq(s:eval(marks(11)), '{ { 11, 0, 3, "OrdochMark3" } }', '### の記号だけに色（12行目）')
+  t.eq(s:eval(marks(3)), '{ { 3, 0, 1, "OrdochMark1" } }', '# の記号だけに色（タイトル）')
   s:stop()
 end)
 
@@ -81,7 +81,7 @@ case('ga で名前を付ける', function()
   s:keys('<Esc>')
   s:keys('G')
   t.ok(row_of(s, '## 読書について'), '画面は ## 名前 のまま')
-  t.eq(s:eval(marks(7)), '{ { 7, 0, 2, "TsuzuriMark2" } }', '色は ## だけ（名前には付けない）')
+  t.eq(s:eval(marks(7)), '{ { 7, 0, 2, "OrdochMark2" } }', '色は ## だけ（名前には付けない）')
   local f = s:file(s:files()[1])
   t.eq(f[8], '## 読書について', 'ファイルは ## 名前')
   s:stop()
@@ -131,7 +131,7 @@ end)
 
 case('gj: 別のノートから今日の日記へ', function()
   local s = S.start({ cols = 70, rows = 14, files = { ['memo.md'] = { '# メモ', '', '本文' } } })
-  s:keys('<Esc>:e $TSUZURI_VAULT/memo.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/memo.md<CR>', 400)
   t.ok(row_of(s, '# メモ'), 'メモを開いた')
   s:keys('gj')
   t.ok(row_of(s, '# ' .. today), '今日の日記に戻る')
@@ -143,20 +143,20 @@ end)
 case('コードブロックの中の ## は線にしない・#### は線にしない', function()
   local s = S.start({ cols = 60, rows = 14, files = { ['c.md'] = {
     '# コード', '', '```', '## 中', '```', '', '#### 小見出し', '', '## 外' } } })
-  s:keys('<Esc>:e $TSUZURI_VAULT/c.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/c.md<CR>', 400)
   t.ok(row_of(s, '## 中'), 'コードの中の ## はそのまま')
   t.ok(row_of(s, '#### 小見出し'), '#### はそのまま')
   t.ok(row_of(s, '## 外'), 'コードの外の ## もそのまま')
   t.eq(s:eval(marks(3)), '{}', 'コードの中の ## には色を付けない')
   t.eq(s:eval(marks(6)), '{}', '#### には色を付けない')
-  t.eq(s:eval(marks(8)), '{ { 8, 0, 2, "TsuzuriMark2" } }', 'コードの外の ## には色')
+  t.eq(s:eval(marks(8)), '{ { 8, 0, 2, "OrdochMark2" } }', 'コードの外の ## には色')
   s:stop()
 end)
 
 case('j/k は折り返した行の中を動く', function()
   local long = string.rep('あいうえお', 20) -- 100文字 = 200桁 → 60桁の画面で4行
   local s = S.start({ cols = 60, rows = 14, files = { ['l.md'] = { '# 長い', '', long, '', '次' } } })
-  s:keys('<Esc>:e $TSUZURI_VAULT/l.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/l.md<CR>', 400)
   s:keys('3G0')
   s:keys('j')
   t.eq(s:eval('vim.fn.line(".")'), '3', 'j で次の画面の行（同じ行の中）')
@@ -248,7 +248,7 @@ end)
 
 case('gT: タグの編集で x で外す', function()
   local s = S.start({ cols = 80, rows = 20, files = Y })
-  s:keys('<Esc>:e $TSUZURI_VAULT/20261214080000.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/20261214080000.md<CR>', 400)
   s:keys('/本を読む<CR>')
   s:keys('gT', 400)
   t.ok(row_of(s, 'x 外す'), '操作説明')
@@ -305,7 +305,7 @@ end)
 case('gR: 読んでいる文章へのリプライを今日の日記の最後に', function()
   local s = S.start({ cols = 80, rows = 20, files = Y })
   s:type('今日の前置き')
-  s:keys('<Esc>:e $TSUZURI_VAULT/20261214080000.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/20261214080000.md<CR>', 400)
   s:keys('/本を読む<CR>')
   s:keys('gR', 600)
   s:type('思い出した')
@@ -320,7 +320,7 @@ case('名前を変えるとリンクが付いてくる・自分で付けた文�
   local files = vim.deepcopy(Y)
   files['20261215000000.md'] = { '# メモ', '', '[読書方法について](20261214080000.md#読書方法について) と [声に出す話](20261214080000.md#読書方法について)' }
   local s = S.start({ cols = 80, rows = 20, files = files })
-  s:keys('<Esc>:e $TSUZURI_VAULT/20261214080000.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/20261214080000.md<CR>', 400)
   s:keys('/^## 読書<CR>')
   s:keys('ga')
   s:keys('<C-u>', 100)
@@ -340,8 +340,8 @@ case('グループの画面: 親・小グループ・文章（時間の順）・
   s:keys('<Esc>gi', 500)
   local scr = s:screen()
   t.eq(vim.tbl_map(vim.trim, { scr[1], scr[3], scr[5], scr[6] }), { '# Index', '\u{f0ebf} 日記', '\u{f0256} PKM', '\u{f0256} 哲学' }, 'Index: 日記が上・グループは作った順')
-  t.eq(s:eval('vim.o.guicursor'), '"a:TsuzuriHiddenCursor"', 'Index ではカーソルを消す')
-  t.eq(s:eval('#vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace("tsuzuri.views.focus"), 0, -1, {})'), '1', '選んでいる行は選んだ見た目')
+  t.eq(s:eval('vim.o.guicursor'), '"a:OrdochHiddenCursor"', 'Index ではカーソルを消す')
+  t.eq(s:eval('#vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace("ordoch.views.focus"), 0, -1, {})'), '1', '選んでいる行は選んだ見た目')
   s:keys('j<CR>', 500)
   scr = s:screen()
   t.eq(vim.trim(scr[1]), '# PKM', 'j で次の開ける行（空行は飛ばす）')
@@ -384,7 +384,7 @@ end)
 
 case('リンク切れはアイコンで分かる・本文は消えない', function()
   local s = S.start({ cols = 60, rows = 12, files = { ['a.md'] = { '# a', '', '[消えた](zz.md#無い)' } } })
-  s:keys('<Esc>:e $TSUZURI_VAULT/a.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/a.md<CR>', 400)
   t.ok(row_of(s, '\u{f033a} 消えた'), 'リンク切れのアイコン')
   t.eq(s:file('a.md')[3], '[消えた](zz.md#無い)', 'ファイルはそのまま')
   s:stop()
@@ -396,7 +396,7 @@ case('日記には「上へ 日記」が出て、Tab で選んで Enter で日�
   t.eq(vim.trim(scr[2]), '\u{f005d} 日記', 'タイトルの下に「上へ 日記」')
   s:keys('<Esc>gg')
   s:keys('<Tab>', 300)
-  t.eq(s:eval('require("tsuzuri.nvim.nav").focused_virtual(vim.api.nvim_get_current_buf())'), '1', 'Tab で「日記」を選んだ')
+  t.eq(s:eval('require("ordoch.nvim.nav").focused_virtual(vim.api.nvim_get_current_buf())'), '1', 'Tab で「日記」を選んだ')
   s:keys('<CR>', 400)
   t.ok(row_of(s, '# 日記'), 'Enter で日記の一覧')
   s:keys('<BS>', 400)
@@ -408,13 +408,13 @@ case('Tab / Shift+Tab でリンクからリンクへ・乗ったリンクだけ�
   local s = S.start({ cols = 70, rows = 14, files = {
     ['a.md'] = { '# a', '', '前 [一つ目](b.md) 間 [二つ目](c.md) 後', '', '[三つ目](b.md)' },
     ['b.md'] = { '# b' }, ['c.md'] = { '# c' } } })
-  s:keys('<Esc>:e $TSUZURI_VAULT/a.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/a.md<CR>', 400)
   s:keys('gg')
   s:keys('<Tab>', 200)
   local pos = s:eval('vim.api.nvim_win_get_cursor(0)')
   t.eq(pos, '{ 3, ' .. #'前 ' .. ' }', '1つ目のリンクの名前の先頭')
-  t.eq(s:eval('#vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace("tsuzuri.focus"), 0, -1, {})'), '1', '乗ったリンクに色')
-  t.eq(s:eval('vim.api.nvim_get_hl(0, { name = "TsuzuriFocus" }).link'), '"Visual"', '色は範囲選択と同じ見た目')
+  t.eq(s:eval('#vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace("ordoch.focus"), 0, -1, {})'), '1', '乗ったリンクに色')
+  t.eq(s:eval('vim.api.nvim_get_hl(0, { name = "OrdochFocus" }).link'), '"Visual"', '色は範囲選択と同じ見た目')
   s:keys('<Tab>', 200)
   t.eq(s:eval('vim.api.nvim_win_get_cursor(0)'), '{ 3, ' .. #'前 一つ目 間 ' .. ' }', '2つ目')
   s:keys('<Tab>', 200)
@@ -430,7 +430,7 @@ case('リンクの行き先は行から外す（折り返しに空きができ�
   local s = S.start({ cols = 40, rows = 12, files = {
     ['a.md'] = { '# a', '', 'これは長い文の途中に [リンク](20261214080000.md#とても長い見出しの名前です) があって、続きます。', '', 'reply: [話](20261214080000.md#とても長い見出しの名前です)' },
     ['20261214080000.md'] = { '# b', '', '## とても長い見出しの名前です', '', '本文' } } })
-  s:keys('<Esc>:e $TSUZURI_VAULT/a.md<CR>', 500)
+  s:keys('<Esc>:e $ORDOCH_VAULT/a.md<CR>', 500)
   local scr = s:screen()
   local r = row_of(s, 'これは長い文の途中に \u{f0339} リンク')
   t.ok(r and vim.startswith(vim.trim(scr[r + 1]), 'があって'), '名前だけが文の中に続いて見える（空いた行なし）')
@@ -452,7 +452,7 @@ end)
 case('名前の無いブロックからのリンクのバックリンクは、リンクだけの行を飛ばした文で出る', function()
   local s = S.start({ cols = 70, rows = 16, files = {
     ['a.md'] = { '# a', '', '## ああってかいた', '', 'あああ', '', '##', '[ああってかいた](a.md#ああってかいた)', 'aaa' } } })
-  s:keys('<Esc>:e $TSUZURI_VAULT/a.md<CR>', 500)
+  s:keys('<Esc>:e $ORDOCH_VAULT/a.md<CR>', 500)
   t.ok(row_of(s, '\u{f0042} aaa'), 'バックリンクは「aaa」')
   t.ok(not row_of(s, '](a.md'), 'リンクの書式は画面に出ない')
   s:stop()
@@ -465,7 +465,7 @@ case('画像の行: 画面ではファイル名・下に画像の高さぶんの
   -- 40x20 px の PNG（大きさだけ読めればよい）
   local png = vim.base64.decode('iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAJUlEQVR4nO3NMQEAAAgDIKf9OxtjDxQg2ZuGraxisVgsFovFFQ//LgAuTkIzxgAAAABJRU5ErkJggg==')
   local f = io.open(s.vault .. '/attachments/p.png', 'wb'); f:write(png); f:close()
-  s:keys('<Esc>:e $TSUZURI_VAULT/a.md<CR>', 600)
+  s:keys('<Esc>:e $ORDOCH_VAULT/a.md<CR>', 600)
   t.ok(row_of(s, '\u{f0976} p.png'), '画像の行はアイコンとファイル名')
   t.ok(not row_of(s, '<img'), '<img> の書式は見せない')
   local r = row_of(s, 'p.png')
@@ -488,7 +488,7 @@ case('gn: クリップボードの中身で資料を作り、カーソルの行�
   local made
   for _, name in ipairs(vim.fn.readdir(s.vault, function(n) return n:match('%.md$') and 1 or 0 end)) do
     local l = vim.fn.readfile(s.vault .. '/' .. name)
-    if l[1] == '# AI の答え。' then made = l end
+    if l[1] == '# AI の答え。とても長い説明が続く 二行目' then made = l end
   end
   t.ok(made and made[3] == 'AI の答え。とても長い説明が続く' and made[4] == '二行目', '資料の中身はクリップボードのまま: ' .. vim.inspect(made))
   s:keys('gi', 400)
@@ -502,7 +502,7 @@ case('バックリンクも Tab で選んで Enter で開ける', function()
   local s = S.start({ cols = 70, rows = 14, files = {
     ['a.md'] = { '# a', '', '## 話', '', '本文' },
     ['b.md'] = { '# b', '', '[話](a.md#話) に触れた' } } })
-  s:keys('<Esc>:e $TSUZURI_VAULT/a.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/a.md<CR>', 400)
   t.ok(row_of(s, '\u{f0042} b'), '見出しの下にバックリンク')
   s:keys('gg<Tab>', 300)
   s:keys('<CR>', 400)
@@ -512,7 +512,7 @@ end)
 
 case('同じノートの中の ### へのリプライもバックリンクに出る（書いてすぐ）', function()
   local s = S.start({ cols = 70, rows = 24 })
-  s:keys('<Esc>:e $TSUZURI_VAULT/a.md<CR>', 300)
+  s:keys('<Esc>:e $ORDOCH_VAULT/a.md<CR>', 300)
   s:keys('i# a<CR><CR>### aaaaa<CR><CR>aaa<CR><CR>## aaaaaa<CR><CR>あああ<Esc>', 400)
   s:keys('gr', 400)
   s:type('aaaaa', 300)
@@ -526,13 +526,13 @@ end)
 
 case('Tab で選んでいる間はカーソルを消し、ほかのキーで戻す', function()
   local s = S.start({ cols = 70, rows = 14, files = { ['a.md'] = { '# a', '', '前 [b](b.md) 後', '' }, ['b.md'] = { '# b' } } })
-  s:keys('<Esc>:e $TSUZURI_VAULT/a.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/a.md<CR>', 400)
   local normal = s:eval('vim.o.guicursor')
   s:keys('gg<Tab>', 300)
-  t.eq(s:eval('vim.o.guicursor'), '"a:TsuzuriHiddenCursor"', '選んでいる間は消える')
+  t.eq(s:eval('vim.o.guicursor'), '"a:OrdochHiddenCursor"', '選んでいる間は消える')
   s:keys('j', 300)
   t.eq(s:eval('vim.o.guicursor'), normal, '動かしたら戻る')
-  t.eq(s:eval('#vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace("tsuzuri.focus"), 0, -1, {})'), '0', '選んだ見た目も消える')
+  t.eq(s:eval('#vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace("ordoch.focus"), 0, -1, {})'), '0', '選んだ見た目も消える')
   s:stop()
 end)
 
@@ -699,7 +699,7 @@ case('go: 普通の画面で変えた日記は go に戻ると反映', function(
   s:keys('<CR>', 400)
   s:keys('A（普通の画面）<Esc>', 400)
   s:keys('<BS>', 600)
-  t.ok(s:eval('vim.api.nvim_buf_get_name(0)'):find('tsuzuri://go', 1, true), 'go に戻った')
+  t.ok(s:eval('vim.api.nvim_buf_get_name(0)'):find('ordoch://go', 1, true), 'go に戻った')
   t.ok(row_of(s, '本文1（普通の画面）'), '変えた内容が見える')
   s:keys('A。<Esc>', 400)
   t.eq(s:file('20261101080000.md')[8], '本文1（普通の画面）。', '上書きしない')
@@ -797,7 +797,7 @@ case('gc: リプライの連なりを日をまたいでつなぐ・分岐・循�
     ['20261103080000.md'] = { '---', 'diary: 2026-11-03', '---', '# 2026-11-03', '', '## 枝', 'reply: [始まり](20261101080000.md#始まり)', 'reply: [続き](20261102080000.md#続き)', '', '分かれた考え。' },
   }
   local s = S.start({ cols = 70, rows = 22, files = files })
-  s:keys('<Esc>:e $TSUZURI_VAULT/20261102080000.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/20261102080000.md<CR>', 400)
   s:keys('/続けて<CR>', 200)
   s:keys('gc', 600)
   local txt = s:text()
@@ -816,7 +816,7 @@ case('起動画面: 開く・チュートリアル・設定の3つ・Enter で�
   t.ok(row_of(s, 'tsuzuri'), '名前')
   t.ok(row_of(s, '開く') and row_of(s, 'チュートリアル') and row_of(s, '設定'), '3つの項目')
   t.ok(not row_of(s, 'vault') and not row_of(s, 'Vault'), '置き場の変更は出さない')
-  t.eq(s:eval('vim.o.guicursor'), '"a:TsuzuriHiddenCursor"', 'カーソルは消す')
+  t.eq(s:eval('vim.o.guicursor'), '"a:OrdochHiddenCursor"', 'カーソルは消す')
   s:keys('<CR>', 500)
   t.ok(row_of(s, '# ' .. today), '開く → 今日の日記')
   s:stop()
@@ -857,7 +857,7 @@ end)
 
 case('チュートリアル: 初めての起動で始まり、10段階を通して終われる・本物の置き場は汚さない', function()
   local s = S.start({ cols = 100, rows = 30, settings = { tutorial_done = false, start_screen = true } })
-  local function step() return s:eval('require("tsuzuri.nvim.tutorial").step()') end
+  local function step() return s:eval('require("ordoch.nvim.tutorial").step()') end
   t.ok(row_of(s, 'チュートリアル 1/10'), '最初の起動で始まる')
   s:keys('i', 100)
   s:type('今日は寒い')
@@ -891,7 +891,7 @@ end)
 
 case('za でブロックをたたむ・最初は全部開いている', function()
   local s = S.start({ cols = 60, rows = 14, files = { ['a.md'] = { '# a', '', '## 一', '', '中身1', '', '## 二', '', '中身2' } } })
-  s:keys('<Esc>:e $TSUZURI_VAULT/a.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/a.md<CR>', 400)
   t.ok(row_of(s, '中身1'), '最初は開いている')
   s:keys(':5<CR>', 200)
   s:keys('za', 300)
@@ -906,7 +906,7 @@ end)
 case('] / [ で見出しから見出しへ（アウトライン）・Tab はリンクのまま', function()
   local s = S.start({ cols = 60, rows = 16, files = { ['a.md'] = { '# a', '', '前', '', '## 一', '', '[b](b.md)', '', '### 小', '', '中', '', '## 二', '', '後' },
     ['b.md'] = { '# b' } } })
-  s:keys('<Esc>:e $TSUZURI_VAULT/a.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/a.md<CR>', 400)
   s:keys('gg')
   s:keys(']', 150)
   t.eq(s:eval('vim.api.nvim_win_get_cursor(0)[1]'), '5', '] で次の ##')
@@ -949,7 +949,7 @@ case('gc は普通のノートから直接開け、q で元の所へ戻る', fun
     ['20261213080000.md'] = { '---', 'diary: 2026-12-13', '---', '# 2026-12-13', '', '## 続き', 'reply: [始まり](20261212080000.md#始まり)', '', '次の考え。' },
     ['20261214080000.md'] = { '---', 'diary: 2026-12-14', '---', '# 2026-12-14', '', '## 分岐', 'reply: [始まり](20261212080000.md#始まり)', '', '別の考え。',
       '', '## 循環', 'reply: [続き](20261213080000.md#続き)', 'reply: [循環](20261214080000.md#循環)', '', '回る。' } } })
-  s:keys('<Esc>:e $TSUZURI_VAULT/20261213080000.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/20261213080000.md<CR>', 400)
   s:keys(':9<CR>', 200)
   s:keys('gc', 600)
   local txt = s:text()
@@ -996,7 +996,7 @@ case('見出しを直接書き換えた改名: ノートのタイトル・グル
       'reply: [本の話](20261210000000.md)' },
   }
   local s = S.start({ cols = 80, rows = 20, files = files })
-  s:keys('<Esc>:e $TSUZURI_VAULT/20261210000000.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/20261210000000.md<CR>', 400)
   s:keys('gg0C# 本の読み方<Esc>', 700)
   local m = s:file('20261211000000.md')
   t.eq(m[3], '[本の読み方](20261210000000.md) と [自分の文字](20261210000000.md) と [小さな話](20261210000000.md#小さな話)', 'タイトルを直接変えると、ノートへのリンクの文字も（自分の文字は残す）')
@@ -1005,7 +1005,7 @@ case('見出しを直接書き換えた改名: ノートのタイトル・グル
   s:keys('C### 短い話<Esc>', 700)
   t.eq(s:file('20261211000000.md')[3], '[本の読み方](20261210000000.md) と [自分の文字](20261210000000.md) と [短い話](20261210000000.md#短い話)', '### も')
   -- グループのタイトルを直接書き換える → タグのパスも
-  s:keys(':e $TSUZURI_VAULT/20261201000000.md<CR>', 400)
+  s:keys(':e $ORDOCH_VAULT/20261201000000.md<CR>', 400)
   s:keys('gg0C# 知識管理<Esc>', 800)
   t.eq(s:file('20261210000000.md')[8], 'tag: [知識管理/紙](20261202000000.md)', 'グループの名前を直接変えると、子のタグのパスも')
   t.eq(s:file('20261202000000.md')[5], 'tag: [知識管理](20261201000000.md)', 'グループの親の文字も')
@@ -1019,7 +1019,7 @@ case('日記のタイトルに名前を付ける（# 日付-名前）・日付�
     ['20261215000000.md'] = { '# メモ', '', '[2026-12-12](20261212080000.md)' },
   }
   local s = S.start({ cols = 80, rows = 20, files = files })
-  s:keys('<Esc>:e $TSUZURI_VAULT/20261212080000.md<CR>', 400)
+  s:keys('<Esc>:e $ORDOCH_VAULT/20261212080000.md<CR>', 400)
   s:keys('ggA-数学と哲学<Esc>', 700)
   local f = s:file('20261212080000.md')
   t.eq({ f[2], f[4] }, { 'diary: 2026-12-12', '# 2026-12-12-数学と哲学' }, '日記のまま（日付も同じ）')
@@ -1028,7 +1028,7 @@ case('日記のタイトルに名前を付ける（# 日付-名前）・日付�
   s:keys('/日記<CR><CR>', 500)
   t.ok(row_of(s, '2026-12-12-数学と哲学'), '日記の一覧に名前ごと出る')
   -- 日付を変える
-  s:keys(':e $TSUZURI_VAULT/20261212080000.md<CR>', 400)
+  s:keys(':e $ORDOCH_VAULT/20261212080000.md<CR>', 400)
   s:keys('gg0C# 2026-12-11-数学と哲学<Esc>', 800)
   t.eq(s:file('20261212080000.md')[2], 'diary: 2026-12-11', '日付を変えると日記の日付も')
   -- もうある日付にしようとしても、上書きしない

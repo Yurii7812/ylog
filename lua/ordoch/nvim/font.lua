@@ -1,5 +1,5 @@
 -- 文字の大きさ（設定）。端末の文字の大きさは端末が決めるので、変えられるのは Konsole だけ。
--- やり方: 大きさごとの Konsole のプロファイル（tsuzuri-<大きさ>）を作り、D-Bus でこのセッションをそれに切り替える。
+-- やり方: 大きさごとの Konsole のプロファイル（ordoch-<大きさ>）を作り、D-Bus でこのセッションをそれに切り替える。
 --   ・Konsole は起動した後に作られたプロファイルを読まないので、初めての大きさは Konsole を開き直すと効く
 --   ・終わるときは元のプロファイルに戻す
 --   ・色などは元のプロファイルを引き継ぐ（元のプロファイルのファイルを写して、文字の大きさだけ変える）
@@ -66,9 +66,9 @@ local function font_family(base_lines)
   return 'Hack'
 end
 
---- tsuzuri-<size> のプロファイルを書く（元のプロファイル base を写す）
+--- ordoch-<size> のプロファイルを書く（元のプロファイル base を写す）
 local function write_profile(size, base)
-  local name = 'tsuzuri-' .. size
+  local name = require('ordoch.nvim.brand').appname .. '-' .. size
   local bf = base and base ~= '' and profile_file(base)
   local base_lines = bf and vim.fn.readfile(bf) or nil
   local fam = font_family(base_lines)
@@ -104,7 +104,7 @@ function M.apply(size)
   local cur = session('profile')
   if cur == nil then return 'unsupported' end
   if not orig then
-    if cur:match('^tsuzuri%-%d+$') then cur = '' end
+    if cur:match('^ordoch%-%d+$') or cur:match('^tsuzuri%-%d+$') then cur = '' end
     orig = cur
   end
   local name = write_profile(size, orig)

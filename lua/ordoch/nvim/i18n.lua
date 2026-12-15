@@ -44,14 +44,15 @@ local en = {
   ['起動画面'] = 'Start screen', ['出す'] = 'show', ['出さない'] = 'skip', ['端末のまま'] = 'terminal default',
   ['日本語'] = '日本語', ['Structured Journaling'] = 'Structured Journaling',
   ['（Konsole だけ）'] = '(Konsole only)',
-  ['ほかの tsuzuri がこのノートを開いています'] = 'Another tsuzuri is already using these notes',
+  ['ほかの %s がこのノートを開いています'] = 'Another %s is already using these notes',
+  ['前の版（tsuzuri）がこのノートを開いています。閉じてから開いてください'] = 'The old version (tsuzuri) has these notes open. Close it first',
   ['済みが %d 件あります。外すなら yes: '] = '%d items are done. Type yes to turn the checklist off: ',
   ['%s を解体する？ 中身は 1 つ上へ戻る。yes: '] = 'Dissolve %s? Its contents move up one level. yes: ',
   ['移す先: '] = 'Move to: ', ['入れる先: '] = 'Add to: ',
 }
 
 function M.lang()
-  local ok, s = pcall(require, 'tsuzuri.nvim.settings')
+  local ok, s = pcall(require, 'ordoch.nvim.settings')
   return ok and s.get('lang') or 'ja'
 end
 

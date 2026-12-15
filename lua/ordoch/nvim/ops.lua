@@ -1,12 +1,12 @@
 -- タグ・リンク・リプライ・名前の変更（Neovim 版）。中身の計算は core、ここは画面とのつなぎ。
-local parse = require('tsuzuri.core.parse')
-local rel = require('tsuzuri.core.rel')
-local edit = require('tsuzuri.core.edit')
-local text = require('tsuzuri.core.text')
-local Index = require('tsuzuri.core.index')
-local store = require('tsuzuri.nvim.store')
-local picker = require('tsuzuri.nvim.picker')
-local links = require('tsuzuri.nvim.links')
+local parse = require('ordoch.core.parse')
+local rel = require('ordoch.core.rel')
+local edit = require('ordoch.core.edit')
+local text = require('ordoch.core.text')
+local Index = require('ordoch.core.index')
+local store = require('ordoch.nvim.store')
+local picker = require('ordoch.nvim.picker')
+local links = require('ordoch.nvim.links')
 
 local M = {}
 local api = vim.api
@@ -140,7 +140,7 @@ function M.pick_group(on_choose, opts)
       if q2 ~= '' then
         local exact = false
         for _, it in ipairs(out) do if it.text == q2 then exact = true end end
-        if not exact then out[#out + 1] = { icon = 'group', text = q2, detail = require('tsuzuri.nvim.i18n').t('新しく作る'), new = q2 } end
+        if not exact then out[#out + 1] = { icon = 'group', text = q2, detail = require('ordoch.nvim.i18n').t('新しく作る'), new = q2 } end
       end
       return out
     end,
@@ -178,7 +178,7 @@ function M.edit_tags()
     local out = {}
     for _, r in ipairs(rels) do
       if r.kind == 'tag' then out[#out + 1] = { icon = 'tag', text = r.text, data = r } end
-      if r.kind == 'notag' then out[#out + 1] = { icon = 'notag', text = require('tsuzuri.nvim.i18n').t('分類不要'), data = r } end
+      if r.kind == 'notag' then out[#out + 1] = { icon = 'notag', text = require('ordoch.nvim.i18n').t('分類不要'), data = r } end
     end
     return out
   end
@@ -206,7 +206,7 @@ function M.edit_tags()
       end,
     },
     on_choose = function(item)
-      if item and item.data.file then require('tsuzuri.nvim.views').open_group(item.data.file) end
+      if item and item.data.file then require('ordoch.nvim.views').open_group(item.data.file) end
     end,
   })
 end
@@ -253,12 +253,12 @@ function M.insert_link(buf, win, pos, h)
   local col = #line == 0 and 0 or (pos[2] + #vim.fn.strcharpart(line:sub(pos[2] + 1), 0, 1))
   local n = links.insert(buf, pos[1] - 1, col, t.text, t.file, t.anchor)
   if api.nvim_win_is_valid(win) then api.nvim_win_set_cursor(win, { pos[1], col + n - 1 }) end
-  require('tsuzuri.nvim.render').render(buf)
+  require('ordoch.nvim.render').render(buf)
 end
 
 --- gl: カーソルの所にリンクを入れる
 function M.link()
-  if require('tsuzuri.nvim.search').intercept('link') then return end
+  if require('ordoch.nvim.search').intercept('link') then return end
   M.save_current()
   local idx = store.refresh()
   local win = api.nvim_get_current_win()
@@ -323,13 +323,13 @@ end
 function M.reply_today_to(h)
   local tags = inherited_tags(h)
   local t = resolve_target(h)
-  local tbuf = require('tsuzuri.nvim.app').open_today()
+  local tbuf = require('ordoch.nvim.app').open_today()
   make_reply(tbuf, api.nvim_buf_line_count(tbuf), t, tags)
 end
 
 --- カーソルの単位を、索引の当たりの形 { kind='unit', note, unit } で
 function M.hit_at_cursor()
-  local go = require('tsuzuri.nvim.go')
+  local go = require('ordoch.nvim.go')
   local b = api.nvim_get_current_buf()
   if go.state[b] then return go.hit_at_cursor(b) end
   local unit = M.unit_at_cursor()
@@ -347,7 +347,7 @@ end
 
 --- gr: リプライ先を選んで、今のブロックの後ろにリプライを書き始める
 function M.reply()
-  if require('tsuzuri.nvim.search').intercept('reply') then return end
+  if require('ordoch.nvim.search').intercept('reply') then return end
   M.save_current()
   local idx = store.refresh()
   local buf = api.nvim_get_current_buf()
@@ -364,7 +364,7 @@ end
 
 --- gR: カーソルの単位へのリプライを、今日の日記の最後に書き始める
 function M.reply_today()
-  if require('tsuzuri.nvim.search').intercept('reply_today') then return end
+  if require('ordoch.nvim.search').intercept('reply_today') then return end
   local h = M.hit_at_cursor()
   if h then M.reply_today_to(h) end
 end
@@ -382,12 +382,12 @@ end
 
 function M.open_target(file, anchor)
   if not store.index.notes[file] and not vim.uv.fs_stat(store.path(file)) then
-    vim.notify(require('tsuzuri.nvim.i18n').t('リンク先がありません: ') .. file .. (anchor and ('#' .. anchor) or ''), vim.log.levels.WARN)
+    vim.notify(require('ordoch.nvim.i18n').t('リンク先がありません: ') .. file .. (anchor and ('#' .. anchor) or ''), vim.log.levels.WARN)
     return
   end
   local note = store.index.notes[file]
   if note and note.kind == 'group' then
-    return require('tsuzuri.nvim.views').open_group(file)
+    return require('ordoch.nvim.views').open_group(file)
   end
   vim.cmd("normal! m'")
   vim.cmd('edit ' .. vim.fn.fnameescape(store.path(file)))
@@ -408,7 +408,7 @@ end
 function M.follow()
   local buf = api.nvim_get_current_buf()
   local c = api.nvim_win_get_cursor(0)
-  if require('tsuzuri.nvim.images').open_at(buf, c[1] - 1) then return true end
+  if require('ordoch.nvim.images').open_at(buf, c[1] - 1) then return true end
   local m = links.at(buf, c[1] - 1, c[2])
   if m then M.open_target(m.d.file, m.d.anchor); return true end
   local ms = links.list(buf, c[1] - 1, c[1] - 1)
@@ -511,7 +511,7 @@ function M.retext_groups()
 end
 
 -- 保存前の名前を覚えておき、保存の時に比べる（見出しの行に印を付けて行の移動を追う）
-local track_ns = api.nvim_create_namespace('tsuzuri.track')
+local track_ns = api.nvim_create_namespace('ordoch.track')
 local tracked = {} -- バッファ → { [印の番号] = 名前 }
 local tracked_title = {} -- バッファ → 保存した時のタイトル
 
@@ -571,7 +571,7 @@ function M.new_material(sel)
   while #body > 0 and vim.trim(body[#body]) == '' do table.remove(body) end
   while #body > 0 and vim.trim(body[1]) == '' do table.remove(body, 1) end
   local default = sel and sel.text or text.auto_name(body)
-  vim.ui.input({ prompt = require('tsuzuri.nvim.i18n').t('資料の名前: '), default = default }, function(name)
+  vim.ui.input({ prompt = require('ordoch.nvim.i18n').t('資料の名前: '), default = default }, function(name)
     name = name and vim.trim(name) or ''
     if name == '' then return end
     local file = store.new_name()
@@ -587,7 +587,7 @@ function M.new_material(sel)
       links.insert(buf, row, 0, name, file, nil)
       if api.nvim_win_is_valid(win) then api.nvim_win_set_cursor(win, { row + 1, 0 }) end
     end
-    require('tsuzuri.nvim.render').render(buf)
+    require('ordoch.nvim.render').render(buf)
     M.save_current()
     if #body == 0 then
       vim.cmd("normal! m'")
@@ -596,7 +596,7 @@ function M.new_material(sel)
       api.nvim_win_set_cursor(0, { api.nvim_buf_line_count(0), 0 })
       vim.cmd('startinsert')
     else
-      vim.notify(require('tsuzuri.nvim.i18n').f('資料「%s」を作りました（%d 行）', name, #body))
+      vim.notify(require('ordoch.nvim.i18n').f('資料「%s」を作りました（%d 行）', name, #body))
     end
   end)
 end
@@ -615,7 +615,7 @@ function M.new_material_visual()
 end
 
 function M.save_current()
-  require('tsuzuri.nvim.app').save(api.nvim_get_current_buf())
+  require('ordoch.nvim.app').save(api.nvim_get_current_buf())
 end
 
 M._text = text

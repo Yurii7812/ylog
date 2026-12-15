@@ -6,11 +6,11 @@
 --   バッファ → ファイル: reveal()  印から元の形に戻す。保存・索引など、中身を読む所はいつもこちらを使う
 --   コピー（yy・dd・yiw など）は、レジスタに元の形を入れる。貼り付けた元の形は、また隠す
 -- 元の形のままの行も正しい中身なので、隠すのは見た目のためだけ（隠す前に読んでも壊れない）。
-local rel = require('tsuzuri.core.rel')
+local rel = require('ordoch.core.rel')
 
 local M = {}
 local api = vim.api
-local NS = api.nvim_create_namespace('tsuzuri.links')
+local NS = api.nvim_create_namespace('ordoch.links')
 M.ns = NS
 
 -- data[buf][印の番号] = { kind = 'link'|'reply'|'tag', file, anchor, check, whole }

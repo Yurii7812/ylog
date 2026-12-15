@@ -1,11 +1,11 @@
 -- 候補表示（gt・gl・gr・gT。仕様書 17.1）。カーソルの下に小さく出す。
 -- 1行目が入力欄、その下に候補。打った文字で絞り込み、Enter で決める。
-local icons = require('tsuzuri.nvim.icons')
-local help = require('tsuzuri.nvim.help')
+local icons = require('ordoch.nvim.icons')
+local help = require('ordoch.nvim.help')
 
 local M = {}
 local api = vim.api
-local ns = api.nvim_create_namespace('tsuzuri.picker')
+local ns = api.nvim_create_namespace('ordoch.picker')
 
 --- opts:
 ---   items(query) -> { {icon=種類, text=名前, detail=冒頭など, data=...} }
@@ -16,7 +16,7 @@ local ns = api.nvim_create_namespace('tsuzuri.picker')
 ---   multi = true なら Space で複数選べる（picker.marked）
 ---   no_input = true なら入力欄なし（gT）
 function M.open(opts)
-  local t = require('tsuzuri.nvim.i18n').t
+  local t = require('ordoch.nvim.i18n').t
   opts.prompt = opts.prompt and t(opts.prompt)
   opts.empty = opts.empty and t(opts.empty)
   local origin_win = api.nvim_get_current_win()
@@ -36,7 +36,7 @@ function M.open(opts)
     relative = 'cursor', row = row, col = 0, width = width, height = height,
     style = 'minimal', border = 'rounded', zindex = 60,
   })
-  vim.wo[win].winhighlight = 'Normal:Normal,FloatBorder:TsuzuriHelp'
+  vim.wo[win].winhighlight = 'Normal:Normal,FloatBorder:OrdochHelp'
   vim.wo[win].wrap = false
   vim.wo[win].cursorline = false
   self.buf, self.win = buf, win
@@ -51,7 +51,7 @@ function M.open(opts)
       local detail = it.detail and it.detail ~= '' and ('  ' .. it.detail) or ''
       lines[#lines + 1] = mark .. ic .. it.text .. detail
     end
-    if #self.items == 0 then lines[#lines + 1] = opts.empty or require('tsuzuri.nvim.i18n').t('（候補なし）') end
+    if #self.items == 0 then lines[#lines + 1] = opts.empty or require('ordoch.nvim.i18n').t('（候補なし）') end
     -- 入力欄は書き換えない（日本語入力の途中を壊さない）
     api.nvim_buf_set_lines(buf, input_offset, -1, false, { unpack(lines, input_offset + 1) })
     if not opts.no_input and api.nvim_buf_get_lines(buf, 0, 1, false)[1] == nil then
@@ -63,7 +63,7 @@ function M.open(opts)
       local line = api.nvim_buf_get_lines(buf, row0, row0 + 1, false)[1] or ''
       local mark = opts.multi and 2 or 0
       if opts.multi and self.marked[i] then
-        api.nvim_buf_set_extmark(buf, ns, row0, 0, { end_col = #'●', hl_group = 'TsuzuriMark2' })
+        api.nvim_buf_set_extmark(buf, ns, row0, 0, { end_col = #'●', hl_group = 'OrdochMark2' })
         mark = #'● '
       end
       if it.icon then
@@ -72,7 +72,7 @@ function M.open(opts)
       end
       if it.detail and it.detail ~= '' then
         local s = #line - #it.detail
-        api.nvim_buf_set_extmark(buf, ns, row0, s, { end_col = #line, hl_group = 'TsuzuriHelp' })
+        api.nvim_buf_set_extmark(buf, ns, row0, s, { end_col = #line, hl_group = 'OrdochHelp' })
       end
       if i == self.sel then
         api.nvim_buf_set_extmark(buf, ns, row0, 0, { line_hl_group = 'Visual', priority = 10 })

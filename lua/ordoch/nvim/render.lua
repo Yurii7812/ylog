@@ -6,14 +6,14 @@
 --   バックリンク               → 見出しの関係の行の下に「アイコン 名前」（ファイルには書かない）
 -- リンクの行き先は行の文字から外してある（links.lua）。バッファにあるのは名前だけなので、飾りはアイコンを足すだけ。
 -- 入力中に打った元の形（まだ隠していないもの）は、入力が終わると隠れる。
-local parse = require('tsuzuri.core.parse')
-local rel = require('tsuzuri.core.rel')
-local Index = require('tsuzuri.core.index')
-local icons = require('tsuzuri.nvim.icons')
-local links = require('tsuzuri.nvim.links')
+local parse = require('ordoch.core.parse')
+local rel = require('ordoch.core.rel')
+local Index = require('ordoch.core.index')
+local icons = require('ordoch.nvim.icons')
+local links = require('ordoch.nvim.links')
 
 local M = {}
-local ns = vim.api.nvim_create_namespace('tsuzuri.render')
+local ns = vim.api.nvim_create_namespace('ordoch.render')
 M.ns = ns
 M.docs = {}
 
@@ -21,7 +21,7 @@ local function set(buf, row, col, opts)
   pcall(vim.api.nvim_buf_set_extmark, buf, ns, row, col, opts)
 end
 
-local function store() return require('tsuzuri.nvim.store') end
+local function store() return require('ordoch.nvim.store') end
 
 -- 行き先があるか
 local function exists(file, anchor)
@@ -45,7 +45,7 @@ local function render_rel(buf, row, line, r)
   if r.kind == 'notag' then
     set(buf, row, 0, { end_col = #line, conceal = '' })
     set(buf, row, 0, { virt_text = { { icons.char('notag') .. ' ', icons.hl('notag') },
-      { require('tsuzuri.nvim.i18n').t('分類不要'), 'TsuzuriHelp' } }, virt_text_pos = 'inline' })
+      { require('ordoch.nvim.i18n').t('分類不要'), 'OrdochHelp' } }, virt_text_pos = 'inline' })
     return
   end
   local icon = r.kind == 'reply' and 'reply' or 'tag'
@@ -97,21 +97,21 @@ end
 -- base: この部分の1行目のバッファの行（0始まり）。file: この部分のノート
 local function render_virtual(buf, doc, lines, base, file, ctx)
   local st = store()
-  local nav = require('tsuzuri.nvim.nav')
+  local nav = require('ordoch.nvim.nav')
   local focus = nav.focused_virtual(buf)
   local function add(row, icon, label, open, dim)
     local items = ctx.items
     items[#items + 1] = { row = base + row, label = label, open = open }
-    local hl = (focus == #items) and 'TsuzuriFocus' or 'Normal'
+    local hl = (focus == #items) and 'OrdochFocus' or 'Normal'
     local chunks = { { icons.char(icon) .. ' ', icons.hl(icon) }, { label, hl } }
-    if dim then chunks[#chunks + 1] = { dim, 'TsuzuriHelp' } end
+    if dim then chunks[#chunks + 1] = { dim, 'OrdochHelp' } end
     local r = base + row
     ctx.by_row[r] = ctx.by_row[r] or {}
     table.insert(ctx.by_row[r], chunks)
   end
   -- 上へ: 日記は「日記」の一覧へ（go の中では出さない）
   if not ctx.stream and doc.title and doc.frontmatter and doc.frontmatter.fields.diary then
-    add(doc.title.line - 1, 'parent', require('tsuzuri.nvim.i18n').t('日記'), function() require('tsuzuri.nvim.views').open_diaries() end)
+    add(doc.title.line - 1, 'parent', require('ordoch.nvim.i18n').t('日記'), function() require('ordoch.nvim.views').open_diaries() end)
   end
   if not (file and st.index) then return end
   -- バックリンク
@@ -125,7 +125,7 @@ local function render_virtual(buf, doc, lines, base, file, ctx)
       if b.note.kind == 'diary' and b.unit.level > 1 then dim = '  ' .. b.note.date:sub(6):gsub('%-', '/') end
       local f, line = b.note.file, b.unit.line or b.unit.first
       add(last - 1, 'backlink', label, function()
-        require('tsuzuri.nvim.ops').open_line(f, line)
+        require('ordoch.nvim.ops').open_line(f, line)
       end, dim)
     end
   end
@@ -149,12 +149,12 @@ local function decorate(buf, lines, full, base, file, ctx)
   if doc.title then
     local l = lines[doc.title.line]
     local s = l:find('#', 1, true)
-    set(buf, base + doc.title.line - 1, s - 1, { end_col = s, hl_group = 'TsuzuriMark1' })
+    set(buf, base + doc.title.line - 1, s - 1, { end_col = s, hl_group = 'OrdochMark1' })
   end
   for lnum, h in pairs(doc.headings) do
     if h.level == 2 or h.level == 3 then
       local s, e = lines[lnum]:find('#+')
-      set(buf, base + lnum - 1, s - 1, { end_col = e, hl_group = h.level == 2 and 'TsuzuriMark2' or 'TsuzuriMark3' })
+      set(buf, base + lnum - 1, s - 1, { end_col = e, hl_group = h.level == 2 and 'OrdochMark2' or 'OrdochMark3' })
     end
   end
   -- コードと YAML の中は飾らない
@@ -237,10 +237,10 @@ function M.render(buf)
   -- 同じ行の下に出すものはまとめて1つの印にする
   for row, virt in pairs(ctx.by_row) do set(buf, row, 0, { virt_lines = virt }) end
   -- 画像の高さぶんの空いた行（画像は images.draw が描く）
-  local images = require('tsuzuri.nvim.images')
+  local images = require('ordoch.nvim.images')
   images.reserve(buf, ctx.marks)
   images.schedule()
-  require('tsuzuri.nvim.nav').virtual[buf] = ctx.items
+  require('ordoch.nvim.nav').virtual[buf] = ctx.items
 end
 
 function M.doc(buf)

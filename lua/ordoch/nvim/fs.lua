@@ -27,7 +27,7 @@ function M.head(path, n)
 end
 
 function M.write(path, lines)
-  local tmp = path .. '.tsuzuri-tmp'
+  local tmp = path .. '.ordoch-tmp' -- 書きかけ（同期・索引では無視する）
   local f = assert(io.open(tmp, 'w'))
   f:write(table.concat(lines, '\n'), '\n')
   f:close()

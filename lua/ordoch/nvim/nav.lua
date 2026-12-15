@@ -6,7 +6,7 @@
 --   画面だけにあるもの（上へ・バックリンク）
 local M = {}
 local api = vim.api
-local ns = api.nvim_create_namespace('tsuzuri.focus')
+local ns = api.nvim_create_namespace('ordoch.focus')
 M.ns = ns
 
 -- 画面だけにある止まる所。render が作る: virtual[buf] = { {row=0始まりの行, label, open=function} }
@@ -21,7 +21,7 @@ local saved_guicursor
 function M.hide_cursor()
   if saved_guicursor then return end
   saved_guicursor = vim.o.guicursor
-  vim.o.guicursor = 'a:TsuzuriHiddenCursor'
+  vim.o.guicursor = 'a:OrdochHiddenCursor'
 end
 function M.show_cursor()
   if not saved_guicursor then return end
@@ -33,7 +33,7 @@ end
 -- 止まる所
 ---------------------------------------------------------------------------
 local function real_stops(buf)
-  local links = require('tsuzuri.nvim.links')
+  local links = require('ordoch.nvim.links')
   links.hide(buf, true)
   local out = {}
   local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
@@ -129,12 +129,12 @@ function M.paint(buf)
   if st then
     M.hide_cursor()
     if not st.virtual then
-      pcall(api.nvim_buf_set_extmark, buf, ns, st.row, st.col, { end_col = st.e, hl_group = 'TsuzuriFocus', priority = 200 })
+      pcall(api.nvim_buf_set_extmark, buf, ns, st.row, st.col, { end_col = st.e, hl_group = 'OrdochFocus', priority = 200 })
     end
   else
     M.show_cursor()
   end
-  require('tsuzuri.nvim.render').render(buf)
+  require('ordoch.nvim.render').render(buf)
 end
 
 function M.clear(buf)
@@ -155,7 +155,7 @@ end
 function M.heading(d)
   local buf = api.nvim_get_current_buf()
   if api.nvim_get_mode().mode:match('^[vV\22]') == nil then M.clear(buf) end
-  local doc = require('tsuzuri.core.parse').parse(require('tsuzuri.nvim.links').reveal(buf))
+  local doc = require('ordoch.core.parse').parse(require('ordoch.nvim.links').reveal(buf))
   local rows = {}
   for l, h in pairs(doc.headings) do
     if h.level <= 3 then rows[#rows + 1] = l end

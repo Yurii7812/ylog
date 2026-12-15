@@ -1,5 +1,5 @@
 -- 画面の試験の小道具。
--- 裏の Neovim（--headless）の中に端末を開き、その中で本物の bin/tsuzuri を動かす。
+-- 裏の Neovim（--headless）の中に端末を開き、その中で本物の bin/ordoch を動かす。
 -- 端末に映った文字（仮想の線・隠した行・カーソルの位置を含む）を読んで確かめる。
 -- vault や設定はすべて一時フォルダ（TMPDIR）に作る。本物の ~/notes には触らない。
 local M = {}
@@ -7,11 +7,21 @@ local M = {}
 local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
 M.root = root
 
+--- 試験で使う Neovim（入れ直す前の ~/.local/share/tsuzuri にあるものも探す）
+function M.nvim()
+  if vim.env.ORDOCH_NVIM then return vim.env.ORDOCH_NVIM end
+  for _, d in ipairs({ 'ordoch', 'tsuzuri' }) do
+    local p = vim.fn.expand('~/.local/share/' .. d .. '/nvim/v0.12.7/bin/nvim')
+    if vim.fn.executable(p) == 1 then return p end
+  end
+  return 'nvim'
+end
+
 function M.tmpdir()
   local base = vim.env.TMPDIR or '/tmp'
   local d = vim.fn.tempname()
   -- 前の試験の残り（途中で止まった時など）と混ざらないよう、プロセスの番号も付けて、あれば空にする
-  d = base .. '/tsuzuri-test-' .. vim.uv.os_getpid() .. '-' .. vim.fn.fnamemodify(d, ':t'):gsub('[^%w]', '')
+  d = base .. '/ordoch-test-' .. vim.uv.os_getpid() .. '-' .. vim.fn.fnamemodify(d, ':t'):gsub('[^%w]', '')
   vim.fn.delete(d, 'rf')
   vim.fn.mkdir(d, 'p')
   return d
@@ -27,33 +37,35 @@ function M.start(opts)
     vim.fn.writefile(lines, vault .. '/' .. name)
   end
   -- 設定: 試験では起動画面・チュートリアルを飛ばして今日の日記から（opts.settings で変えられる）
-  local conf = vim.tbl_extend('force', { start_screen = false, tutorial_done = true }, opts.settings or {})
-  vim.fn.mkdir(home .. '/config/tsuzuri', 'p')
-  vim.fn.writefile({ vim.json.encode(conf) }, home .. '/config/tsuzuri/settings.json')
+  local conf = vim.tbl_extend('force', { welcome_done = true, tutorial_done = true, help = 'short' }, opts.settings or {})
+  if not opts.no_settings then
+    vim.fn.mkdir(home .. '/config/ordoch', 'p')
+    vim.fn.writefile({ vim.json.encode(conf) }, home .. '/config/ordoch/settings.json')
+  end
   -- 裏の Neovim は 80x24 固定なので、決まった大きさの浮かぶ窓の中に端末を作る
   local cols, rows = opts.cols or 60, opts.rows or 16
   local tbuf = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_open_win(tbuf, true, { relative = 'editor', row = 0, col = 0, width = cols, height = rows })
-  local cmd = { root .. '/bin/tsuzuri' }
+  local cmd = { root .. '/bin/ordoch' }
   for _, a in ipairs(opts.args or {}) do cmd[#cmd + 1] = a end
-  local job = vim.fn.jobstart(cmd, {
-    term = true,
-    env = {
-      TSUZURI_VAULT = vault,
+  local env = {
+      ORDOCH_VAULT = vault,
       XDG_CONFIG_HOME = home .. '/config',
       XDG_DATA_HOME = home .. '/data',
       XDG_STATE_HOME = home .. '/state',
       XDG_CACHE_HOME = home .. '/cache',
-      TSUZURI_NVIM = vim.env.TSUZURI_NVIM or (vim.fn.expand('~/.local/share/tsuzuri/nvim/v0.12.7/bin/nvim')),
+      ORDOCH_NVIM = M.nvim(),
       TERM = 'xterm-256color',
-      TSUZURI_IMAGES = opts.images or '0', -- 画像を描くかは試験ごとに決める（走らせている端末に左右されない）
+      ORDOCH_IMAGES = opts.images or '0', -- 画像を描くかは試験ごとに決める（走らせている端末に左右されない）
       -- 本物の Konsole（試験を動かしている端末）に触らないように
       KONSOLE_DBUS_SERVICE = '', KONSOLE_DBUS_SESSION = '', KONSOLE_DBUS_WINDOW = '',
-    },
-  })
+  }
+  if opts.no_vault_env then env.ORDOCH_VAULT = nil end
+  for k, v in pairs(opts.env or {}) do env[k] = v end
+  local job = vim.fn.jobstart(cmd, { term = true, env = env })
   local s = { job = job, buf = tbuf, vault = vault, home = home, rows = rows, cols = cols }
   setmetatable(s, { __index = M })
-  s:wait_for(function(scr) return scr:match('%S') end, 'tsuzuri が起動しない')
+  s:wait_for(function(scr) return scr:match('%S') end, 'ORDOCH が起動しない')
   vim.wait(300)
   return s
 end

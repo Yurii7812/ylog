@@ -5,13 +5,13 @@
 --   ・描き方は kitty の画像の決まり（Konsole・kitty・WezTerm・Ghostty が対応）。端末に直接送る（nvim_ui_send）。
 --     画面が動くたびに、全部消して描き直す。窓からはみ出す画像は描かない（空いた行だけ）。
 --   ・対応しない端末では、アイコンとファイル名だけ。Enter で外のアプリで開く。
---   ・送る前に、ImageMagick で横 1000 px 以下の PNG にして .tsuzuri/cache に置く（大きな写真でも軽く）。
-local links = require('tsuzuri.nvim.links')
+--   ・送る前に、ImageMagick で横 1000 px 以下の PNG にして vault の管理フォルダの cache に置く（大きな写真でも軽く）。
+local links = require('ordoch.nvim.links')
 
 local M = {}
 local api = vim.api
 local uv = vim.uv
-local NS = api.nvim_create_namespace('tsuzuri.images')
+local NS = api.nvim_create_namespace('ordoch.images')
 M.ns = NS
 
 -- 文字1つの横 ÷ 縦（ふつうの等幅の字はおよそ 1:2）
@@ -23,14 +23,14 @@ local function measure_cell()
   local ok, ffi = pcall(require, 'ffi')
   if not ok then return end
   pcall(ffi.cdef, [[
-    struct tsuzuri_winsize { unsigned short row, col, xpixel, ypixel; };
+    struct ordoch_winsize { unsigned short row, col, xpixel, ypixel; };
     int open(const char *path, int flags); int close(int fd); int ioctl(int fd, unsigned long req, ...);
   ]])
   for _, path in ipairs({ uv.fs_readlink('/proc/' .. uv.os_getppid() .. '/fd/1'), '/dev/tty' }) do
     if path and path:match('^/dev/') then
       local fd = ffi.C.open(path, 0)
       if fd >= 0 then
-        local ws = ffi.new('struct tsuzuri_winsize')
+        local ws = ffi.new('struct ordoch_winsize')
         local r = ffi.C.ioctl(fd, 0x5413, ws) -- TIOCGWINSZ
         ffi.C.close(fd)
         if r == 0 and ws.xpixel > 0 and ws.ypixel > 0 and ws.col > 0 and ws.row > 0 then
@@ -43,14 +43,14 @@ local function measure_cell()
 end
 
 function M.supported()
-  if vim.env.TSUZURI_IMAGES then return vim.env.TSUZURI_IMAGES ~= '0' end
+  if vim.env.ORDOCH_IMAGES then return vim.env.ORDOCH_IMAGES ~= '0' end
   if #api.nvim_list_uis() == 0 then return false end
   local e = vim.env
   return (e.KONSOLE_VERSION or e.KITTY_WINDOW_ID or e.WEZTERM_PANE or e.GHOSTTY_RESOURCES_DIR
     or (e.TERM or ''):find('kitty') or e.TERM_PROGRAM == 'WezTerm' or e.TERM_PROGRAM == 'ghostty') and true or false
 end
 
-local function store() return require('tsuzuri.nvim.store') end
+local function store() return require('ordoch.nvim.store') end
 
 --- 画像のファイルの場所（vault からの相対・絶対・~）
 function M.path_of(src)
@@ -81,7 +81,7 @@ function M.prepare(path)
   if cache[key] ~= nil then return cache[key] or nil end
   local out
   if vim.fn.executable('magick') == 1 or vim.fn.executable('convert') == 1 then
-    local dir = store().path('.tsuzuri/cache')
+    local dir = store().meta_dir() .. '/cache'
     vim.fn.mkdir(dir, 'p')
     local png = dir .. '/img-' .. vim.fn.sha256(key):sub(1, 16) .. '.png'
     if not uv.fs_stat(png) then
@@ -295,7 +295,7 @@ function M.paste(above)
   local cmd = how == 'wayland' and { 'wl-paste', '--type', t } or { 'xclip', '-selection', 'clipboard', '-t', t, '-o' }
   local r = vim.system(cmd):wait(10000)
   if r.code ~= 0 or not r.stdout or #r.stdout == 0 then
-    return vim.notify(require('tsuzuri.nvim.i18n').t('画像を取り出せませんでした'), vim.log.levels.WARN)
+    return vim.notify(require('ordoch.nvim.i18n').t('画像を取り出せませんでした'), vim.log.levels.WARN)
   end
   local f = assert(io.open(dir .. '/' .. name, 'wb'))
   f:write(r.stdout)
@@ -307,7 +307,7 @@ function M.paste(above)
 end
 
 function M.setup()
-  local g = api.nvim_create_augroup('tsuzuri.images', { clear = true })
+  local g = api.nvim_create_augroup('ordoch.images', { clear = true })
   pcall(measure_cell)
   api.nvim_create_autocmd('VimResized', { group = g, callback = function() pcall(measure_cell) end })
   -- 画面が動いた（端末の中で画像も一緒に動くことがある）→ 必ず描き直す

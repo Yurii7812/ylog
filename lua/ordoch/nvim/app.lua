@@ -1,28 +1,29 @@
--- tsuzuri（Neovim 版）の本体: 設定・キー・自動保存・日記
-local parse = require('tsuzuri.core.parse')
-local journal = require('tsuzuri.core.journal')
-local edit = require('tsuzuri.core.edit')
-local fs = require('tsuzuri.nvim.fs')
-local render = require('tsuzuri.nvim.render')
-local help = require('tsuzuri.nvim.help')
-local colors = require('tsuzuri.nvim.colors')
-local icons = require('tsuzuri.nvim.icons')
-local store = require('tsuzuri.nvim.store')
-local ops = require('tsuzuri.nvim.ops')
-local views = require('tsuzuri.nvim.views')
-local nav = require('tsuzuri.nvim.nav')
-local links = require('tsuzuri.nvim.links')
+-- ORDOCH（Neovim 版）の本体: 設定・キー・自動保存・日記
+local parse = require('ordoch.core.parse')
+local journal = require('ordoch.core.journal')
+local edit = require('ordoch.core.edit')
+local fs = require('ordoch.nvim.fs')
+local render = require('ordoch.nvim.render')
+local help = require('ordoch.nvim.help')
+local colors = require('ordoch.nvim.colors')
+local icons = require('ordoch.nvim.icons')
+local store = require('ordoch.nvim.store')
+local ops = require('ordoch.nvim.ops')
+local views = require('ordoch.nvim.views')
+local nav = require('ordoch.nvim.nav')
+local links = require('ordoch.nvim.links')
 
 local M = {}
 local api = vim.api
 local snapshot_soon -- 下で決める
 
--- vault の場所: 環境変数 TSUZURI_VAULT ＞ 設定（~/.config/tsuzuri/settings.json の "vault"）＞ ~/tsuzuri-notes
+-- vault の場所: 環境変数 ORDOCH_VAULT（前の TSUZURI_VAULT も）＞ 設定（~/.config/ordoch/settings.json の "vault"）＞ ~/ordoch-notes
 function M.vault_path()
-  if vim.env.TSUZURI_VAULT and vim.env.TSUZURI_VAULT ~= '' then
-    return vim.fs.normalize(vim.env.TSUZURI_VAULT)
+  local env = vim.env.ORDOCH_VAULT or vim.env.TSUZURI_VAULT
+  if env and env ~= '' then
+    return vim.fs.normalize(env)
   end
-  return vim.fs.normalize(require('tsuzuri.nvim.settings').get('vault'))
+  return vim.fs.normalize(require('ordoch.nvim.settings').get('vault'))
 end
 
 local function in_vault(buf)
@@ -80,7 +81,7 @@ function M.check_diary_date(buf, file, note)
   if not tm or os.date('%Y-%m-%d', tm) ~= d then return end -- ありえない日付（2026-02-30 など）は日付と見なさない
   for f, n in pairs(store.index.notes) do
     if f ~= file and n.kind == 'diary' and n.date == d then
-      vim.notify(require('tsuzuri.nvim.i18n').f('%s の日記はもうあります。日記の日付は %s のままです', d, note.date), vim.log.levels.WARN)
+      vim.notify(require('ordoch.nvim.i18n').f('%s の日記はもうあります。日記の日付は %s のままです', d, note.date), vim.log.levels.WARN)
       return
     end
   end
@@ -100,7 +101,7 @@ end
 function M.rerender_others(except)
   for _, w in ipairs(api.nvim_list_wins()) do
     local b = api.nvim_win_get_buf(w)
-    if b ~= except and vim.b[b].tsuzuri then render.render(b) end
+    if b ~= except and vim.b[b].ordoch then render.render(b) end
   end
 end
 
@@ -131,6 +132,12 @@ function M.journal()
   vim.cmd('startinsert!')
 end
 
+--- 今日の日記を開くだけ（ノーマルのまま。設定を閉じた時など）
+function M.journal_normal()
+  vim.cmd('stopinsert')
+  M.open_today()
+end
+
 ---------------------------------------------------------------------------
 -- 区切り
 ---------------------------------------------------------------------------
@@ -148,7 +155,7 @@ function M.separator(level, enter_insert)
   local lnum = api.nvim_win_get_cursor(0)[1]
   local lines, base = lines_of(buf), 0
   -- go の中では、その日の分だけを1つのノートとして扱う（日の終わりがノートの終わり）
-  local go = require('tsuzuri.nvim.go')
+  local go = require('ordoch.nvim.go')
   if go.state[buf] then
     for _, sg in ipairs(go.segments(buf)) do
       if lnum >= sg.first and lnum <= sg.last then
@@ -265,12 +272,12 @@ function M.foldtext()
 end
 
 local function setup_buffer(buf)
-  if vim.b[buf].tsuzuri then return end
-  vim.b[buf].tsuzuri = true
-  vim.bo[buf].filetype = 'tsuzuri'
+  if vim.b[buf].ordoch then return end
+  vim.b[buf].ordoch = true
+  vim.bo[buf].filetype = 'ordoch'
   vim.bo[buf].swapfile = false
   vim.bo[buf].textwidth = 0
-  local g = api.nvim_create_augroup('tsuzuri.buf.' .. buf, { clear = true })
+  local g = api.nvim_create_augroup('ordoch.buf.' .. buf, { clear = true })
   api.nvim_create_autocmd({ 'TextChanged', 'TextChangedI' }, {
     group = g, buffer = buf,
     callback = function(ev)
@@ -333,8 +340,8 @@ local function setup_buffer(buf)
   local win = api.nvim_get_current_win()
   if api.nvim_win_get_buf(win) == buf then
     vim.wo[win][0].foldmethod = 'expr'
-    vim.wo[win][0].foldexpr = "v:lua.require'tsuzuri.nvim.app'.foldexpr(v:lnum)"
-    vim.wo[win][0].foldtext = "v:lua.require'tsuzuri.nvim.app'.foldtext()"
+    vim.wo[win][0].foldexpr = "v:lua.require'ordoch.nvim.app'.foldexpr(v:lnum)"
+    vim.wo[win][0].foldtext = "v:lua.require'ordoch.nvim.app'.foldtext()"
   end
 end
 
@@ -401,7 +408,7 @@ local function keys()
   -- 残すと gr・gt などを押したとき、次の文字を待ってしまう。
   for _, mode in ipairs({ 'n', 'x', 'o', 'i', 's' }) do
     for _, m in ipairs(api.nvim_get_keymap(mode)) do
-      if not (m.desc or ''):match('^tsuzuri') and (m.lhs:match('^g') or m.lhs:match('^%[') or m.lhs:match('^%]')
+      if not (m.desc or ''):match('^ordoch') and (m.lhs:match('^g') or m.lhs:match('^%[') or m.lhs:match('^%]')
         or m.lhs == '<C-S>' or m.lhs:match('^<C%-W>')) then
         pcall(vim.keymap.del, mode, m.lhs)
       end
@@ -431,19 +438,21 @@ local function keys()
   map('n', 'gr', ops.reply, { desc = 'リプライ' })
   map('n', 'gR', ops.reply_today, { desc = '今日の日記でリプライ' })
   map('n', 'gi', views.open_index, { desc = 'Index' })
-  map('n', 'gs', function() require('tsuzuri.nvim.search').open() end, { desc = '検索' })
+  map('n', 'gh', function() require('ordoch.nvim.start').settings() end, { desc = '設定' })
+  map('n', '?', function() require('ordoch.nvim.help').show_all() end, { desc = '操作説明' })
+  map('n', 'gs', function() require('ordoch.nvim.search').open() end, { desc = '検索' })
   map('n', 'go', function()
     local b = api.nvim_get_current_buf()
     if views.organize_available(b) then return views.organize(b) end
-    require('tsuzuri.nvim.go').open()
+    require('ordoch.nvim.go').open()
   end, { desc = '整理' })
-  map('n', 'gc', function() require('tsuzuri.nvim.thread').open() end, { desc = '連なり' })
+  map('n', 'gc', function() require('ordoch.nvim.thread').open() end, { desc = '連なり' })
   map('n', 'gn', function() ops.new_material(nil) end, { desc = '資料' })
   map('x', 'gn', ops.new_material_visual, { desc = '資料' })
-  map('n', 'gp', function() require('tsuzuri.nvim.images').paste(false) end, { desc = '貼り付け' })
-  map('n', 'gP', function() require('tsuzuri.nvim.images').paste(true) end, { desc = '上に貼り付け' })
+  map('n', 'gp', function() require('ordoch.nvim.images').paste(false) end, { desc = '貼り付け' })
+  map('n', 'gP', function() require('ordoch.nvim.images').paste(true) end, { desc = '上に貼り付け' })
   map('n', '<Esc>', function()
-    if not require('tsuzuri.nvim.search').escape() then vim.cmd('nohlsearch') end
+    if not require('ordoch.nvim.search').escape() then vim.cmd('nohlsearch') end
   end, { desc = '戻る' })
   map('n', 'gC', function() local l = api.nvim_win_get_cursor(0)[1]; M.toggle_checkbox(l, l) end, { desc = 'チェックボックス' })
   map('x', 'gC', function()
@@ -459,10 +468,13 @@ function M.use_vault(path, opts)
   opts = opts or {}
   path = vim.fs.normalize(path)
   vim.fn.mkdir(path, 'p')
-  local lock = require('tsuzuri.nvim.lock')
+  local lock = require('ordoch.nvim.lock')
+  -- 前の名前（tsuzuri）の管理フォルダを引き継ぐ
+  local mok, merr = require('ordoch.nvim.migrate').vault(path)
+  if not mok then return false, merr end
   if not opts.nolock then
     local ok = lock.acquire(path)
-    if not ok then return false, require('tsuzuri.nvim.i18n').t('ほかの tsuzuri がこのノートを開いています') end
+    if not ok then return false, require('ordoch.nvim.i18n').f('ほかの %s がこのノートを開いています', require('ordoch.nvim.brand').name) end
   end
   -- 前の vault のバッファを保存して閉じる
   if M.vault and M.vault ~= path then
@@ -483,27 +495,27 @@ end
 --- 設定からノートの置き場を変える
 function M.switch_vault(path)
   local old = M.vault
-  local lock = require('tsuzuri.nvim.lock')
+  local lock = require('ordoch.nvim.lock')
   lock.release()
   local ok, err = M.use_vault(path)
   if not ok then
     lock.acquire(old)
     return false, err
   end
-  require('tsuzuri.nvim.settings').set('vault', vim.fn.fnamemodify(path, ':~'))
+  require('ordoch.nvim.settings').set('vault', vim.fn.fnamemodify(path, ':~'))
   return true
 end
 
 function M.start(opts)
   M.root = opts.root
-  local settings = require('tsuzuri.nvim.settings')
+  local settings = require('ordoch.nvim.settings')
   settings.load()
   store.changed = function() vim.schedule(function() M.rerender_others(nil) end) end
   options()
   colors.apply()
   icons.apply()
   keys()
-  local g = api.nvim_create_augroup('tsuzuri', { clear = true })
+  local g = api.nvim_create_augroup('ordoch', { clear = true })
   api.nvim_create_autocmd({ 'BufReadPost', 'BufNewFile', 'BufEnter' }, {
     group = g,
     callback = function(ev)
@@ -546,30 +558,36 @@ function M.start(opts)
     group = g,
     callback = function()
       store.save_snapshots()
-      require('tsuzuri.nvim.lock').release()
-      require('tsuzuri.nvim.font').restore()
+      require('ordoch.nvim.lock').release()
+      require('ordoch.nvim.font').restore()
     end,
   })
   help.setup()
-  require('tsuzuri.nvim.images').setup()
+  require('ordoch.nvim.images').setup()
   local ok, err = M.use_vault(M.vault_path())
   if not ok then
     -- 二重起動: 何も開かず、知らせて終わる
     M.vault = nil
-    return require('tsuzuri.nvim.start').blocked(err)
+    return require('ordoch.nvim.start').blocked(err)
   end
   if settings.get('font_size') > 0 then
-    vim.schedule(function() require('tsuzuri.nvim.start').apply_font(settings.get('font_size')) end)
+    vim.schedule(function() require('ordoch.nvim.start').apply_font(settings.get('font_size')) end)
   end
   if #opts.args > 0 then return end
-  if not settings.get('tutorial_done') then
-    -- 初めての起動: チュートリアル（途中でやめても、次からは起動画面）
-    settings.set('tutorial_done', true)
-    vim.schedule(function() require('tsuzuri.nvim.tutorial').start() end)
-  elseif settings.get('start_screen') then
-    vim.schedule(function() require('tsuzuri.nvim.start').open() end)
+  local tutorial = require('ordoch.nvim.tutorial')
+  if not settings.get('welcome_done') then
+    -- 初めての起動だけ: ORDOCH の大きな文字。Enter で初期設定とチュートリアルへ
+    vim.schedule(function()
+      require('ordoch.nvim.start').welcome(function()
+        settings.set('welcome_done', true)
+        tutorial.start({ fresh = true })
+      end)
+    end)
   else
-    vim.schedule(M.journal)
+    -- ふだんはすぐ今日の日記。チュートリアルの途中で閉じていたら続きから（初回の画面は出さない）
+    vim.schedule(function()
+      if not tutorial.resume_if_needed() then M.journal() end
+    end)
   end
 end
 

@@ -14,14 +14,14 @@ function M.apply()
   local hl = function(name, val) vim.api.nvim_set_hl(0, name, val) end
   hl('Normal', { bg = 'NONE' })
   hl('NonText', { fg = '#444444' })
-  hl('TsuzuriMark1', { fg = p.mark1, bold = true })
-  hl('TsuzuriMark2', { fg = p.mark2, bold = true })
-  hl('TsuzuriMark3', { fg = p.mark3, bold = true })
-  hl('TsuzuriHelp', { fg = p.help, bg = 'NONE' })
+  hl('OrdochMark1', { fg = p.mark1, bold = true })
+  hl('OrdochMark2', { fg = p.mark2, bold = true })
+  hl('OrdochMark3', { fg = p.mark3, bold = true })
+  hl('OrdochHelp', { fg = p.help, bg = 'NONE' })
   -- カーソルの乗ったリンクは「文字を選んだ」見た目（範囲選択と同じ色）
-  hl('TsuzuriFocus', { link = 'Visual' })
+  hl('OrdochFocus', { link = 'Visual' })
   -- 選んでいる間はカーソルを消す（blend=100 の色を guicursor に使うと端末のカーソルが消える）
-  hl('TsuzuriHiddenCursor', { blend = 100, nocombine = true })
+  hl('OrdochHiddenCursor', { blend = 100, nocombine = true })
   -- 下の行（ステータスライン）は空のまま普通の背景にする。操作説明はその上に重ねる窓で出す。
   hl('StatusLine', { bg = 'NONE', fg = p.help })
   hl('StatusLineNC', { bg = 'NONE', fg = p.help })

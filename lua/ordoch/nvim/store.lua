@@ -1,9 +1,9 @@
 -- ファイルの読み書きの窓口（Neovim 版）。
 -- 開いているノートはバッファを、開いていないノートはファイルを直接読み書きする。
 -- 書き換えは変わった行だけに絞る（カーソルや Undo を乱さないため）。
-local fs = require('tsuzuri.nvim.fs')
-local Index = require('tsuzuri.core.index')
-local links = require('tsuzuri.nvim.links')
+local fs = require('ordoch.nvim.fs')
+local Index = require('ordoch.core.index')
+local links = require('ordoch.nvim.links')
 
 local M = {}
 local api = vim.api
@@ -16,7 +16,7 @@ function M.setup(vault)
 end
 
 --- アプリの管理フォルダ（vault の中。Markdown とは別）
-function M.meta_dir() return M.vault .. '/' .. require('tsuzuri.nvim.brand').meta_dir end
+function M.meta_dir() return M.vault .. '/' .. require('ordoch.nvim.brand').meta_dir end
 function M.names_cache() return M.meta_dir() .. '/cache/names.tsv' end
 
 --- 前の形のキャッシュを書く
@@ -64,7 +64,7 @@ local applying = false
 local function apply(list)
   if applying or #list == 0 then return end
   applying = true
-  local ok, err = pcall(require('tsuzuri.nvim.ops').apply_renames, list)
+  local ok, err = pcall(require('ordoch.nvim.ops').apply_renames, list)
   applying = false
   if not ok then vim.notify('改名の反映で問題: ' .. tostring(err), vim.log.levels.WARN) end
 end
@@ -81,7 +81,7 @@ function M.write(file, lines)
   local before = M.index.snaps[file]
   M.index:update(file, lines)
   if before and not applying then
-    local diffs = require('tsuzuri.core.rename').diff(before, M.index.snaps[file])
+    local diffs = require('ordoch.core.rename').diff(before, M.index.snaps[file])
     if #diffs > 0 then apply({ { file = file, kind = M.index.notes[file] and M.index.notes[file].kind, diffs = diffs } }) end
   end
   M.changed(file)
@@ -108,7 +108,7 @@ function M.refresh()
   end
   -- 開いているバッファは、保存前の中身で索引を上書きする
   for _, b in ipairs(api.nvim_list_bufs()) do
-    if api.nvim_buf_is_loaded(b) and vim.b[b].tsuzuri then
+    if api.nvim_buf_is_loaded(b) and vim.b[b].ordoch then
       local f = M.file_of_buf(b)
       if f and vim.bo[b].modified then M.index:update(f, links.reveal(b)) end
     end

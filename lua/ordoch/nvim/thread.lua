@@ -2,14 +2,14 @@
 -- カーソルの単位から、リプライでつながった文章だけを、日をまたいで時間の順につなげて見せる。
 -- 分岐も全部たどる。循環しても同じものは1回だけ。
 --   Enter 元の所へ / gR この文章に今日リプライ / gt（V で範囲も）まとめてタグ / BS 戻る
-local Index = require('tsuzuri.core.index')
-local rel = require('tsuzuri.core.rel')
-local store = require('tsuzuri.nvim.store')
-local icons = require('tsuzuri.nvim.icons')
+local Index = require('ordoch.core.index')
+local rel = require('ordoch.core.rel')
+local store = require('ordoch.nvim.store')
+local icons = require('ordoch.nvim.icons')
 
 local M = {}
 local api = vim.api
-local ns = api.nvim_create_namespace('tsuzuri.thread')
+local ns = api.nvim_create_namespace('ordoch.thread')
 
 local function key(n, u) return n.file .. '#' .. tostring(u.line or 0) end
 
@@ -49,7 +49,7 @@ end
 
 --- gc
 function M.open()
-  local ops = require('tsuzuri.nvim.ops')
+  local ops = require('ordoch.nvim.ops')
   local h = ops.hit_at_cursor()
   if not h then return end
   local idx = store.refresh()
@@ -76,10 +76,10 @@ function M.open()
     for _, t in ipairs(body) do lines[#lines + 1] = t; owner[#lines] = x end
     if i < #list then lines[#lines + 1] = ''; owner[#lines] = x end
   end
-  local name = 'tsuzuri://thread'
+  local name = 'ordoch://thread'
   -- 終わった時に戻る所（連なりの中で開き直したときは、最初の所のまま）
   local cur_buf = api.nvim_get_current_buf()
-  if api.nvim_buf_get_name(cur_buf) ~= vim.fn.fnamemodify(name, ':p') and not vim.b[cur_buf].tsuzuri_thread then
+  if api.nvim_buf_get_name(cur_buf) ~= vim.fn.fnamemodify(name, ':p') and not vim.b[cur_buf].ordoch_thread then
     M.origin = { buf = cur_buf, pos = api.nvim_win_get_cursor(0) }
   end
   vim.cmd("normal! m'")
@@ -96,10 +96,10 @@ function M.open()
   api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   for row, hd in pairs(heads) do
     local lvl = hd.mark
-    api.nvim_buf_set_extmark(buf, ns, row - 1, 0, { end_col = lvl, hl_group = 'TsuzuriMark' .. math.min(lvl, 3) })
+    api.nvim_buf_set_extmark(buf, ns, row - 1, 0, { end_col = lvl, hl_group = 'OrdochMark' .. math.min(lvl, 3) })
     if hd.date > 0 then
       local l = lines[row]
-      api.nvim_buf_set_extmark(buf, ns, row - 1, #l - hd.date, { end_col = #l, hl_group = 'TsuzuriHelp' })
+      api.nvim_buf_set_extmark(buf, ns, row - 1, #l - hd.date, { end_col = #l, hl_group = 'OrdochHelp' })
     end
     -- リプライしているものには印
     local x = owner[row]
@@ -110,7 +110,7 @@ function M.open()
       end
     end
   end
-  vim.b[buf].tsuzuri_thread = true
+  vim.b[buf].ordoch_thread = true
   M.owner = M.owner or {}
   M.owner[buf] = owner
   api.nvim_set_current_buf(buf)
@@ -122,8 +122,8 @@ function M.open()
       break
     end
   end
-  vim.b[buf].tsuzuri_help = { n = { 'Enter 開く', 'gR 今日にリプライ', 'gt タグ', 'V 選ぶ', 'q 終わる', 'BS 戻る' }, v = { 'gt タグ', 'Esc 戻る' } }
-  require('tsuzuri.nvim.help').update()
+  vim.b[buf].ordoch_help = { n = { 'Enter 開く', 'gR 今日にリプライ', 'gt タグ', 'V 選ぶ', 'q 終わる', 'BS 戻る' }, v = { 'gt タグ', 'Esc 戻る' } }
+  require('ordoch.nvim.help').update()
 
   local o = { buffer = buf, nowait = true }
   local function here() return owner[api.nvim_win_get_cursor(0)[1]] end
@@ -173,7 +173,7 @@ end
 
 --- 連なりを開き直して x の所へ
 function M.open_at(x)
-  local ops = require('tsuzuri.nvim.ops')
+  local ops = require('ordoch.nvim.ops')
   ops.open_line(x.note.file, x.unit.line or x.unit.first)
   M.open()
 end

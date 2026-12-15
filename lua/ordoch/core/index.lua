@@ -2,10 +2,10 @@
 -- 変わったファイル（更新時刻が違うもの）だけを読み直す。
 --
 -- fs: list(dir), read(path) -> 行の配列|nil, mtime(path) -> 数|nil
-local parse = require('tsuzuri.core.parse')
-local rel = require('tsuzuri.core.rel')
-local text = require('tsuzuri.core.text')
-local rename = require('tsuzuri.core.rename')
+local parse = require('ordoch.core.parse')
+local rel = require('ordoch.core.rel')
+local text = require('ordoch.core.text')
+local rename = require('ordoch.core.rename')
 
 local M = {}
 M.__index = M

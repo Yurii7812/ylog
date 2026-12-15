@@ -8,15 +8,15 @@
 -- 本文（右）: 普通に動いて、gl / gr / gR でその場所をリンク・リプライの相手にする / Esc 一覧へ
 --
 -- 新しいタブの中に作るので、閉じると gs を開いた元の場所にそのまま戻る（元の窓の移動の履歴も汚さない）。
-local Index = require('tsuzuri.core.index')
-local store = require('tsuzuri.nvim.store')
-local icons = require('tsuzuri.nvim.icons')
-local help = require('tsuzuri.nvim.help')
-local i18n = require('tsuzuri.nvim.i18n')
+local Index = require('ordoch.core.index')
+local store = require('ordoch.nvim.store')
+local icons = require('ordoch.nvim.icons')
+local help = require('ordoch.nvim.help')
+local i18n = require('ordoch.nvim.i18n')
 
 local M = {}
 local api = vim.api
-local ns = api.nvim_create_namespace('tsuzuri.search')
+local ns = api.nvim_create_namespace('ordoch.search')
 local PROMPT = '/ '
 
 -- 今の検索（1つだけ）
@@ -109,7 +109,7 @@ local function draw()
   end
   api.nvim_buf_clear_namespace(S.buf, ns, 0, -1)
   for row in pairs(info) do
-    api.nvim_buf_set_extmark(S.buf, ns, row - 1, 0, { end_col = #lines[row], hl_group = 'TsuzuriHelp' })
+    api.nvim_buf_set_extmark(S.buf, ns, row - 1, 0, { end_col = #lines[row], hl_group = 'OrdochHelp' })
   end
   local words = S.words or {}
   for row, d in pairs(deco) do
@@ -120,10 +120,10 @@ local function draw()
       api.nvim_buf_set_extmark(S.buf, ns, r0, 0, { end_col = #icons.char('group'), hl_group = icons.hl('group') })
     else
       local lvl = it.unit.level
-      api.nvim_buf_set_extmark(S.buf, ns, r0, 0, { end_col = lvl, hl_group = 'TsuzuriMark' .. lvl })
+      api.nvim_buf_set_extmark(S.buf, ns, r0, 0, { end_col = lvl, hl_group = 'OrdochMark' .. lvl })
     end
     if d.right ~= '' then
-      api.nvim_buf_set_extmark(S.buf, ns, r0, #line - #d.right, { end_col = #line, hl_group = 'TsuzuriHelp' })
+      api.nvim_buf_set_extmark(S.buf, ns, r0, #line - #d.right, { end_col = #line, hl_group = 'OrdochHelp' })
     end
     -- 名前に当たった所だけ色（本文だけに当たったものは名前に色を付けない）
     if it.title_hit or it.kind == 'group' then
@@ -139,13 +139,13 @@ local function draw()
       end
     end
     if rows[row] == S.sel then
-      api.nvim_buf_set_extmark(S.buf, ns, r0, 0, { line_hl_group = 'TsuzuriFocus', priority = 10 })
+      api.nvim_buf_set_extmark(S.buf, ns, r0, 0, { line_hl_group = 'OrdochFocus', priority = 10 })
     end
   end
   -- 入力欄の右に範囲
   local scope = i18n.t(S.query == '' and 'アウトライン' or (S.scope == 'note' and 'このノート' or '全部'))
   local count = n .. ' ' .. i18n.t('件')
-  api.nvim_buf_set_extmark(S.buf, ns, #lines - 1, 0, { virt_text = { { count .. '  ' .. scope, 'TsuzuriHelp' } }, virt_text_pos = 'right_align' })
+  api.nvim_buf_set_extmark(S.buf, ns, #lines - 1, 0, { virt_text = { { count .. '  ' .. scope, 'OrdochHelp' } }, virt_text_pos = 'right_align' })
   -- 一番下が見えるように
   api.nvim_win_call(S.list, function() vim.cmd('normal! zb') end)
 end
@@ -164,7 +164,7 @@ local function preview()
   end
   api.nvim_win_call(S.right, function()
     if it.kind == 'group' then
-      require('tsuzuri.nvim.views').open_group(it.note.file, { preview = true })
+      require('ordoch.nvim.views').open_group(it.note.file, { preview = true })
     else
       -- 同じノートなら開き直さない（:edit はファイルを読み直してしまう）
       local path = store.path(it.note.file)
@@ -260,9 +260,9 @@ local function open_selected()
   end
   M.close(function()
     if it.kind == 'group' then
-      require('tsuzuri.nvim.views').open_group(it.note.file)
+      require('ordoch.nvim.views').open_group(it.note.file)
     else
-      require('tsuzuri.nvim.ops').open_line(it.note.file, it.unit.line or it.unit.first)
+      require('ordoch.nvim.ops').open_line(it.note.file, it.unit.line or it.unit.first)
     end
   end)
 end
@@ -272,7 +272,7 @@ local function act(kind, h)
   if not h then return end
   local s = S
   M.close(function()
-    local ops = require('tsuzuri.nvim.ops')
+    local ops = require('ordoch.nvim.ops')
     if kind == 'link' then
       if api.nvim_buf_is_valid(s.origin_buf) then
         ops.insert_link(s.origin_buf, s.origin_win, s.origin_pos, h)
@@ -289,7 +289,7 @@ end
 --- 右の本文で gl / gr / gR を押したとき: その場所を相手にする。gs の右でなければ false
 function M.intercept(kind)
   if not S or api.nvim_get_current_win() ~= S.right then return false end
-  local h = require('tsuzuri.nvim.ops').hit_at_cursor()
+  local h = require('ordoch.nvim.ops').hit_at_cursor()
   act(kind, h)
   return true
 end
@@ -319,7 +319,7 @@ end
 --- gs
 function M.open()
   if S then return end
-  local ops = require('tsuzuri.nvim.ops')
+  local ops = require('ordoch.nvim.ops')
   ops.save_current()
   local origin_win = api.nvim_get_current_win()
   local origin_buf = api.nvim_get_current_buf()
@@ -335,7 +335,7 @@ function M.open()
     end,
   }
   -- go の中: 今の日のノートを相手にし、行は go の画面の行に直す
-  local go = require('tsuzuri.nvim.go')
+  local go = require('ordoch.nvim.go')
   if go.state[origin_buf] then
     local file, fline = go.file_pos(origin_buf, pos[1])
     S.origin_file, S.origin_line = file, fline
@@ -361,7 +361,7 @@ function M.open()
   wo.wrap = false; wo.number = false; wo.relativenumber = false; wo.cursorline = false
   wo.signcolumn = 'no'; wo.foldcolumn = '0'; wo.list = false; wo.winfixwidth = true
   api.nvim_buf_set_lines(buf, 0, -1, false, { PROMPT })
-  vim.b[buf].tsuzuri_help = { n = LIST, i = INPUT_HELP }
+  vim.b[buf].ordoch_help = { n = LIST, i = INPUT_HELP }
 
   local o = { buffer = buf, nowait = true }
   local map = vim.keymap.set
@@ -405,7 +405,7 @@ function M.open()
   map('n', 'q', function() M.close() end, o)
   map('n', '<BS>', function() M.close() end, o)
 
-  local g = api.nvim_create_augroup('tsuzuri.search', { clear = true })
+  local g = api.nvim_create_augroup('ordoch.search', { clear = true })
   api.nvim_create_autocmd('TextChangedI', { group = g, buffer = buf, callback = function()
     local last = api.nvim_buf_get_lines(buf, -2, -1, false)[1] or ''
     if last:sub(1, #PROMPT) ~= PROMPT then
@@ -429,17 +429,17 @@ function M.open()
   -- 一覧ではカーソルを消して、選んだ行だけ見せる
   api.nvim_create_autocmd({ 'InsertLeave', 'WinEnter', 'BufEnter' }, { group = g, buffer = buf, callback = function()
     if S and api.nvim_get_current_win() == S.list and api.nvim_get_mode().mode:sub(1, 1) ~= 'i' then
-      require('tsuzuri.nvim.nav').hide_cursor()
+      require('ordoch.nvim.nav').hide_cursor()
     end
   end })
   api.nvim_create_autocmd('InsertEnter', { group = g, buffer = buf, callback = function()
-    require('tsuzuri.nvim.nav').show_cursor()
+    require('ordoch.nvim.nav').show_cursor()
   end })
   api.nvim_create_autocmd('WinEnter', { group = g, callback = function()
     if not S then return true end
     local w = api.nvim_get_current_win()
     if w == S.right then
-      require('tsuzuri.nvim.nav').show_cursor()
+      require('ordoch.nvim.nav').show_cursor()
       set_help(RIGHT_HELP)
     elseif w == S.list then
       set_help(api.nvim_get_mode().mode:sub(1, 1) == 'i' and INPUT_HELP or LIST)

@@ -22,7 +22,7 @@ M.list = {
   image    = { char = '\u{f0976}', color = GRAY },      -- 画像
 }
 
-function M.hl(kind) return 'TsuzuriIcon_' .. kind end
+function M.hl(kind) return 'OrdochIcon_' .. kind end
 function M.char(kind) return M.list[kind].char end
 
 function M.apply()

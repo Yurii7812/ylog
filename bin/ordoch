@@ -1,0 +1,21 @@
+#!/bin/sh
+# ORDOCH を起動する。普段の Neovim とその設定・プラグインとは混ざらない専用の環境で動かす。
+set -e
+self=$(readlink -f "$0")
+root=$(dirname "$(dirname "$self")")
+NVIM_VERSION=v0.12.7
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+nvim=${ORDOCH_NVIM:-${TSUZURI_NVIM:-$data/ordoch/nvim/$NVIM_VERSION/bin/nvim}}
+# 前の名前（tsuzuri）で入れた Neovim も使える
+[ -x "$nvim" ] || [ -n "$ORDOCH_NVIM$TSUZURI_NVIM" ] || nvim=$data/tsuzuri/nvim/$NVIM_VERSION/bin/nvim
+if [ ! -x "$nvim" ]; then
+  echo "ordoch: Neovim ($NVIM_VERSION) が見つかりません: $nvim" >&2
+  echo "インストールをやり直してください。" >&2
+  exit 1
+fi
+# 前の環境変数の名前も受け付ける
+[ -n "$ORDOCH_VAULT" ] || [ -z "$TSUZURI_VAULT" ] || export ORDOCH_VAULT="$TSUZURI_VAULT"
+# NVIM_APPNAME で設定・状態・データの置き場を ORDOCH 専用にする（~/.config/ordoch など）
+export NVIM_APPNAME=ordoch
+export ORDOCH_ROOT="$root"
+exec "$nvim" -u "$root/init.lua" "$@"

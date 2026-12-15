@@ -1,22 +1,23 @@
 #!/bin/sh
-# tsuzuri のインストールと更新（仕様書 19.5）。
-#   curl -fsSL https://raw.githubusercontent.com/Yurii7812/tsuzuri/main/install.sh | sh
+# ORDOCH のインストールと更新（仕様書 19.5）。
+#   curl -fsSL https://raw.githubusercontent.com/Yurii7812/ORDOCH/main/install.sh | sh
 #
 # すること:
-#   ・動作確認した版の Neovim を ~/.local/share/tsuzuri/nvim/ に置く（root・apt 不要。普段の Neovim と設定には混ざらない）
-#   ・tsuzuri 本体を ~/.local/share/tsuzuri/app/ に置く
+#   ・動作確認した版の Neovim を ~/.local/share/ordoch/nvim/ に置く（root・apt 不要。普段の Neovim と設定には混ざらない）
+#   ・ORDOCH 本体を ~/.local/share/ordoch/app/ に置く
 #   ・アイコン用のフォント（Symbols Nerd Font）を ~/.local/share/fonts/ に置く
-#   ・~/.local/bin/tsuzuri を置く。PATH が通っていなければ ~/.profile に足す
-# もう一度動かすと更新する。ノートには触らない。
+#   ・~/.local/bin/ordoch を置く。PATH が通っていなければ ~/.profile に足す
+#   ・前の名前（tsuzuri）で入れていれば、tsuzuri と打っても ORDOCH が始まるようにする
+# もう一度動かすと更新する。ノートには触らない（前の名前の設定・ノートは起動した時にそのまま引き継ぐ）。
 set -eu
 
 NVIM_VERSION=v0.12.7
 NVIM_SHA256_X86_64=bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12
-REPO=Yurii7812/tsuzuri
+REPO=Yurii7812/ORDOCH
 BRANCH=main
 
 say() { printf '%s\n' "$*"; }
-die() { printf 'tsuzuri: %s\n' "$*" >&2; exit 1; }
+die() { printf 'ordoch: %s\n' "$*" >&2; exit 1; }
 
 [ "$(uname -s)" = Linux ] || die "今は Linux だけに対応しています。"
 case "$(uname -m)" in
@@ -27,7 +28,7 @@ esac
 for c in curl tar sha256sum; do command -v "$c" >/dev/null 2>&1 || die "$c が必要です。"; done
 
 data=${XDG_DATA_HOME:-$HOME/.local/share}
-base=$data/tsuzuri
+base=$data/ordoch
 bindir=$HOME/.local/bin
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
@@ -35,6 +36,11 @@ mkdir -p "$base" "$bindir"
 
 # 1. Neovim
 nvim_dir=$base/nvim/$NVIM_VERSION
+old_nvim=$data/tsuzuri/nvim/$NVIM_VERSION
+if [ ! -x "$nvim_dir/bin/nvim" ] && [ -x "$old_nvim/bin/nvim" ]; then
+  # 前の名前で入れた同じ版を写して使う（もう一度ダウンロードしない）
+  mkdir -p "$base/nvim" && cp -a "$old_nvim" "$nvim_dir"
+fi
 if [ -x "$nvim_dir/bin/nvim" ]; then
   say "Neovim $NVIM_VERSION はもう入っています。"
 else
@@ -57,15 +63,15 @@ else
   mv "$tmp/nvim" "$nvim_dir"
 fi
 
-# 2. tsuzuri 本体（TSUZURI_SRC があれば、そのフォルダから。試験用）
-say "tsuzuri を入れています…"
+# 2. ORDOCH 本体（ORDOCH_SRC があれば、そのフォルダから。試験用）
+say "ORDOCH を入れています…"
 mkdir -p "$tmp/app"
-if [ -n "${TSUZURI_SRC:-}" ]; then
-  (cd "$TSUZURI_SRC" && tar -cf - --exclude=.git .) | tar -xf - -C "$tmp/app"
+if [ -n "${ORDOCH_SRC:-}" ]; then
+  (cd "$ORDOCH_SRC" && tar -cf - --exclude=.git .) | tar -xf - -C "$tmp/app"
 else
   curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" | tar -xzf - -C "$tmp/app" --strip-components=1
 fi
-[ -f "$tmp/app/init.lua" ] && [ -x "$tmp/app/bin/tsuzuri" ] || die "tsuzuri の取得に失敗しました。"
+[ -f "$tmp/app/init.lua" ] && [ -x "$tmp/app/bin/ordoch" ] || die "ORDOCH の取得に失敗しました。"
 rm -rf "$base/app.old"
 [ -d "$base/app" ] && mv "$base/app" "$base/app.old"
 mv "$tmp/app" "$base/app"
@@ -87,7 +93,11 @@ else
 fi
 
 # 4. 起動コマンド
-ln -sf "$base/app/bin/tsuzuri" "$bindir/tsuzuri"
+ln -sf "$base/app/bin/ordoch" "$bindir/ordoch"
+# 前の名前のコマンドがあれば、ORDOCH を起動するものに置き換える
+if [ -L "$bindir/tsuzuri" ]; then
+  ln -sf "$base/app/bin/tsuzuri" "$bindir/tsuzuri"
+fi
 case ":$PATH:" in
   *":$bindir:"*) path_ok=1 ;;
   *) path_ok=0 ;;
@@ -96,7 +106,7 @@ if [ "$path_ok" = 0 ]; then
   line='export PATH="$HOME/.local/bin:$PATH"'
   for rc in "$HOME/.profile" "$HOME/.bashrc"; do
     if [ -f "$rc" ] || [ "$rc" = "$HOME/.profile" ]; then
-      grep -qF "$line" "$rc" 2>/dev/null || printf '\n# tsuzuri\n%s\n' "$line" >> "$rc"
+      grep -qF "$line" "$rc" 2>/dev/null || printf '\n# ordoch\n%s\n' "$line" >> "$rc"
     fi
   done
 fi
@@ -104,8 +114,8 @@ fi
 say ""
 say "できました。"
 if [ "$path_ok" = 1 ]; then
-  say "  tsuzuri と打つと始まります。"
+  say "  ordoch と打つと始まります。"
 else
-  say "  ターミナルを開き直してから、tsuzuri と打つと始まります。"
+  say "  ターミナルを開き直してから、ordoch と打つと始まります。"
 fi
 say "  初めての起動ではチュートリアルが始まります。"

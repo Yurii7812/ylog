@@ -15,13 +15,13 @@ local function load_pure(mod)
   package.loaded[mod] = m
   return m
 end
-local text = load_pure('tsuzuri.core.text')
-local parse = load_pure('tsuzuri.core.parse')
-local journal = load_pure('tsuzuri.core.journal')
-local edit = load_pure('tsuzuri.core.edit')
-local rel = load_pure('tsuzuri.core.rel')
-load_pure('tsuzuri.core.rename')
-local Index = load_pure('tsuzuri.core.index')
+local text = load_pure('ordoch.core.text')
+local parse = load_pure('ordoch.core.parse')
+local journal = load_pure('ordoch.core.journal')
+local edit = load_pure('ordoch.core.edit')
+local rel = load_pure('ordoch.core.rel')
+load_pure('ordoch.core.rename')
+local Index = load_pure('ordoch.core.index')
 
 local function split(s)
   local out = {}
@@ -153,8 +153,8 @@ t.eq(text.auto_name({ 'https://x.org/a 見た [本](b.md) の話。' }), '見た
 
 -- 改名の見つけ方（core/rename.lua）
 do
-  local rename = require('tsuzuri.core.rename')
-  local Index = require('tsuzuri.core.index')
+  local rename = require('ordoch.core.rename')
+  local Index = require('ordoch.core.index')
   local function snap(lines) return rename.snapshot(Index.summarize('a.md', lines)) end
   local base = { '# 題', '', '## 読書', '', '本を読む。', '', '### 小', '', '小さい話', '', '## 哲学', '', '信仰' }
   local function with(i, v) local c = { unpack(base) }; c[i] = v; return c end

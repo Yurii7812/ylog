@@ -1,23 +1,23 @@
 -- Index・日記の一覧・グループの画面（仕様書 11・12章）。
 -- 中身は索引から毎回作る（ファイルには書かない）。グループは文章の置き場所ではなく、参照の一覧。
-local Index = require('tsuzuri.core.index')
-local rel = require('tsuzuri.core.rel')
-local store = require('tsuzuri.nvim.store')
-local icons = require('tsuzuri.nvim.icons')
+local Index = require('ordoch.core.index')
+local rel = require('ordoch.core.rel')
+local store = require('ordoch.nvim.store')
+local icons = require('ordoch.nvim.icons')
 
 local M = {}
 local api = vim.api
 local nav_hide
-local T = require('tsuzuri.nvim.i18n').t
-local ns = api.nvim_create_namespace('tsuzuri.views')
-local I = require('tsuzuri.nvim.i18n')
+local T = require('ordoch.nvim.i18n').t
+local ns = api.nvim_create_namespace('ordoch.views')
+local I = require('ordoch.nvim.i18n')
 local function I_f_count(n) return I.f('選んだもの %d', n) end
 
 -- 行の配列 rows = { {icon=種類|nil, text=, action=function|nil, mark1=bool} } を表示する
 local function show(name, rows, help, vopts)
   vopts = vopts or {}
   if not (vopts.preview or vopts.nomark) then vim.cmd("normal! m'") end
-  local bufname = 'tsuzuri://' .. name
+  local bufname = 'ordoch://' .. name
   local buf = vim.fn.bufnr(bufname)
   if buf == -1 then
     buf = api.nvim_create_buf(true, true)
@@ -40,10 +40,10 @@ local function show(name, rows, help, vopts)
       api.nvim_buf_set_extmark(buf, ns, i - 1, 0, { end_col = #icons.char(r.icon), hl_group = icons.hl(r.icon) })
     end
     if r.title then
-      api.nvim_buf_set_extmark(buf, ns, i - 1, 0, { end_col = 1, hl_group = 'TsuzuriMark1' })
+      api.nvim_buf_set_extmark(buf, ns, i - 1, 0, { end_col = 1, hl_group = 'OrdochMark1' })
     end
     if r.dim then
-      api.nvim_buf_set_extmark(buf, ns, i - 1, #lines[i] - #r.dim, { end_col = #lines[i], hl_group = 'TsuzuriHelp' })
+      api.nvim_buf_set_extmark(buf, ns, i - 1, #lines[i] - #r.dim, { end_col = #lines[i], hl_group = 'OrdochHelp' })
     end
   end
   M.actions[buf] = actions
@@ -51,8 +51,8 @@ local function show(name, rows, help, vopts)
   M.kind[buf] = vopts.kind
   M.organizing[buf] = vopts.organize
   api.nvim_set_current_buf(buf)
-  vim.b[buf].tsuzuri_help = { n = help or { 'Enter 開く', 'Tab 次', 'BS 戻る', 'gi Index', 'gj 今日' } }
-  if vopts.organize then vim.b[buf].tsuzuri_help = { n = M.ORGANIZE_HELP, v = M.ORGANIZE_HELP } end
+  vim.b[buf].ordoch_help = { n = help or { 'Enter 開く', 'Tab 次', 'BS 戻る', 'gi Index', 'gj 今日' } }
+  if vopts.organize then vim.b[buf].ordoch_help = { n = M.ORGANIZE_HELP, v = M.ORGANIZE_HELP } end
   vim.keymap.set('n', '<CR>', function()
     local a = (M.actions[buf] or {})[api.nvim_win_get_cursor(0)[1]]
     if a then a() end
@@ -73,15 +73,15 @@ local function show(name, rows, help, vopts)
     vim.keymap.set('n', k, function() jump(-1) end, { buffer = buf, nowait = true })
   end
   -- 選んでいる行は「文字を選んだ」見た目にして、カーソルは消す（利用者の要望 2026-12-15）
-  local g = api.nvim_create_augroup('tsuzuri.view.' .. buf, { clear = true })
-  local nav = require('tsuzuri.nvim.nav')
+  local g = api.nvim_create_augroup('ordoch.view.' .. buf, { clear = true })
+  local nav = require('ordoch.nvim.nav')
   api.nvim_create_autocmd({ 'CursorMoved', 'BufEnter' }, { group = g, buffer = buf, callback = function()
     if api.nvim_get_current_buf() ~= buf or api.nvim_get_mode().mode:sub(1, 1) == 'i' then return end
     nav.hide_cursor()
     M.paint_focus(buf)
   end })
   api.nvim_create_autocmd({ 'BufLeave', 'WinLeave' }, { group = g, buffer = buf, callback = function() nav.show_cursor() end })
-  require('tsuzuri.nvim.help').update()
+  require('ordoch.nvim.help').update()
   -- 最初の開ける行へ
   for i = 1, #rows do
     if actions[i] then api.nvim_win_set_cursor(0, { i, 0 }); break end
@@ -97,9 +97,9 @@ M.icon_len = {}
 M.rows = {}
 M.kind = {}
 M.organizing = {}
-local fns = api.nvim_create_namespace('tsuzuri.views.focus')
+local fns = api.nvim_create_namespace('ordoch.views.focus')
 
-nav_hide = function() require('tsuzuri.nvim.nav').hide_cursor() end
+nav_hide = function() require('ordoch.nvim.nav').hide_cursor() end
 
 --- 今の行の名前（アイコンの後ろ）を選んだ見た目に
 function M.paint_focus(buf)
@@ -112,7 +112,7 @@ function M.paint_focus(buf)
   local e = #line
   local dim = line:match('(  %d%d/%d%d)$')
   if dim then e = e - #dim end
-  pcall(api.nvim_buf_set_extmark, buf, fns, row - 1, s, { end_col = e, hl_group = 'TsuzuriFocus', priority = 200 })
+  pcall(api.nvim_buf_set_extmark, buf, fns, row - 1, s, { end_col = e, hl_group = 'OrdochFocus', priority = 200 })
 end
 
 local function open_note(file, line)
@@ -227,10 +227,10 @@ function M.rename_group(gfile, after)
     name = name and vim.trim(name) or ''
     if name == '' or name == g.title then return end
     local lines = store.read(gfile)
-    local doc = require('tsuzuri.core.parse').parse(lines)
+    local doc = require('ordoch.core.parse').parse(lines)
     if doc.title then lines[doc.title.line] = '# ' .. name end
     store.write(gfile, lines)
-    require('tsuzuri.nvim.ops').retext_groups()
+    require('ordoch.nvim.ops').retext_groups()
     if after then after() else M.open_group(gfile) end
   end)
 end
@@ -268,7 +268,7 @@ function M.toggle_check_group(gfile, after)
   for _, m in ipairs(members) do if m.check then done = done + 1 end end
   local function off() set_front(false); set_marks(false); if after then after() else M.open_group(gfile) end end
   if done == 0 then return off() end
-  vim.ui.input({ prompt = require('tsuzuri.nvim.i18n').f('済みが %d 件あります。外すなら yes: ', done) }, function(a)
+  vim.ui.input({ prompt = require('ordoch.nvim.i18n').f('済みが %d 件あります。外すなら yes: ', done) }, function(a)
     if a == 'yes' then off() end
   end)
 end
@@ -299,7 +299,7 @@ end
 M.ORGANIZE_HELP = { 'Space 選ぶ', 't 入れる', 'T 外す', 'M 移す', 'X 解体', 'r 改名', 'C チェック', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
 -- 選んだもの: { {key, group=file | member=m, from=選んだ時のグループ（Index なら nil）, label} }
 M.picked = {}
-local pns = api.nvim_create_namespace('tsuzuri.views.picked')
+local pns = api.nvim_create_namespace('ordoch.views.picked')
 
 local function row_key(r)
   if r.group then return 'g:' .. r.group end
@@ -322,8 +322,8 @@ function M.paint_picked(buf)
   if M.organizing[buf] then
     local help = vim.deepcopy(M.ORGANIZE_HELP)
     if #M.picked > 0 then table.insert(help, 1, I_f_count(#M.picked)) end
-    vim.b[buf].tsuzuri_help = { n = help, v = help }
-    require('tsuzuri.nvim.help').update()
+    vim.b[buf].ordoch_help = { n = help, v = help }
+    require('ordoch.nvim.help').update()
   end
 end
 function M.organize_available(buf)
@@ -381,13 +381,13 @@ end
 
 local function title_line(file)
   local lines = store.read(file) or {}
-  local doc = require('tsuzuri.core.parse').parse(lines)
+  local doc = require('ordoch.core.parse').parse(lines)
   return doc.title and doc.title.line
 end
 
 -- 1行を「to へ入れる」
 local function put_in(r, to)
-  local ops = require('tsuzuri.nvim.ops')
+  local ops = require('ordoch.nvim.ops')
   local idx = store.index
   if r.group then
     if is_descendant(idx, to, r.group) then return end -- 自分の下には入れない
@@ -400,7 +400,7 @@ end
 
 -- 1行を「今のグループ from から外す」（to があれば付け替え）
 local function take_out(r, from, to)
-  local ops = require('tsuzuri.nvim.ops')
+  local ops = require('ordoch.nvim.ops')
   if r.group then
     if to and is_descendant(store.index, to, r.group) then return end
     local tl = title_line(r.group)
@@ -420,7 +420,7 @@ local ORG_KEYS = { 't', 'T', 'M', 'X', 'r', 'C', 'q', '<Space>', '<CR>', '<BS>' 
 function M.organize(buf)
   reopen(buf, true)
   buf = api.nvim_get_current_buf()
-  local ops = require('tsuzuri.nvim.ops')
+  local ops = require('ordoch.nvim.ops')
   local o = { buffer = buf, nowait = true }
   local map = vim.keymap.set
   local function done()
@@ -532,9 +532,9 @@ function M.organize(buf)
 end
 
 --- グループをなくす。中身（文章・小グループ）は1つ上のグループへ（一番上なら所属なしへ）。
---- グループのファイルは消さず、vault の .tsuzuri/trash へ移す
+--- グループのファイルは消さず、vault の管理フォルダの trash へ移す
 function M.dissolve(gfile)
-  local ops = require('tsuzuri.nvim.ops')
+  local ops = require('ordoch.nvim.ops')
   local idx = store.refresh()
   local g = idx.notes[gfile]
   if not g then return end
@@ -552,7 +552,7 @@ function M.dissolve(gfile)
       end
     end
   end
-  local trash = store.path('.tsuzuri/trash')
+  local trash = store.meta_dir() .. '/trash'
   vim.fn.mkdir(trash, 'p')
   local b = vim.fn.bufnr(store.path(gfile))
   if b ~= -1 then pcall(api.nvim_buf_delete, b, { force = true }) end

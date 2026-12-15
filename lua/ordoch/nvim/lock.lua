@@ -1,12 +1,12 @@
--- 二重起動の防止（仕様書 22）。vault の .tsuzuri/lock に、使っている Neovim のプロセス番号を書く。
+-- 二重起動の防止（仕様書 22）。vault の管理フォルダ（.ordoch）の lock に、使っている Neovim のプロセス番号を書く。
 -- 書いてあるプロセスがもう動いていなければ（異常終了の残り）、引き継ぐ。
 local M = {}
 
 local held -- 今持っているロックのファイル
 
-local function path_of(vault) return vault .. '/.tsuzuri/lock' end
+local function path_of(vault) return vault .. '/' .. require('ordoch.nvim.brand').meta_dir .. '/lock' end
 
-local function alive(pid)
+function M.alive(pid)
   if not pid then return false end
   local ok = vim.uv.kill(pid, 0)
   if ok ~= 0 and ok ~= true then return false end
@@ -26,7 +26,7 @@ function M.acquire(vault)
   if f then
     local pid = tonumber((f:read('*l') or ''):match('%d+'))
     f:close()
-    if pid and pid ~= vim.fn.getpid() and alive(pid) then return false, pid end
+    if pid and pid ~= vim.fn.getpid() and M.alive(pid) then return false, pid end
   end
   local w = assert(io.open(p, 'w'))
   w:write(tostring(vim.fn.getpid()) .. '\n')
