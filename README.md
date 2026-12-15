@@ -7,7 +7,7 @@
 ターミナルに貼り付けて Enter：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Yurii7812/ORDOCH/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Yurii7812/Ordoch/main/install.sh | sh
 ```
 
 ## 使い方
