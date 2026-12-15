@@ -538,6 +538,7 @@ function M.screen_items(reopen)
   items[#items + 1] = { text = L('同期のしくみ', 'How sync works'),
     desc = L('・Markdown には何も書き足しません（同期の情報は .ordoch/sync と、共有先の ordoch-sync に置きます）\n・2つの端末で違う所を書いたら両方入ります。同じ所なら両方の文章を残します。「最後に書いた方が勝つ」上書きはしません\n・消したノートと書き換えたノートが重なったら、書いた方を残します。消したものはゴミ箱へ\n・同じ日の日記を2つの端末で作ったら、1つにまとめます（リンクも付け替えます）\n・画像や添付も同期します\n・書いている途中（保存前）のノートは書き換えず、保存した後で合わせます',
       '- Nothing is added to your Markdown (sync data lives in .ordoch/sync and ordoch-sync)\n- Edits in different places are both kept; edits to the same place keep both versions. No last-writer-wins\n- Edit beats delete; deleted notes go to the trash\n- Two diaries for the same day are merged (links updated)\n- Images and attachments sync too\n- An open note with unsaved changes is never overwritten; it merges after you save') }
+  items[#items + 1] = require('ordoch.nvim.manual').item('sync')
   return items
 end
 

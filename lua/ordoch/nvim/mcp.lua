@@ -16,7 +16,7 @@ local proc
 function M.conf()
   local c = settings.get('mcp')
   if type(c) ~= 'table' then c = {} end
-  return { mode = c.mode or 'off', perm = c.perm or 'read', port = tonumber(c.port) or 47830, domain = c.domain or '' }
+  return { mode = c.mode or 'off', perm = c.perm or 'read', port = tonumber(c.port) or 47830, domain = c.domain or '', tunnel = c.tunnel or ((c.domain or '') ~= '' and 'ngrok' or 'funnel') }
 end
 
 local function set_conf(k, v)
@@ -181,14 +181,21 @@ function M.screen_items(reopen)
     action = function()
       local s = M.state()
       if s.public and s.public ~= vim.NIL then copy(s.public, 'URL')
-      else vim.notify(L('外への入口が開いていません。「Web の AI からも」を選び、ngrok のドメインと authtoken を入れてください。', 'The tunnel is not open. Choose "Web AI too" and set the ngrok domain and authtoken.'), vim.log.levels.WARN) end
+      else vim.notify(L('外への入口が開いていません。「Web の AI からも」を選び、入口の種類と手順は「設定マニュアル」を見てください。', 'The tunnel is not open. See the Setup manual for the tunnel type and steps.'), vim.log.levels.WARN) end
     end })
+  local tun_i = add({ text = L('外への入口の種類', 'Tunnel type'), right = c.tunnel == 'ngrok' and 'ngrok' or 'Tailscale Funnel',
+    desc = L('Web の AI を外から来させる入口です。Tailscale Funnel（おすすめ）は、公開の URL が変わらず、鍵（authtoken）を ORDOCH に預けずに済みます。ngrok は無料アカウントのドメインと authtoken が要ります。←→ か Enter で切り替えます。手順は「設定マニュアル」に。',
+      'How web AIs reach you. Tailscale Funnel (recommended) keeps a stable public URL and needs no token stored in ORDOCH. ngrok needs a free account domain and authtoken. ←→ or Enter switches. Steps are in the Setup manual.'),
+    action = function() set_conf('tunnel', c.tunnel == 'ngrok' and 'funnel' or 'ngrok'); M.start(); reopen(tun_i) end,
+    rightkey = function() set_conf('tunnel', c.tunnel == 'ngrok' and 'funnel' or 'ngrok'); M.start(); reopen(tun_i) end,
+    left = function() set_conf('tunnel', c.tunnel == 'ngrok' and 'funnel' or 'ngrok'); M.start(); reopen(tun_i) end })
+  if c.tunnel == 'ngrok' then
   add({ text = L('ngrok のドメイン', 'ngrok domain'), right = c.domain ~= '' and c.domain or L('未設定', 'not set'),
     desc = L('ngrok のダッシュボード（dashboard.ngrok.com）の Domains にある、自分のドメイン（例 xxxx.ngrok-free.app）。', 'Your domain from the ngrok dashboard (Domains), e.g. xxxx.ngrok-free.app.'),
     action = function()
       vim.ui.input({ prompt = 'ngrok domain: ', default = c.domain }, function(v)
         if v then set_conf('domain', vim.trim(v)); M.start() end
-        reopen(12)
+        reopen(tun_i + 1)
       end)
     end })
   add({ text = L('ngrok の authtoken', 'ngrok authtoken'), right = vim.fn.filereadable(secret_file('mcp-ngrok-token')) == 1 and L('入っています', 'set') or L('未設定', 'not set'),
@@ -197,9 +204,10 @@ function M.screen_items(reopen)
       vim.ui.input({ prompt = 'ngrok authtoken: ' }, function(v)
         if v and vim.trim(v) ~= '' then write_secret('mcp-ngrok-token', vim.trim(v)); M.start() end
         vim.cmd('redraw')
-        reopen(13)
+        reopen(tun_i + 2)
       end)
     end })
+  end
   add({ text = L('接続を確かめる', 'Test the connection'),
     desc = L('ORDOCH の MCP を1回起動して、マニュアルを読み、グループの一覧を取れるかを確かめます。AI アプリの側でつながったかは、AI に「ORDOCH の read_manual を読んで」と頼むと分かります。', 'Starts ORDOCH\'s MCP once and checks it can read the manual and list groups. To check the AI side, ask the AI to "read ORDOCH\'s read_manual".'),
     action = function()
@@ -210,6 +218,9 @@ function M.screen_items(reopen)
   add({ text = L('鍵を作り直す', 'Renew key'),
     desc = L('今までの URL・鍵を使えなくします。Web の AI には新しい URL を入れ直してください。', 'Invalidates the old URL and key. Re-add the new URL in your web AI.'),
     action = function() M.token(true); M.start(); vim.notify(L('鍵を作り直しました', 'Key renewed')) end })
+  items[#items + 1] = require('ordoch.nvim.manual').item('mcp-web')
+  items[#items + 1] = require('ordoch.nvim.manual').item('mcp-local')
+  items[#items + 1] = require('ordoch.nvim.manual').item('mcp-always')
   return items
 end
 
