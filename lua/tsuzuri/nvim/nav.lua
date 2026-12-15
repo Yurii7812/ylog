@@ -39,7 +39,9 @@ local function real_stops(buf)
   local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
   for i, line in ipairs(lines) do
     local r = rel.parse_line(line)
-    if r then
+    if r and r.kind == 'notag' then
+      -- 行き先が無いので止まらない
+    elseif r then
       local s = line:find('[', 1, true)
       out[#out + 1] = { row = i - 1, col = s, e = s + #r.text }
     else

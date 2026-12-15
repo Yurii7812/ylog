@@ -66,6 +66,31 @@ local function add_rel(file, unit_line, r)
   return at
 end
 
+M.add_rel = function(file, unit_line, r) return add_rel(file, unit_line, r) end
+
+--- file の見出し unit_line の下の、グループ gfile への tag を、to へ付け替える（to が nil なら外す）
+function M.retag(file, unit_line, gfile, to)
+  local lines = store.read(file)
+  if not lines then return end
+  local rels = rel.rels_at(lines, unit_line)
+  local changed = false
+  local has_to = false
+  for _, r in ipairs(rels) do if to and r.kind == 'tag' and r.file == to then has_to = true end end
+  for i = #rels, 1, -1 do
+    local r = rels[i]
+    if r.kind == 'tag' and r.file == gfile then
+      if to and not has_to then
+        lines[r.line] = rel.format_line(M.tag_rel(to))
+        has_to = true
+      else
+        lines = rel.remove_line(lines, r.line)
+      end
+      changed = true
+    end
+  end
+  if changed then store.write(file, lines) end
+end
+
 --- グループを作る（なければ）。"親/子" と打てば親の下に作る。ファイル名を返す
 function M.ensure_group(path)
   local idx = store.refresh()
@@ -94,19 +119,19 @@ local function tag_rel(gfile)
   return { kind = 'tag', text = idx:path(gfile), file = gfile, check = (g and g.check) and false or nil }
 end
 
---- gt: カーソルの単位にタグを付ける
-function M.tag()
-  local unit = M.unit_at_cursor()
-  if not unit then return end
-  M.save_current()
+--- グループを選ぶ（無い名前なら作る）。on_choose(gfile)
+function M.pick_group(on_choose, opts)
+  opts = opts or {}
   local idx = store.refresh()
   picker.open({
-    prompt = 'タグ: ',
+    prompt = opts.prompt or 'タグ: ',
     help = { 'Enter 付ける（無ければ作る）', '↑↓ 選ぶ', 'Esc やめる', '親/子 で階層' },
     items = function(q)
       local out = {}
       for _, h in ipairs(idx:candidates(q, { groups = true })) do
-        out[#out + 1] = { icon = 'group', text = idx:path(h.note.file), data = h.note.file }
+        if not (opts.exclude and opts.exclude[h.note.file]) then
+          out[#out + 1] = { icon = 'group', text = idx:path(h.note.file), data = h.note.file }
+        end
       end
       local q2 = vim.trim(q)
       if q2 ~= '' then
@@ -118,11 +143,25 @@ function M.tag()
     end,
     on_choose = function(item)
       if not item then return end
-      local gfile = item.new and M.ensure_group(item.new) or item.data
+      local new = item.new
+      if new and opts.base and not new:find('/', 1, true) then
+        -- 「移す」で新しい名前だけ打ったら、今いるグループの下に作る（細分化）
+        new = store.index:path(opts.base) .. '/' .. new
+      end
+      local gfile = new and M.ensure_group(new) or item.data
       store.refresh()
-      add_rel(unit.file, unit.line, tag_rel(gfile))
+      on_choose(gfile)
     end,
   })
+end
+M.tag_rel = function(gfile) return tag_rel(gfile) end
+
+--- gt: カーソルの単位にタグを付ける
+function M.tag()
+  local unit = M.unit_at_cursor()
+  if not unit then return end
+  M.save_current()
+  M.pick_group(function(gfile) add_rel(unit.file, unit.line, tag_rel(gfile)) end)
 end
 
 --- gT: タグの編集（一覧・x で外す・Space で複数選ぶ）
@@ -136,6 +175,7 @@ function M.edit_tags()
     local out = {}
     for _, r in ipairs(rels) do
       if r.kind == 'tag' then out[#out + 1] = { icon = 'tag', text = r.text, data = r } end
+      if r.kind == 'notag' then out[#out + 1] = { icon = 'notag', text = require('tsuzuri.nvim.i18n').t('分類不要'), data = r } end
     end
     return out
   end
@@ -163,7 +203,7 @@ function M.edit_tags()
       end,
     },
     on_choose = function(item)
-      if item then require('tsuzuri.nvim.views').open_group(item.data.file) end
+      if item and item.data.file then require('tsuzuri.nvim.views').open_group(item.data.file) end
     end,
   })
 end
@@ -286,6 +326,9 @@ end
 
 --- カーソルの単位を、索引の当たりの形 { kind='unit', note, unit } で
 function M.hit_at_cursor()
+  local go = require('tsuzuri.nvim.go')
+  local b = api.nvim_get_current_buf()
+  if go.state[b] then return go.hit_at_cursor(b) end
   local unit = M.unit_at_cursor()
   if not unit then return nil end
   M.save_current()
@@ -363,7 +406,8 @@ function M.follow()
   local line = api.nvim_get_current_line()
   local col = api.nvim_win_get_cursor(0)[2] + 1
   local r = rel.parse_line(line)
-  if r then M.open_target(r.file, r.anchor); return true end
+  if r and r.file then M.open_target(r.file, r.anchor); return true end
+  if r then return true end
   for _, l in ipairs(rel.links_in(line)) do
     if col >= l.s and col <= l.e then M.open_target(l.file, l.anchor); return true end
   end

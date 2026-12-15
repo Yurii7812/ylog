@@ -1,0 +1,482 @@
+-- go: 全部の日記を1本につないだ流れで、整理・分類する（仕様書 16）。
+--
+--   ・日記（日付ノート）だけを古い順につなぐ。今いる所から始まり、上・下へ動くと前後の日記を読み足す。
+--   ・本文はそのまま書き直せる。保存は日ごとに、元の日記のファイルへ戻す（表示のつながりでファイルを書き換えない）。
+--     どの行がどの日記かは、各日の1行目に付けた印（extmark）で覚える。
+--   ・キー（go の中だけ）: t 入れる / m 未分類だけ⇔全部 / x 分類不要 / Enter 元の日記へ / q・BS 終わる
+--     V で範囲を選んで t・x を押すと、触れた単位すべてが対象。
+local parse = require('tsuzuri.core.parse')
+local rel = require('tsuzuri.core.rel')
+local store = require('tsuzuri.nvim.store')
+local help = require('tsuzuri.nvim.help')
+
+local M = {}
+local api = vim.api
+local SEG = api.nvim_create_namespace('tsuzuri.go.seg')
+local FILTER = api.nvim_create_namespace('tsuzuri.go.filter')
+local LOAD = 5        -- 一度に読み足す日数
+local EDGE = 40       -- 端からこの行数に近づいたら読み足す
+
+-- バッファごとの状態: { files = {mark id -> file}, orig = {file -> {fm, body}}, first_i, last_i, list, unsorted, origin }
+M.state = {}
+
+local function read_parts(file)
+  local lines = store.read(file) or {}
+  local doc = parse.parse(lines)
+  local n = doc.frontmatter and doc.frontmatter.last or 0
+  local fm, body = {}, {}
+  for i = 1, n do fm[#fm + 1] = lines[i] end
+  for i = n + 1, #lines do body[#body + 1] = lines[i] end
+  return fm, body
+end
+
+--- 日ごとの範囲 { {first, last, file, id} }（1始まり・上から）
+function M.segments(buf)
+  local st = M.state[buf]
+  if not st then return {} end
+  local marks = api.nvim_buf_get_extmarks(buf, SEG, 0, -1, {})
+  table.sort(marks, function(a, b) return a[2] < b[2] end)
+  local out = {}
+  local n = api.nvim_buf_line_count(buf)
+  for i, m in ipairs(marks) do
+    local first = m[2] + 1
+    local last = marks[i + 1] and marks[i + 1][2] or n
+    out[#out + 1] = { first = first, last = last, file = st.files[m[1]], id = m[1] }
+  end
+  return out
+end
+
+local function seg_at(buf, lnum)
+  for _, s in ipairs(M.segments(buf)) do
+    if lnum >= s.first and lnum <= s.last then return s end
+  end
+end
+
+local function put_mark(buf, row0, file)
+  -- 印の右に行を入れたら、印は下へずれる（境目に足した行は前の日に入る）
+  local id = api.nvim_buf_set_extmark(buf, SEG, row0, 0, {})
+  M.state[buf].files[id] = file
+end
+
+--- files（古い順）の本文を at（0始まりの行）に入れる
+local function insert_days(buf, at, files)
+  local st = M.state[buf]
+  local all, starts = {}, {}
+  for _, f in ipairs(files) do
+    local fm, body = read_parts(f)
+    if #body == 0 then body = { '' } end
+    st.orig[f] = { fm = fm, body = body }
+    starts[#starts + 1] = { row = #all, file = f }
+    for _, l in ipairs(body) do all[#all + 1] = l end
+  end
+  if #all == 0 then return 0 end
+  st.loading = true
+  local undolevels = vim.bo[buf].undolevels
+  vim.bo[buf].undolevels = -1 -- 読み足しは取り消しの対象にしない
+  api.nvim_buf_set_lines(buf, at, at, false, all)
+  vim.bo[buf].undolevels = undolevels
+  st.loading = false
+  for _, s in ipairs(starts) do put_mark(buf, at + s.row, s.file) end
+  return #all
+end
+
+---------------------------------------------------------------------------
+-- 保存: 日ごとに、変わった所だけ元のファイルへ
+---------------------------------------------------------------------------
+function M.save(buf)
+  local st = M.state[buf]
+  if not st or st.loading then return end
+  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  for _, s in ipairs(M.segments(buf)) do
+    local body = {}
+    for i = s.first, s.last do body[#body + 1] = lines[i] end
+    local o = st.orig[s.file]
+    if o and not vim.deep_equal(o.body, body) then
+      local text = table.concat(body, '')
+      if not text:match('%S') then
+        -- 1日分がまるごと消えた: ファイルは消さない（取り消しで戻せるように、何もしない）
+        if not st.warned then
+          vim.notify(s.file .. ': 中身が空になったので保存しません', vim.log.levels.WARN)
+          st.warned = true
+        end
+      else
+        local out = {}
+        for _, l in ipairs(o.fm) do out[#out + 1] = l end
+        for _, l in ipairs(body) do out[#out + 1] = l end
+        store.write(s.file, out)
+        o.body = body
+      end
+    end
+  end
+  vim.bo[buf].modified = false
+end
+
+--- ほかの所（普通のノートの画面など）でファイルが変わっていたら、その日の分を読み直す
+local function reload_changed(buf)
+  local st = M.state[buf]
+  if not st then return end
+  M.save(buf)
+  for _, s in ipairs(M.segments(buf)) do
+    local fm, body = read_parts(s.file)
+    local o = st.orig[s.file]
+    if o and not vim.deep_equal(o.body, body) then
+      st.loading = true
+      api.nvim_buf_set_lines(buf, s.first - 1, s.last, false, #body > 0 and body or { '' })
+      st.loading = false
+      -- 1行目に付けた印が消えないよう付け直す
+      api.nvim_buf_del_extmark(buf, SEG, s.id)
+      st.files[s.id] = nil
+      put_mark(buf, s.first - 1, s.file)
+      st.orig[s.file] = { fm = fm, body = body }
+    end
+  end
+end
+
+---------------------------------------------------------------------------
+-- 読み足し
+---------------------------------------------------------------------------
+local function load_more(buf)
+  local st = M.state[buf]
+  if not st or st.loading then return end
+  local cur = api.nvim_win_get_cursor(0)
+  if cur[1] <= EDGE and st.first_i > 1 then
+    local from = math.max(1, st.first_i - LOAD)
+    local files = {}
+    for i = from, st.first_i - 1 do files[#files + 1] = st.list[i].file end
+    local view = vim.fn.winsaveview()
+    local n = insert_days(buf, 0, files)
+    st.first_i = from
+    view.lnum = view.lnum + n
+    view.topline = view.topline + n
+    vim.fn.winrestview(view)
+  end
+  local count = api.nvim_buf_line_count(buf)
+  if cur[1] >= count - EDGE and st.last_i < #st.list then
+    local to = math.min(#st.list, st.last_i + LOAD)
+    local files = {}
+    for i = st.last_i + 1, to do files[#files + 1] = st.list[i].file end
+    insert_days(buf, count, files)
+    st.last_i = to
+  end
+end
+
+---------------------------------------------------------------------------
+-- 単位（go の中）
+---------------------------------------------------------------------------
+--- 範囲 a..b の行に触れた単位。{ {seg, line（バッファの見出しの行）} }（同じものは1回）
+--- 範囲で選んだときは、中身の無い所（日付の下の空行など）は数えない
+local function units_in(buf, a, b)
+  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local out, seen = {}, {}
+  for _, s in ipairs(M.segments(buf)) do
+    if s.last >= a and s.first <= b then
+      local part = {}
+      for i = s.first, s.last do part[#part + 1] = lines[i] end
+      local doc = parse.parse(part)
+      for l = math.max(a, s.first), math.min(b, s.last) do
+        local block, sub = parse.at(doc, l - s.first + 1)
+        local hl
+        if sub then hl = sub.line
+        elseif block and block.kind == 'block' then hl = block.line
+        elseif doc.title then hl = doc.title.line end
+        local text = part[l - s.first + 1] or ''
+        local counts = a == b or (text:match('%S') and not rel.parse_line(text) and not text:match('^ ? ? ?#'))
+        if hl and counts and not seen[s.first + hl - 1] then
+          seen[s.first + hl - 1] = true
+          out[#out + 1] = { seg = s, line = s.first + hl - 1 }
+        end
+      end
+    end
+  end
+  return out
+end
+
+--- カーソルの単位を、索引の当たりの形で（gc・gR を go の中で使うため）
+function M.hit_at_cursor(buf)
+  local l = api.nvim_win_get_cursor(0)[1]
+  local units = units_in(buf, l, l)
+  if #units == 0 then return nil end
+  M.save(buf)
+  local u = units[1]
+  local fm = M.state[buf].orig[u.seg.file].fm
+  local file_line = #fm + (u.line - u.seg.first + 1)
+  local idx = store.refresh()
+  local n = idx.notes[u.seg.file]
+  if not n then return nil end
+  for _, x in ipairs(n.units) do
+    if x.line == file_line then return { kind = 'unit', note = n, unit = x } end
+  end
+  return { kind = 'unit', note = n, unit = n.units[1] }
+end
+
+--- 単位の見出しの下に関係を足す（go のバッファを直接書き換えて、保存で元の日記へ）
+local function add_rel_units(buf, units, r)
+  table.sort(units, function(x, y) return x.line > y.line end) -- 下から（行がずれないように）
+  for _, u in ipairs(units) do
+    local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+    local _, at = rel.add(lines, u.line, r)
+    if at then api.nvim_buf_set_lines(buf, at - 1, at - 1, false, { rel.format_line(r) }) end
+  end
+  M.save(buf)
+  M.apply_filter(buf)
+end
+
+local function selected_range()
+  local mode = api.nvim_get_mode().mode
+  if mode:match('^[vV\22]') then
+    local a, b = vim.fn.line('v'), vim.fn.line('.')
+    if a > b then a, b = b, a end
+    api.nvim_feedkeys(api.nvim_replace_termcodes('<Esc>', true, false, true), 'nx', false)
+    return a, b
+  end
+  local l = api.nvim_win_get_cursor(0)[1]
+  return l, l
+end
+
+--- t: 選んだ単位をグループに入れる
+function M.tag_selected()
+  local buf = api.nvim_get_current_buf()
+  local a, b = selected_range()
+  local units = units_in(buf, a, b)
+  if #units == 0 then return end
+  M.save(buf)
+  require('tsuzuri.nvim.ops').pick_group(function(gfile)
+    add_rel_units(buf, units, require('tsuzuri.nvim.ops').tag_rel(gfile))
+  end, { prompt = '入れる先: ' })
+end
+
+--- x: 分類不要（もう一度で外す）
+function M.notag_selected()
+  local buf = api.nvim_get_current_buf()
+  local a, b = selected_range()
+  local units = units_in(buf, a, b)
+  table.sort(units, function(x, y) return x.line > y.line end)
+  local all_have = true
+  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  for _, u in ipairs(units) do
+    local has = false
+    for _, r in ipairs(rel.rels_at(lines, u.line)) do if r.kind == 'notag' then has = true end end
+    if not has then all_have = false end
+  end
+  for _, u in ipairs(units) do
+    lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+    if all_have then
+      for _, r in ipairs(rel.rels_at(lines, u.line)) do
+        if r.kind == 'notag' then api.nvim_buf_set_lines(buf, r.line - 1, r.line, false, {}) end
+      end
+    else
+      local _, at = rel.add(lines, u.line, { kind = 'notag' })
+      if at then api.nvim_buf_set_lines(buf, at - 1, at - 1, false, { 'tag: -' }) end
+    end
+  end
+  M.save(buf)
+  M.apply_filter(buf)
+end
+
+---------------------------------------------------------------------------
+-- 未分類だけ表示（m）: 分類済みの単位の行を隠す
+---------------------------------------------------------------------------
+local function classified(rels)
+  for _, r in ipairs(rels) do
+    if r.kind == 'tag' or r.kind == 'notag' then return true end
+  end
+  return false
+end
+
+function M.apply_filter(buf)
+  api.nvim_buf_clear_namespace(buf, FILTER, 0, -1)
+  local st = M.state[buf]
+  if not st then return end
+  -- 日の境目: 日付の上に1行あける（画面だけ）
+  for i, sg in ipairs(M.segments(buf)) do
+    if i > 1 then pcall(api.nvim_buf_set_extmark, buf, FILTER, sg.first - 1, 0, { virt_lines = { { { '', '' } } }, virt_lines_above = true }) end
+  end
+  if not st.unsorted then return end
+  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local function hide(a, b) -- バッファの行 a..b（1始まり）
+    if b >= a then pcall(api.nvim_buf_set_extmark, buf, FILTER, a - 1, 0, { end_row = b - 1, conceal_lines = '' }) end
+  end
+  for _, s in ipairs(M.segments(buf)) do
+    local part = {}
+    for i = s.first, s.last do part[#part + 1] = lines[i] end
+    local doc = parse.parse(part)
+    local base = s.first - 1
+    local note_tagged = doc.title and classified(rel.rels_at(part, doc.title.line))
+    for bi, b in ipairs(doc.blocks) do
+      local tagged
+      if b.kind == 'intro' then
+        tagged = note_tagged
+        -- タイトルの行（日付）は区切りとして残す。中身だけ隠す
+        local from = (doc.title and doc.title.line or 0) + 1
+        local to = b.subs[1] and b.subs[1].line - 1 or b.last
+        local empty = true
+        for i = from, to do if part[i] and part[i]:match('%S') and not rel.parse_line(part[i]) then empty = false end end
+        if tagged or empty then hide(base + from, base + to) end
+      else
+        tagged = note_tagged or classified(rel.rels_at(part, b.line))
+        local to = b.subs[1] and b.subs[1].line - 1 or b.last
+        if tagged then hide(base + b.line, base + to) end
+      end
+      for _, sb in ipairs(b.subs) do
+        -- 親にタグがあれば、タグの無い小ブロックは未分類として扱わない
+        if tagged or classified(rel.rels_at(part, sb.line)) then hide(base + sb.line, base + sb.last) end
+      end
+      local _ = bi
+    end
+  end
+end
+
+---------------------------------------------------------------------------
+-- 開く・閉じる
+---------------------------------------------------------------------------
+local HELP = { 't 入れる', 'm 未分類', 'x 分類不要', 'Enter 開く', 'gc 連なり', 'q 終わる' }
+local HELP_UNSORTED = { 't 入れる', 'm 全部', 'x 分類不要', 'Enter 開く', 'gc 連なり', 'q 終わる' }
+
+local function set_help(buf)
+  local st = M.state[buf]
+  vim.b[buf].tsuzuri_help = { n = st.unsorted and HELP_UNSORTED or HELP, v = { 't 入れる', 'x 分類不要', 'Esc 戻る' } }
+  help.update()
+end
+
+--- Enter: 元の日記の同じ所へ
+function M.open_original()
+  local buf = api.nvim_get_current_buf()
+  local l = api.nvim_win_get_cursor(0)[1]
+  local s = seg_at(buf, l)
+  if not s then return end
+  M.save(buf)
+  local fm = M.state[buf].orig[s.file].fm
+  require('tsuzuri.nvim.ops').open_line(s.file, #fm + (l - s.first) + 1)
+end
+
+function M.close()
+  local buf = api.nvim_get_current_buf()
+  local st = M.state[buf]
+  if not st then return end
+  M.save(buf)
+  local o = st.origin
+  if o and api.nvim_buf_is_valid(o.buf) then
+    api.nvim_set_current_buf(o.buf)
+    pcall(api.nvim_win_set_cursor, 0, o.pos)
+  else
+    require('tsuzuri.nvim.app').journal()
+  end
+end
+
+--- go（ノートの画面から）
+function M.open()
+  local ops = require('tsuzuri.nvim.ops')
+  ops.save_current()
+  local idx = store.refresh()
+  local list = idx:diaries()
+  if #list == 0 then
+    return vim.notify(require('tsuzuri.nvim.i18n').t('日記がまだありません'), vim.log.levels.INFO)
+  end
+  local origin_buf = api.nvim_get_current_buf()
+  local origin = { buf = origin_buf, pos = api.nvim_win_get_cursor(0) }
+  local origin_file = store.file_of_buf(origin_buf)
+  -- 始める日: 日記を読んでいたらその日、それ以外は最後（今日）
+  local ti = #list
+  for i, n in ipairs(list) do if n.file == origin_file then ti = i end end
+  local first_i, last_i = math.max(1, ti - LOAD), math.min(#list, ti + LOAD)
+
+  local name = 'tsuzuri://go'
+  local old = vim.fn.bufnr(name)
+  if old ~= -1 then
+    if M.state[old] then M.save(old) end
+    api.nvim_buf_delete(old, { force = true })
+  end
+  local buf = api.nvim_create_buf(true, false)
+  api.nvim_buf_set_name(buf, name)
+  vim.bo[buf].buftype = 'acwrite'
+  vim.bo[buf].swapfile = false
+  vim.bo[buf].bufhidden = 'hide'
+  M.state[buf] = { files = {}, orig = {}, list = list, first_i = first_i, last_i = last_i, origin = origin }
+  vim.cmd("normal! m'")
+  api.nvim_set_current_buf(buf)
+  local files = {}
+  for i = first_i, last_i do files[#files + 1] = list[i].file end
+  insert_days(buf, 0, files)
+  -- 新しいバッファに最初からある空の1行（一番下）を消す
+  do
+    local n = api.nvim_buf_line_count(buf)
+    vim.bo[buf].undolevels = -1
+    api.nvim_buf_set_lines(buf, n - 1, n, false, {})
+  end
+  vim.bo[buf].modified = false
+  vim.bo[buf].undolevels = vim.go.undolevels
+  -- 見た目は普通のノートと同じ（日ごとに飾る）
+  local render = require('tsuzuri.nvim.render')
+  render.segments[buf] = function() return M.segments(buf) end
+  vim.bo[buf].filetype = 'tsuzuri'
+  vim.b[buf].tsuzuri = true
+  -- カーソル: 読んでいた日記なら同じ所、そうでなければ最後
+  local segs = M.segments(buf)
+  local target = api.nvim_buf_line_count(buf)
+  for _, s in ipairs(segs) do
+    if s.file == origin_file then
+      local fm = M.state[buf].orig[s.file].fm
+      target = math.min(s.last, math.max(s.first, s.first + origin.pos[1] - #fm - 1))
+    end
+  end
+  api.nvim_win_set_cursor(0, { target, 0 })
+  vim.cmd('normal! zz')
+
+  local o = { buffer = buf, nowait = true }
+  local map = vim.keymap.set
+  map({ 'n', 'x' }, 't', M.tag_selected, o)
+  map({ 'n', 'x' }, 'x', M.notag_selected, o)
+  map('n', 'm', function()
+    local st = M.state[buf]
+    st.unsorted = not st.unsorted
+    M.apply_filter(buf)
+    set_help(buf)
+  end, o)
+  map('n', '<CR>', function()
+    if require('tsuzuri.nvim.nav').open_focus() then return end
+    if not ops.follow() then M.open_original() end
+  end, o)
+  -- Esc は癖で押すので閉じない。q と BS で閉じる
+  map('n', 'q', M.close, o)
+  map('n', '<BS>', M.close, o)
+
+  local g = api.nvim_create_augroup('tsuzuri.go.' .. buf, { clear = true })
+  local timer
+  api.nvim_create_autocmd('BufWriteCmd', { group = g, buffer = buf, callback = function() M.save(buf) end })
+  api.nvim_create_autocmd({ 'TextChanged', 'TextChangedI' }, { group = g, buffer = buf, callback = function()
+    local st = M.state[buf]
+    if not st or st.loading then return end
+    render.render(buf)
+    M.apply_filter(buf)
+    if api.nvim_get_mode().mode:sub(1, 1) == 'i' then
+      if timer then timer:stop() end
+      timer = vim.defer_fn(function() if api.nvim_buf_is_valid(buf) then M.save(buf) end end, 1000)
+    else
+      M.save(buf)
+    end
+  end })
+  api.nvim_create_autocmd({ 'InsertLeave', 'BufLeave', 'FocusLost' }, { group = g, buffer = buf, callback = function() M.save(buf) end })
+  api.nvim_create_autocmd('BufEnter', { group = g, buffer = buf, callback = function()
+    reload_changed(buf)
+    render.render(buf)
+    M.apply_filter(buf)
+    set_help(buf)
+  end })
+  api.nvim_create_autocmd('CursorMoved', { group = g, buffer = buf, callback = function()
+    load_more(buf)
+    require('tsuzuri.nvim.nav').on_cursor_moved(buf)
+  end })
+  api.nvim_create_autocmd('BufWipeout', { group = g, buffer = buf, callback = function()
+    M.state[buf] = nil
+    render.segments[buf] = nil
+  end })
+  map('n', '<Tab>', function() require('tsuzuri.nvim.nav').jump(1) end, o)
+  map('n', '<S-Tab>', function() require('tsuzuri.nvim.nav').jump(-1) end, o)
+
+  render.render(buf)
+  set_help(buf)
+  load_more(buf)
+  return buf
+end
+
+return M

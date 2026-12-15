@@ -535,4 +535,168 @@ case('gs: 右の本文で場所を選んで gr', function()
   s:stop()
 end)
 
+-- go ---------------------------------------------------------------------
+local function diaries(n)
+  local files = { ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' } }
+  for d = 1, n do
+    local date = string.format('2026-11-%02d', d)
+    files[string.format('202611%02d080000.md', d)] = { '---', 'diary: ' .. date, '---', '# ' .. date, '', '## 話' .. d, '', '本文' .. d }
+  end
+  return files
+end
+
+case('go: 日記を1本につなぐ・書き直しは元の日記へ・日をまたぐ', function()
+  local s = S.start({ cols = 70, rows = 22, files = diaries(3) })
+  s:keys('<Esc>go', 600)
+  t.ok(row_of(s, 't 入れる'), 'go の操作説明')
+  s:keys('/本文2<CR>', 200)
+  s:keys('A（追記）<Esc>', 500)
+  t.eq(s:file('20261102080000.md')[8], '本文2（追記）', 'その日の日記に書かれる')
+  t.eq(s:file('20261101080000.md')[8], '本文1', 'ほかの日はそのまま')
+  t.eq(s:file('20261102080000.md')[2], 'diary: 2026-11-02', 'YAML は残る')
+  -- 区切りを足す
+  s:keys('o<C-k>', 300)
+  s:type('新しいブロック')
+  s:keys('<Esc>', 500)
+  local l = s:file('20261102080000.md')
+  t.eq({ unpack(l, 8) }, { '本文2（追記）', '', '##', '', '新しいブロック' }, 'go の中で区切りを足しても、その日に入る: ' .. table.concat(l, ' / '))
+  t.eq(s:file('20261103080000.md')[4], '# 2026-11-03', '次の日は壊れない')
+  -- 取り消し
+  s:keys('u', 500)
+  s:keys('u', 500)
+  t.eq(s:file('20261102080000.md')[8], '本文2', '取り消しも元の日記へ')
+  -- Enter で元の日記
+  s:keys('/本文3<CR>', 200)
+  s:keys('<CR>', 500)
+  t.eq(s:eval('{vim.fn.expand("%:t"), vim.fn.line(".")}'), '{ "20261103080000.md", 8 }', 'Enter で元の日記の同じ行')
+  s:stop()
+end)
+
+case('go: 1日分をまるごと消しても、ファイルは消さない', function()
+  local s = S.start({ cols = 70, rows = 22, files = diaries(2) })
+  s:keys('<Esc>go', 600)
+  s:keys('/# 2026-11-01<CR>', 200)
+  s:keys('V/本文1<CR>', 200)
+  s:keys('d', 500)
+  t.eq(s:file('20261101080000.md')[4], '# 2026-11-01', '空になった日は保存しない')
+  s:stop()
+end)
+
+case('go: V で日をまたいで選んで t・x で分類不要・m で未分類だけ', function()
+  local s = S.start({ cols = 70, rows = 22, files = diaries(3) })
+  s:keys('<Esc>go', 600)
+  s:keys('/本文1<CR>', 200)
+  s:keys('V', 100)
+  s:keys('/本文2<CR>', 200)
+  s:keys('t', 400)
+  s:type('読書', 300)
+  s:keys('<CR>', 800)
+  t.eq(s:file('20261101080000.md')[7], 'tag: [読書](20261201000000.md)', '1日目に tag')
+  t.eq(s:file('20261102080000.md')[7], 'tag: [読書](20261201000000.md)', '2日目にも tag')
+  s:keys('/本文3<CR>', 200)
+  s:keys('x', 500)
+  t.eq(s:file('20261103080000.md')[7], 'tag: -', 'x で分類不要')
+  t.ok(row_of(s, '\u{f1221} 分類不要'), '分類不要のアイコン')
+  s:keys('m', 500)
+  local body = table.concat({ unpack(s:screen(), 1, 20) }, '\n')
+  t.ok(not body:find('本文1', 1, true) and not body:find('本文3', 1, true) and body:find('# 2026-11-03', 1, true), 'm で分類済みと分類不要が隠れる（日付は残る）')
+  s:keys('m', 400)
+  t.ok(row_of(s, '本文1'), 'もう一度で全部')
+  s:keys('/本文3<CR>', 200)
+  s:keys('x', 500)
+  t.eq(s:file('20261103080000.md')[7], '', 'もう一度 x で外す')
+  s:stop()
+end)
+
+case('go: 上へ動くと前の日記を読み足す', function()
+  local s = S.start({ cols = 70, rows = 22, files = diaries(20) })
+  s:keys('<Esc>go', 600)
+  t.ok(not s:eval('vim.api.nvim_buf_get_lines(0,0,-1,false)'):find('本文1"', 1, true), '最初は全部は読まない')
+  for _ = 1, 4 do s:keys('gg', 300) end
+  t.eq(s:eval('vim.api.nvim_buf_get_lines(0,0,1,false)[1]'), '"# 2026-11-01"', '上へ行くと一番古い日まで読む')
+  s:keys('/本文5<CR>', 200)
+  s:keys('A!<Esc>', 500)
+  t.eq(s:file('20261105080000.md')[8], '本文5!', '読み足した日も正しく保存')
+  s:stop()
+end)
+
+case('go: 普通の画面で変えた日記は go に戻ると反映', function()
+  local s = S.start({ cols = 70, rows = 22, files = diaries(2) })
+  s:keys('<Esc>go', 600)
+  s:keys('/本文1<CR>', 200)
+  s:keys('<CR>', 400)
+  s:keys('A（普通の画面）<Esc>', 400)
+  s:keys('<BS>', 600)
+  t.ok(s:eval('vim.api.nvim_buf_get_name(0)'):find('tsuzuri://go', 1, true), 'go に戻った')
+  t.ok(row_of(s, '本文1（普通の画面）'), '変えた内容が見える')
+  s:keys('A。<Esc>', 400)
+  t.eq(s:file('20261101080000.md')[8], '本文1（普通の画面）。', '上書きしない')
+  s:stop()
+end)
+
+-- グループの整理（go） ---------------------------------------------------
+case('グループの整理: t 入れる・M 移す（新しい名前で細分化）・T 外す・X 解体', function()
+  local files = diaries(2)
+  files['20261101080000.md'][7] = 'tag: [読書](20261201000000.md)'
+  table.insert(files['20261101080000.md'], 8, '')
+  files['20261102080000.md'][7] = 'tag: [読書](20261201000000.md)'
+  table.insert(files['20261102080000.md'], 8, '')
+  files['20261202000000.md'] = { '---', 'type: group', '---', '# 哲学' }
+  local s = S.start({ cols = 80, rows = 20, files = files })
+  s:keys('<Esc>gi', 400)
+  s:keys('/読書<CR><CR>', 500)
+  t.ok(row_of(s, '# 読書'), 'グループの画面')
+  s:keys('go', 400)
+  t.ok(row_of(s, 'M 移す'), '整理の操作説明')
+  -- 1つ目の文章を「方法」へ移す（新しい名前 → 読書/方法 を作る）
+  s:keys('/話1<CR>', 200)
+  s:keys('M', 400)
+  s:type('方法', 300)
+  s:keys('<CR>', 800)
+  local l = s:file('20261101080000.md')
+  t.ok(l[7]:match('^tag: %[読書/方法%]%('), '移した文章の tag は 読書/方法: ' .. l[7])
+  t.ok(row_of(s, '\u{f0256} 方法'), '小グループができた')
+  -- 2つ目を T で外す
+  s:keys('/話2<CR>', 200)
+  s:keys('T', 500)
+  t.eq(s:file('20261102080000.md')[7], '', 'T で外れる')
+  -- 方法 を解体 → 中身は 読書 へ
+  s:keys('/方法<CR>', 200)
+  s:keys('X', 300)
+  s:type('yes')
+  s:keys('<CR>', 800)
+  l = s:file('20261101080000.md')
+  t.eq(l[7], 'tag: [読書](20261201000000.md)', '解体すると中身は1つ上へ')
+  t.ok(not row_of(s, '\u{f0256} 方法'), 'グループは消えた')
+  -- t で 哲学 にも入れる
+  s:keys('/話1<CR>', 200)
+  s:keys('t', 400)
+  s:type('哲学', 300)
+  s:keys('<CR>', 800)
+  t.eq(s:file('20261101080000.md')[8], 'tag: [哲学](20261202000000.md)', 't で2つ目のグループにも')
+  s:keys('q', 300)
+  t.ok(row_of(s, 'go 整理'), 'q で整理を終える')
+  s:stop()
+end)
+
+case('gc: リプライの連なりを日をまたいでつなぐ・分岐・循環しても止まる', function()
+  local files = {
+    ['20261101080000.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 始まり', '', '最初の考え。' },
+    ['20261102080000.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 続き', 'reply: [始まり](20261101080000.md#始まり)', '', '続けて考えた。', '', '## 無関係', '', '別の話。' },
+    ['20261103080000.md'] = { '---', 'diary: 2026-11-03', '---', '# 2026-11-03', '', '## 枝', 'reply: [始まり](20261101080000.md#始まり)', 'reply: [続き](20261102080000.md#続き)', '', '分かれた考え。' },
+  }
+  local s = S.start({ cols = 70, rows = 22, files = files })
+  s:keys('<Esc>:e $TSUZURI_VAULT/20261102080000.md<CR>', 400)
+  s:keys('/続けて<CR>', 200)
+  s:keys('gc', 600)
+  local txt = s:text()
+  local a, b, c = txt:find('始まり', 1, true), txt:find('続けて考えた', 1, true), txt:find('分かれた考え', 1, true)
+  t.ok(a and b and c and a < b and b < c, '時間の順に3つ: ' .. txt)
+  t.ok(not txt:find('別の話', 1, true), 'つながっていないものは出ない')
+  s:keys('/分かれた<CR>', 200)
+  s:keys('<CR>', 400)
+  t.eq(s:eval('vim.fn.expand("%:t")'), '"20261103080000.md"', 'Enter で元へ')
+  s:stop()
+end)
+
 t.finish('ui')

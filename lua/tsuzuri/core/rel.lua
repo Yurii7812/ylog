@@ -9,7 +9,7 @@
 --   チェック付きのグループに入っているものは tag の行の最後に " [x]"（済み）か " [ ]"（まだ）。
 local M = {}
 
-M.KINDS = { reply = 1, tag = 2 } -- 並び順
+M.KINDS = { reply = 1, tag = 2, notag = 3 } -- 並び順（notag は「tag: -」= 分類不要）
 
 function M.encode(name)
   return (name:gsub('%%', '%%25'):gsub(' ', '%%20'):gsub('%(', '%%28'):gsub('%)', '%%29'))
@@ -37,6 +37,8 @@ end
 
 --- 関係の行なら {kind, text, file, anchor, check} を返す
 function M.parse_line(line)
+  -- 分類不要の印（go の x）。「tag: -」
+  if line:match('^tag:%s*%-%s*$') then return { kind = 'notag' } end
   local kind, text, target, rest = line:match('^(%a+):%s*%[(.-)%]%(([^%)]+)%)(.*)$')
   if not kind or not M.KINDS[kind] then return nil end
   local file, anchor = M.split_target(target)
@@ -48,6 +50,7 @@ function M.parse_line(line)
 end
 
 function M.format_line(r)
+  if r.kind == 'notag' then return 'tag: -' end
   local s = r.kind .. ': [' .. r.text .. '](' .. M.target(r.file, r.anchor) .. ')'
   if r.check ~= nil then s = s .. (r.check and ' [x]' or ' [ ]') end
   return s

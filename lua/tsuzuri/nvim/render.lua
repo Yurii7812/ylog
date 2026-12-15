@@ -40,6 +40,12 @@ end
 
 -- 関係の行を「アイコン 名前」に見せる
 local function render_rel(buf, row, line, r)
+  if r.kind == 'notag' then
+    set(buf, row, 0, { end_col = #line, conceal = '' })
+    set(buf, row, 0, { virt_text = { { icons.char('notag') .. ' ', icons.hl('notag') },
+      { require('tsuzuri.nvim.i18n').t('分類不要'), 'TsuzuriHelp' } }, virt_text_pos = 'inline' })
+    return
+  end
   local icon = r.kind == 'reply' and 'reply' or 'tag'
   if not exists(r.file, r.anchor) then icon = 'broken' end
   local s = line:find('[', 1, true)

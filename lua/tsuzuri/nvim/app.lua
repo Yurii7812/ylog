@@ -114,7 +114,21 @@ end
 function M.separator(level, enter_insert)
   local buf = api.nvim_get_current_buf()
   local lnum = api.nvim_win_get_cursor(0)[1]
-  local row = apply(buf, edit.sep_after(lines_of(buf), lnum, level))
+  local lines, base = lines_of(buf), 0
+  -- go の中では、その日の分だけを1つのノートとして扱う（日の終わりがノートの終わり）
+  local go = require('tsuzuri.nvim.go')
+  if go.state[buf] then
+    for _, sg in ipairs(go.segments(buf)) do
+      if lnum >= sg.first and lnum <= sg.last then
+        lines = { unpack(lines, sg.first, sg.last) }
+        base = sg.first - 1
+      end
+    end
+  end
+  local plan = edit.sep_after(lines, lnum - base, level)
+  plan.after = plan.after + base
+  plan.cursor = plan.cursor + base
+  local row = apply(buf, plan)
   api.nvim_win_set_cursor(0, { row, 0 })
   if enter_insert then vim.cmd('startinsert') end
 end
@@ -354,6 +368,12 @@ local function keys()
   map('n', 'gR', ops.reply_today, { desc = '今日の日記でリプライ' })
   map('n', 'gi', views.open_index, { desc = 'Index' })
   map('n', 'gs', function() require('tsuzuri.nvim.search').open() end, { desc = '検索' })
+  map('n', 'go', function()
+    local b = api.nvim_get_current_buf()
+    if views.organize_available(b) then return views.organize(b) end
+    require('tsuzuri.nvim.go').open()
+  end, { desc = '整理' })
+  map('n', 'gc', function() require('tsuzuri.nvim.thread').open() end, { desc = '連なり' })
   map('n', '<Esc>', function()
     if not require('tsuzuri.nvim.search').escape() then vim.cmd('nohlsearch') end
   end, { desc = '戻る' })

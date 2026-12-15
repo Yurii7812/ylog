@@ -14,7 +14,7 @@ local ns = api.nvim_create_namespace('tsuzuri.views')
 -- 行の配列 rows = { {icon=種類|nil, text=, action=function|nil, mark1=bool} } を表示する
 local function show(name, rows, help, vopts)
   vopts = vopts or {}
-  if not vopts.preview then vim.cmd("normal! m'") end
+  if not (vopts.preview or vopts.nomark) then vim.cmd("normal! m'") end
   local bufname = 'tsuzuri://' .. name
   local buf = vim.fn.bufnr(bufname)
   if buf == -1 then
@@ -45,8 +45,12 @@ local function show(name, rows, help, vopts)
     end
   end
   M.actions[buf] = actions
+  M.rows[buf] = rows
+  M.kind[buf] = vopts.kind
+  M.organizing[buf] = vopts.organize
   api.nvim_set_current_buf(buf)
   vim.b[buf].tsuzuri_help = { n = help or { 'Enter 開く', 'Tab 次', 'BS 戻る', 'gi Index', 'gj 今日' } }
+  if vopts.organize then vim.b[buf].tsuzuri_help = { n = M.ORGANIZE_HELP, v = M.ORGANIZE_HELP } end
   vim.keymap.set('n', '<CR>', function()
     local a = (M.actions[buf] or {})[api.nvim_win_get_cursor(0)[1]]
     if a then a() end
@@ -88,6 +92,9 @@ local function show(name, rows, help, vopts)
 end
 M.actions = {}
 M.icon_len = {}
+M.rows = {}
+M.kind = {}
+M.organizing = {}
 local fns = api.nvim_create_namespace('tsuzuri.views.focus')
 
 nav_hide = function() require('tsuzuri.nvim.nav').hide_cursor() end
@@ -115,14 +122,14 @@ local function open_note(file, line)
 end
 
 --- gi: Index。日記が一番上、空行、一番上のグループ（作った順）
-function M.open_index()
+function M.open_index(vopts)
   local idx = store.refresh()
   local rows = { { text = '# Index', title = true }, { text = '' },
     { icon = 'diary', text = T('日記'), action = M.open_diaries }, { text = '' } }
   for _, g in ipairs(idx:top_groups()) do
-    rows[#rows + 1] = { icon = 'group', text = g.title, action = function() M.open_group(g.file) end }
+    rows[#rows + 1] = { icon = 'group', text = g.title, group = g.file, action = function() M.open_group(g.file) end }
   end
-  show('index', rows)
+  show('index', rows, nil, vim.tbl_extend('force', vopts or {}, { kind = 'index' }))
 end
 
 --- 日記の一覧（古い順。下ほど新しい）
@@ -154,7 +161,7 @@ function M.open_group(gfile, vopts)
   if #subs > 0 then
     rows[#rows + 1] = { text = '' }
     for _, s in ipairs(subs) do
-      rows[#rows + 1] = { icon = 'group', text = s.title, action = function() M.open_group(s.file) end }
+      rows[#rows + 1] = { icon = 'group', text = s.title, group = s.file, action = function() M.open_group(s.file) end }
     end
   end
   local members = idx:members(gfile)
@@ -171,9 +178,9 @@ function M.open_group(gfile, vopts)
         action = open_note(n.file, u.line or u.first), member = m }
     end
   end
-  local help = { 'Enter 開く', 'Tab 次', 'BS 戻る', 'r 改名', 'gC チェック付き⇔普通', 'gi Index', 'gj 今日' }
+  local help = { 'Enter 開く', 'Tab 次', 'BS 戻る', 'go 整理', 'r 改名', 'gC チェック付き⇔普通', 'gi Index', 'gj 今日' }
   if g.check then table.insert(help, 2, 'Space 済み⇔まだ') end
-  local buf = show('group/' .. gfile, rows, help, vopts)
+  local buf = show('group/' .. gfile, rows, help, vim.tbl_extend('force', vopts or {}, { kind = gfile }))
   local o = { buffer = buf, nowait = true }
   vim.keymap.set('n', 'r', function() M.rename_group(gfile) end, o)
   vim.keymap.set('n', 'gC', function() M.toggle_check_group(gfile) end, o)
@@ -189,7 +196,7 @@ function M.open_group(gfile, vopts)
 end
 
 --- グループの名前を変える（グループのファイルのタイトルと、全部の tag の行の文字）
-function M.rename_group(gfile)
+function M.rename_group(gfile, after)
   local g = store.index.notes[gfile]
   vim.ui.input({ prompt = T('新しい名前: '), default = g.title }, function(name)
     name = name and vim.trim(name) or ''
@@ -199,12 +206,12 @@ function M.rename_group(gfile)
     if doc.title then lines[doc.title.line] = '# ' .. name end
     store.write(gfile, lines)
     require('tsuzuri.nvim.ops').retext_groups()
-    M.open_group(gfile)
+    if after then after() else M.open_group(gfile) end
   end)
 end
 
 --- チェック付きのグループ ⇔ 普通のグループ（旧the-note と同じ。済みがあると yes と打たないと外さない）
-function M.toggle_check_group(gfile)
+function M.toggle_check_group(gfile, after)
   local idx = store.refresh()
   local g = idx.notes[gfile]
   local members = idx:members(gfile)
@@ -229,11 +236,12 @@ function M.toggle_check_group(gfile)
   end
   if not g.check then
     set_front(true); set_marks(true)
+    if after then return after() end
     return M.open_group(gfile)
   end
   local done = 0
   for _, m in ipairs(members) do if m.check then done = done + 1 end end
-  local function off() set_front(false); set_marks(false); M.open_group(gfile) end
+  local function off() set_front(false); set_marks(false); if after then after() else M.open_group(gfile) end end
   if done == 0 then return off() end
   vim.ui.input({ prompt = require('tsuzuri.nvim.i18n').f('済みが %d 件あります。外すなら yes: ', done) }, function(a)
     if a == 'yes' then off() end
@@ -255,6 +263,201 @@ function M.toggle_check(gfile, member)
   local cur = api.nvim_win_get_cursor(0)
   M.open_group(gfile)
   pcall(api.nvim_win_set_cursor, 0, cur)
+end
+
+---------------------------------------------------------------------------
+-- 整理（Index・グループの画面で go）: t 入れる / T 外す / M 移す / X 解体 / r 改名 / C チェック
+-- 文章自体は動かさず、所属（tag の行）だけを変える。V で複数の行を選べる。
+---------------------------------------------------------------------------
+M.ORGANIZE_HELP = { 't 入れる', 'T 外す', 'M 移す', 'X 解体', 'r 改名', 'C チェック', 'q 終わる' }
+local I = require('tsuzuri.nvim.i18n')
+
+function M.organize_available(buf)
+  return M.kind[buf] ~= nil
+end
+
+local function reopen(buf, organize)
+  local kind = M.kind[buf]
+  local cur = api.nvim_win_get_cursor(0)
+  if kind == 'index' then M.open_index({ organize = organize, nomark = true })
+  else M.open_group(kind, { organize = organize, nomark = true }) end
+  pcall(api.nvim_win_set_cursor, 0, cur)
+  M.paint_focus(api.nvim_get_current_buf())
+end
+
+--- 選んだ行（V の範囲か、カーソルの行）。{ {group=file} | {member=m} }
+local function selected_rows(buf)
+  local a, b
+  local mode = api.nvim_get_mode().mode
+  if mode:match('^[vV\22]') then
+    a, b = vim.fn.line('v'), vim.fn.line('.')
+    if a > b then a, b = b, a end
+    api.nvim_feedkeys(api.nvim_replace_termcodes('<Esc>', true, false, true), 'nx', false)
+  else
+    a = api.nvim_win_get_cursor(0)[1]; b = a
+  end
+  local out = {}
+  for i = a, b do
+    local r = (M.rows[buf] or {})[i]
+    if r and (r.group or r.member) then out[#out + 1] = r end
+  end
+  return out
+end
+
+-- グループ g の子孫か（g 自身を含む）。循環を作らないため
+local function is_descendant(idx, g, of)
+  local seen = {}
+  local function walk(x)
+    if x == of then return true end
+    if seen[x] then return false end
+    seen[x] = true
+    local n = idx.notes[x]
+    for _, p in ipairs(n and n.parents or {}) do if walk(p) then return true end end
+    return false
+  end
+  return walk(g)
+end
+
+local function title_line(file)
+  local lines = store.read(file) or {}
+  local doc = require('tsuzuri.core.parse').parse(lines)
+  return doc.title and doc.title.line
+end
+
+-- 1行を「to へ入れる」
+local function put_in(r, to)
+  local ops = require('tsuzuri.nvim.ops')
+  local idx = store.index
+  if r.group then
+    if is_descendant(idx, to, r.group) then return end -- 自分の下には入れない
+    local tl = title_line(r.group)
+    if tl then ops.add_rel(r.group, tl, ops.tag_rel(to)) end
+  else
+    ops.add_rel(r.member.note.file, r.member.unit.line, ops.tag_rel(to))
+  end
+end
+
+-- 1行を「今のグループ from から外す」（to があれば付け替え）
+local function take_out(r, from, to)
+  local ops = require('tsuzuri.nvim.ops')
+  if r.group then
+    if to and is_descendant(store.index, to, r.group) then return end
+    local tl = title_line(r.group)
+    if tl then ops.retag(r.group, tl, from, to) end
+  else
+    ops.retag(r.member.note.file, r.member.unit.line, from, to)
+  end
+end
+
+local function current_group(buf)
+  local k = M.kind[buf]
+  return k ~= 'index' and k or nil
+end
+
+local ORG_KEYS = { 't', 'T', 'M', 'X', 'r', 'C', 'q' }
+
+function M.organize(buf)
+  reopen(buf, true)
+  buf = api.nvim_get_current_buf()
+  local ops = require('tsuzuri.nvim.ops')
+  local o = { buffer = buf, nowait = true }
+  local map = vim.keymap.set
+  local function done()
+    ops.retext_groups()
+    M.organize(buf)
+  end
+  map({ 'n', 'x' }, 't', function()
+    local rows = selected_rows(buf)
+    if #rows == 0 then return end
+    ops.pick_group(function(to)
+      for _, r in ipairs(rows) do put_in(r, to) end
+      done()
+    end, { prompt = '入れる先: ' })
+  end, o)
+  map({ 'n', 'x' }, 'T', function()
+    local g = current_group(buf)
+    if not g then return end
+    for _, r in ipairs(selected_rows(buf)) do take_out(r, g, nil) end
+    done()
+  end, o)
+  map({ 'n', 'x' }, 'M', function()
+    local rows = selected_rows(buf)
+    if #rows == 0 then return end
+    local g = current_group(buf)
+    ops.pick_group(function(to)
+      for _, r in ipairs(rows) do
+        if g then take_out(r, g, to) else put_in(r, to) end
+      end
+      done()
+    end, { prompt = '移す先: ', base = g, exclude = g and { [g] = true } or nil })
+  end, o)
+  map({ 'n', 'x' }, 'X', function()
+    local rows = selected_rows(buf)
+    local targets = {}
+    for _, r in ipairs(rows) do if r.group then targets[#targets + 1] = r.group end end
+    if #targets == 0 and api.nvim_win_get_cursor(0)[1] == 1 and current_group(buf) then
+      targets = { current_group(buf) }
+    end
+    if #targets == 0 then return end
+    local names = {}
+    for _, f in ipairs(targets) do names[#names + 1] = store.index:path(f) end
+    vim.ui.input({ prompt = I.f('%s を解体する？ 中身は 1 つ上へ戻る。yes: ', table.concat(names, ', ')) }, function(a)
+      if a ~= 'yes' then return end
+      local leaving_self = false
+      for _, f in ipairs(targets) do
+        M.dissolve(f)
+        if f == current_group(buf) then leaving_self = true end
+      end
+      ops.retext_groups()
+      if leaving_self then M.open_index({ organize = true }); M.organize(api.nvim_get_current_buf())
+      else M.organize(buf) end
+    end)
+  end, o)
+  map('n', 'r', function()
+    local rows = selected_rows(buf)
+    local g = rows[1] and rows[1].group or current_group(buf)
+    if g then M.rename_group(g, function() M.organize(buf) end) end
+  end, o)
+  map('n', 'C', function()
+    local g = current_group(buf)
+    if g then M.toggle_check_group(g, function() M.organize(buf) end) end
+  end, o)
+  map('n', 'q', function()
+    for _, k in ipairs(ORG_KEYS) do
+      pcall(vim.keymap.del, 'n', k, { buffer = buf })
+      pcall(vim.keymap.del, 'x', k, { buffer = buf })
+    end
+    reopen(buf, false)
+  end, o)
+end
+
+--- グループをなくす。中身（文章・小グループ）は1つ上のグループへ（一番上なら所属なしへ）。
+--- グループのファイルは消さず、vault の .tsuzuri/trash へ移す
+function M.dissolve(gfile)
+  local ops = require('tsuzuri.nvim.ops')
+  local idx = store.refresh()
+  local g = idx.notes[gfile]
+  if not g then return end
+  local up = g.parents[1]
+  for _, m in ipairs(idx:members(gfile)) do ops.retag(m.note.file, m.unit.line, gfile, up) end
+  for _, s in ipairs(idx:subgroups(gfile)) do
+    local tl = title_line(s.file)
+    if tl then ops.retag(s.file, tl, gfile, up) end
+  end
+  -- ほかの所（日記以外のノートのタイトルなど）に残った tag も外す
+  for f, n in pairs(store.refresh().notes) do
+    for _, u in ipairs(n.units) do
+      for _, r in ipairs(u.rels) do
+        if r.kind == 'tag' and r.file == gfile and u.line then ops.retag(f, u.line, gfile, up) end
+      end
+    end
+  end
+  local trash = store.path('.tsuzuri/trash')
+  vim.fn.mkdir(trash, 'p')
+  local b = vim.fn.bufnr(store.path(gfile))
+  if b ~= -1 then pcall(api.nvim_buf_delete, b, { force = true }) end
+  os.rename(store.path(gfile), trash .. '/' .. gfile)
+  store.refresh()
 end
 
 return M
