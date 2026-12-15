@@ -19,6 +19,8 @@ local text = load_pure('tsuzuri.core.text')
 local parse = load_pure('tsuzuri.core.parse')
 local journal = load_pure('tsuzuri.core.journal')
 local edit = load_pure('tsuzuri.core.edit')
+local rel = load_pure('tsuzuri.core.rel')
+local Index = load_pure('tsuzuri.core.index')
 
 local function split(s)
   local out = {}
@@ -164,5 +166,72 @@ t.eq(edit.sep_after({ 'a', 'b' }, 1, 2), { after = 1, insert = { '', '##', '' },
 t.eq(edit.heading_before({ 'x', 'a' }, 2, 3), { after = 1, insert = { '', '### ', '' }, cursor = 3 }, '本文の前に ### ')
 t.eq(edit.heading_before({ 'a' }, 1, 3), { after = 0, insert = { '### ', '' }, cursor = 1 }, '最初の行の前')
 t.eq(edit.heading_before({ 'x', '', 'a' }, 2, 2), { after = 2, insert = { '## ', '' }, cursor = 3 }, '空行の上で押した')
+
+-- 関係の行
+t.eq(rel.parse_line('reply: [読書方法について](a.md#読書方法について)'),
+  { kind = 'reply', text = '読書方法について', file = 'a.md', anchor = '読書方法について' }, 'reply の行')
+t.eq(rel.parse_line('tag: [PKM/紙](g.md)'), { kind = 'tag', text = 'PKM/紙', file = 'g.md' }, 'tag の行')
+t.eq(rel.parse_line('tag: [やること](g.md) [x]').check, true, 'チェック済み')
+t.eq(rel.parse_line('tag: [やること](g.md) [ ]').check, false, 'チェックまだ')
+t.eq(rel.parse_line('tag: [a](g.md) 余計な文字'), nil, '後ろに文字があれば関係の行ではない')
+t.eq(rel.parse_line('memo: [a](g.md)'), nil, '知らない種類は関係の行ではない')
+t.eq(rel.parse_line('reply: [a b](x.md#a%20b)').anchor, 'a b', '空白は %20')
+t.eq(rel.format_line({ kind = 'reply', text = 'a b', file = 'x.md', anchor = 'a b' }), 'reply: [a b](x.md#a%20b)', '書き出し')
+t.eq(rel.format_line({ kind = 'tag', text = 'T', file = 'g.md', check = false }), 'tag: [T](g.md) [ ]', 'チェック付きの書き出し')
+
+local L = { '## 名前', 'reply: [r](x.md#r)', 'tag: [A](a.md)', '', '本文' }
+local nl, at = rel.add(L, 1, { kind = 'tag', text = 'B', file = 'b.md' })
+t.eq({ nl[3], nl[4], at }, { 'tag: [A](a.md)', 'tag: [B](b.md)', 4 }, '新しいタグは最後（付けた順）')
+nl, at = rel.add(L, 1, { kind = 'reply', text = 'q', file = 'y.md', anchor = 'q' })
+t.eq({ nl[2], nl[3], nl[4] }, { 'reply: [r](x.md#r)', 'reply: [q](y.md#q)', 'tag: [A](a.md)' }, 'reply は tag より前')
+nl, at = rel.add(L, 1, { kind = 'tag', text = 'A', file = 'a.md' })
+t.eq(at, nil, '同じタグは足さない')
+nl, at = rel.add({ '##', '', 'x' }, 1, { kind = 'tag', text = 'A', file = 'a.md' })
+t.eq(nl, { '##', 'tag: [A](a.md)', '', 'x' }, '関係の行が無い見出しの下')
+
+local links = rel.links_in('前 [読書](a.md#読書) と ![図](p.png) と [外](https://x.md) と [ノート](b.md)')
+t.eq(#links, 2, '画像と外のURLは数えない')
+t.eq({ links[1].text, links[1].file, links[1].anchor, links[2].file, links[2].anchor }, { '読書', 'a.md', '読書', 'b.md', nil }, 'リンクの中身')
+
+t.eq({ rel.rename_in_line('見て [旧](a.md#旧) と [自分の言葉](a.md#旧) と [旧](b.md#旧)', 'a.md', '旧', '新') },
+  { '見て [新](a.md#新) と [自分の言葉](a.md#新) と [旧](b.md#旧)', true }, '名前の変更: 同じ文字は変え、自分で付けた文字は残す・ほかのファイルは触らない')
+t.eq({ rel.rename_in_line('reply: [旧](a.md#旧)', 'a.md', '旧', '新') }, { 'reply: [新](a.md#新)', true }, 'reply の行も')
+
+-- 索引
+local vault = {
+  ['20261201000000.md'] = { '---', 'type: group', '---', '# PKM' },
+  ['20261202000000.md'] = { '---', 'type: group', '---', '# 紙', 'tag: [PKM](20261201000000.md)' },
+  ['20261203000000.md'] = { '---', 'type: group', '---', '# 哲学' },
+  ['20261210000000.md'] = { '---', 'diary: 2026-12-10', '---', '# 2026-12-10', '', '##', 'tag: [PKM/紙](20261202000000.md)', '', '古い文章を後から分類した', '', '## 二つ目', 'tag: [PKM/紙](20261202000000.md)', '', '同じ日の後ろ' },
+  ['20261214000000.md'] = { '---', 'diary: 2026-12-14', '---', '# 2026-12-14', '', '## 読書', 'tag: [PKM/紙](20261202000000.md)', '', '新しい文章' },
+  ['20261215000000.md'] = { '---', 'diary: 2026-12-15', '---', '# 2026-12-15', '', '##', 'reply: [読書](20261214000000.md#読書)', '', '続き', '', '本文で [読書](20261214000000.md#読書) にも触れる' },
+}
+local vfs = {
+  list = function() local o = {} for k in pairs(vault) do o[#o + 1] = k end return o end,
+  read = function(p) return vault[p:match('[^/]+$')] end,
+  mtime = function() return 1 end,
+}
+local idx = Index.new(vfs, '/v')
+idx:refresh()
+t.eq(idx:path('20261202000000.md'), 'PKM/紙', 'グループのパス')
+local tops = {}
+for _, g in ipairs(idx:top_groups()) do tops[#tops + 1] = g.title end
+t.eq(tops, { 'PKM', '哲学' }, '一番上のグループは作った順')
+local subs = {}
+for _, g in ipairs(idx:subgroups('20261201000000.md')) do subs[#subs + 1] = g.title end
+t.eq(subs, { '紙' }, '小グループ')
+local mem = {}
+for _, m in ipairs(idx:members('20261202000000.md')) do mem[#mem + 1] = Index.label(m.note, m.unit) end
+t.eq(mem, { '古い文章を後から分類した', '二つ目', '読書' }, 'グループの中は元の記述の時間の順（同じ日はノートの中の順）')
+local bl = idx:backlinks('20261214000000.md', '読書')
+t.eq(#bl, 1, '同じブロックからのリプライとリンクは1件にまとめる')
+t.eq(bl[1].kind, 'reply', 'リプライとして数える')
+local cands = idx:candidates('読書', { units = true })
+t.eq(Index.label(cands[1].note, cands[1].unit), '読書', '名前に当たったものが先')
+-- 循環した親でも止まる
+vault['20261204000000.md'] = { '---', 'type: group', '---', '# A', 'tag: [B](20261205000000.md)' }
+vault['20261205000000.md'] = { '---', 'type: group', '---', '# B', 'tag: [A](20261204000000.md)' }
+idx:refresh()
+t.eq(idx:path('20261204000000.md'), 'B/A', '循環しても止まる')
 
 t.finish('core')

@@ -6,6 +6,10 @@ local fs = require('tsuzuri.nvim.fs')
 local render = require('tsuzuri.nvim.render')
 local help = require('tsuzuri.nvim.help')
 local colors = require('tsuzuri.nvim.colors')
+local icons = require('tsuzuri.nvim.icons')
+local store = require('tsuzuri.nvim.store')
+local ops = require('tsuzuri.nvim.ops')
+local views = require('tsuzuri.nvim.views')
 
 local M = {}
 local api = vim.api
@@ -40,10 +44,31 @@ end
 ---------------------------------------------------------------------------
 local save_timer = vim.uv.new_timer()
 
+local saving = false
 function M.save(buf)
   buf = buf or api.nvim_get_current_buf()
-  if not api.nvim_buf_is_valid(buf) or not in_vault(buf) or not vim.bo[buf].modified then return end
-  api.nvim_buf_call(buf, function() vim.cmd('silent! lockmarks noautocmd write') end)
+  if saving or not api.nvim_buf_is_valid(buf) or not in_vault(buf) or not vim.bo[buf].modified then return end
+  saving = true
+  local ok, err = pcall(function()
+    local file, renames = ops.detect_renames(buf)
+    api.nvim_buf_call(buf, function() vim.cmd('silent! lockmarks noautocmd write') end)
+    store.index:update(file, api.nvim_buf_get_lines(buf, 0, -1, false))
+    for _, r in ipairs(renames or {}) do ops.rename_everywhere(file, r[1], r[2]) end
+    local note = store.index.notes[file]
+    if note and note.kind == 'group' then ops.retext_groups() end
+    ops.track(buf)
+  end)
+  saving = false
+  if not ok then vim.notify('保存の処理で問題: ' .. tostring(err), vim.log.levels.ERROR) end
+  M.rerender_others(buf)
+end
+
+-- ほかに見えているノートを描き直す（バックリンクなどが変わるため）
+function M.rerender_others(except)
+  for _, w in ipairs(api.nvim_list_wins()) do
+    local b = api.nvim_win_get_buf(w)
+    if b ~= except and vim.b[b].tsuzuri then render.render(b) end
+  end
 end
 
 local function save_soon(buf)
@@ -205,14 +230,45 @@ local function setup_buffer(buf)
         api.nvim_win_set_cursor(0, { to, 0 })
         lnum = to
       end
+      if api.nvim_get_mode().mode:sub(1, 1) == 'i' then render.render(buf) end
       last_line = lnum
     end,
   })
+  api.nvim_create_autocmd({ 'InsertEnter', 'InsertLeave', 'BufEnter' }, {
+    group = g, buffer = buf,
+    callback = function() vim.schedule(function() render.render(buf) end) end,
+  })
+  vim.keymap.set('n', '<CR>', function()
+    if not ops.follow() then vim.cmd('normal! +') end
+  end, { buffer = buf, desc = '開く' })
   api.nvim_create_autocmd({ 'InsertLeave', 'BufLeave', 'FocusLost' }, {
     group = g, buffer = buf,
     callback = function() M.save(buf) end,
   })
+  ops.track(buf)
   render.render(buf)
+end
+
+---------------------------------------------------------------------------
+-- チェックボックス（gC）: 行の先頭に - [ ] を付ける・外す
+---------------------------------------------------------------------------
+function M.toggle_checkbox(first, last)
+  local buf = api.nvim_get_current_buf()
+  local lines = api.nvim_buf_get_lines(buf, first - 1, last, false)
+  local all_have = true
+  for _, l in ipairs(lines) do
+    if l:match('%S') and not l:match('^%s*[-*] %[[ xX]%] ') then all_have = false end
+  end
+  for i, l in ipairs(lines) do
+    if l:match('%S') then
+      if all_have then
+        lines[i] = l:gsub('^(%s*)[-*] %[[ xX]%] ', '%1')
+      else
+        lines[i] = l:gsub('^(%s*)[-*] ', '%1'):gsub('^(%s*)', '%1- [ ] ', 1)
+      end
+    end
+  end
+  api.nvim_buf_set_lines(buf, first - 1, last, false, lines)
 end
 
 ---------------------------------------------------------------------------
@@ -221,7 +277,6 @@ end
 local function options()
   local o = vim.o
   vim.cmd('syntax off')
-  vim.cmd('filetype off')
   o.termguicolors = true
   o.number = false
   o.relativenumber = false
@@ -235,7 +290,7 @@ local function options()
   o.showcmd = false
   o.cmdheight = 1
   o.conceallevel = 2
-  o.concealcursor = ''
+  o.concealcursor = 'nc'
   o.fillchars = 'eob: '
   o.shortmess = o.shortmess .. 'IFW'
   o.swapfile = false
@@ -263,14 +318,31 @@ local function keys()
   map('i', '<C-k>', function() M.separator(2, false) end, { desc = '区切り' })
   map('i', '<C-l>', function() M.separator(3, false) end, { desc = '小区切り' })
   map({ 'n', 'i' }, '<C-j>', M.journal_new_block, { desc = '今日の最後に区切り' })
+  map('n', 'gt', ops.tag, { desc = 'タグ' })
+  map('n', 'gT', ops.edit_tags, { desc = 'タグの編集' })
+  map('n', 'gl', ops.link, { desc = 'リンク' })
+  map('n', 'gr', ops.reply, { desc = 'リプライ' })
+  map('n', 'gR', ops.reply_today, { desc = '今日の日記でリプライ' })
+  map('n', 'gi', views.open_index, { desc = 'Index' })
+  map('n', 'gC', function() local l = api.nvim_win_get_cursor(0)[1]; M.toggle_checkbox(l, l) end, { desc = 'チェックボックス' })
+  map('x', 'gC', function()
+    local a, b = vim.fn.line('v'), vim.fn.line('.')
+    if a > b then a, b = b, a end
+    vim.cmd('normal! \27')
+    M.toggle_checkbox(a, b)
+  end, { desc = 'チェックボックス' })
 end
 
 function M.start(opts)
   M.root = opts.root
   M.vault = M.vault_path()
   vim.fn.mkdir(M.vault, 'p')
+  store.setup(M.vault)
+  store.index:refresh()
+  store.changed = function() vim.schedule(function() M.rerender_others(nil) end) end
   options()
   colors.apply()
+  icons.apply()
   keys()
   local g = api.nvim_create_augroup('tsuzuri', { clear = true })
   api.nvim_create_autocmd({ 'BufReadPost', 'BufNewFile', 'BufEnter' }, {
@@ -283,7 +355,7 @@ function M.start(opts)
       for _, b in ipairs(api.nvim_list_bufs()) do M.save(b) end
     end,
   })
-  api.nvim_create_autocmd('ColorScheme', { group = g, callback = colors.apply })
+  api.nvim_create_autocmd('ColorScheme', { group = g, callback = function() colors.apply(); icons.apply() end })
   help.setup()
   if #opts.args == 0 then
     vim.schedule(M.journal)

@@ -1,0 +1,265 @@
+-- vault 全体の索引（純粋な Lua）。ファイルが正式な保存場所で、索引はいつでも作り直せる写し。
+-- 変わったファイル（更新時刻が違うもの）だけを読み直す。
+--
+-- fs: list(dir), read(path) -> 行の配列|nil, mtime(path) -> 数|nil
+local parse = require('tsuzuri.core.parse')
+local rel = require('tsuzuri.core.rel')
+local text = require('tsuzuri.core.text')
+
+local M = {}
+M.__index = M
+
+function M.new(fs, vault)
+  return setmetatable({ fs = fs, vault = vault, notes = {}, mtimes = {} }, M)
+end
+
+local function created_of(file)
+  return file:match('^(%d%d%d%d%d%d%d%d%d%d%d%d%d%d)') or file
+end
+
+-- 1つのノートを索引用にまとめる
+function M.summarize(file, lines)
+  local doc = parse.parse(lines)
+  local fm = doc.frontmatter and doc.frontmatter.fields or {}
+  local note = {
+    file = file,
+    title = doc.title and doc.title.text or file:gsub('%.md$', ''),
+    kind = fm.type == 'group' and 'group' or (fm.diary and 'diary' or 'note'),
+    date = fm.diary,
+    check = fm.check == 'true',
+    created = created_of(file),
+    units = {},
+  }
+  local function body_lines(from, to)
+    local out = {}
+    for i = from, to do
+      if lines[i] and not rel.parse_line(lines[i]) then out[#out + 1] = lines[i] end
+    end
+    return out
+  end
+  local function add_unit(u)
+    -- 関係の行
+    u.rels = {}
+    if u.line then u.rels = (rel.rels_at(lines, u.line)) end
+    -- 本文の中のリンク
+    u.links = {}
+    local stop = u.stop
+    for i = u.first, stop do
+      if lines[i] and not rel.parse_line(lines[i]) then
+        for _, l in ipairs(rel.links_in(lines[i])) do
+          l.line = i
+          u.links[#u.links + 1] = l
+        end
+      end
+    end
+    u.excerpt = text.excerpt(body_lines(u.body_first, u.body_last))
+    note.units[#note.units + 1] = u
+  end
+  -- ノート自体（タイトルの関係の行と、先頭のブロック）
+  local intro = doc.blocks[1]
+  local tl = doc.title and doc.title.line or nil
+  add_unit({ level = 1, line = tl, name = nil, first = tl or intro.first, stop = intro.last,
+    body_first = intro.first, body_last = intro.subs[1] and intro.subs[1].line - 1 or intro.last })
+  for _, s in ipairs(intro.subs) do
+    add_unit({ level = 3, line = s.line, name = s.name, first = s.line, stop = s.last,
+      body_first = s.line + 1, body_last = s.last })
+  end
+  for bi = 2, #doc.blocks do
+    local b = doc.blocks[bi]
+    add_unit({ level = 2, line = b.line, name = b.name, first = b.line,
+      stop = b.subs[1] and b.subs[1].line - 1 or b.last,
+      body_first = b.line + 1, body_last = b.subs[1] and b.subs[1].line - 1 or b.last })
+    for _, s in ipairs(b.subs) do
+      add_unit({ level = 3, line = s.line, name = s.name, first = s.line, stop = s.last,
+        body_first = s.line + 1, body_last = s.last, parent_line = b.line })
+    end
+  end
+  -- グループの親（タイトルの下の tag）
+  note.parents = {}
+  for _, r in ipairs(note.units[1].rels) do
+    if r.kind == 'tag' then note.parents[#note.parents + 1] = r.file end
+  end
+  return note
+end
+
+--- 変わったファイルだけ読み直す
+function M:refresh()
+  local seen = {}
+  for _, name in ipairs(self.fs.list(self.vault)) do
+    if name:match('%.md$') then
+      seen[name] = true
+      local mt = self.fs.mtime(self.vault .. '/' .. name)
+      if mt ~= self.mtimes[name] then self:update(name) end
+    end
+  end
+  for name in pairs(self.notes) do
+    if not seen[name] then self.notes[name] = nil; self.mtimes[name] = nil end
+  end
+end
+
+--- 1つのファイルを読み直す（lines を渡せばそれを使う。開いているバッファの中身など）
+function M:update(file, lines)
+  local path = self.vault .. '/' .. file
+  lines = lines or self.fs.read(path)
+  if not lines then self.notes[file] = nil; self.mtimes[file] = nil; return end
+  self.notes[file] = M.summarize(file, lines)
+  self.mtimes[file] = self.fs.mtime(path)
+end
+
+-- 時間の順の鍵: 日記なら日付、それ以外は作った時刻。同じなら行の順
+local function time_key(note)
+  if note.date then return note.date:gsub('%-', '') .. '000000' end
+  return note.created
+end
+M.time_key = time_key
+
+function M:groups()
+  local out = {}
+  for _, n in pairs(self.notes) do if n.kind == 'group' then out[#out + 1] = n end end
+  table.sort(out, function(a, b) return a.created < b.created end)
+  return out
+end
+
+--- グループの正式なパス（最初の親をたどる。循環しても止まる）
+function M:path(file)
+  local parts, seen = {}, {}
+  local cur = file
+  while cur and self.notes[cur] and not seen[cur] do
+    seen[cur] = true
+    table.insert(parts, 1, self.notes[cur].title)
+    cur = self.notes[cur].parents[1]
+  end
+  return table.concat(parts, '/')
+end
+
+--- 一番上のグループ（親の無いもの）。作った順
+function M:top_groups()
+  local out = {}
+  for _, g in ipairs(self:groups()) do
+    if #g.parents == 0 then out[#out + 1] = g end
+  end
+  return out
+end
+
+--- 小グループ（gfile を親に持つグループ）。作った順
+function M:subgroups(gfile)
+  local out = {}
+  for _, g in ipairs(self:groups()) do
+    for _, p in ipairs(g.parents) do
+      if p == gfile then out[#out + 1] = g; break end
+    end
+  end
+  return out
+end
+
+--- グループに入っている文章（グループ以外のノートの単位）。元の記述の時間の順
+function M:members(gfile)
+  local out = {}
+  for _, n in pairs(self.notes) do
+    if n.kind ~= 'group' then
+      for _, u in ipairs(n.units) do
+        for _, r in ipairs(u.rels) do
+          if r.kind == 'tag' and r.file == gfile then
+            out[#out + 1] = { note = n, unit = u, check = r.check }
+            break
+          end
+        end
+      end
+    end
+  end
+  table.sort(out, function(a, b)
+    local ka, kb = time_key(a.note), time_key(b.note)
+    if ka ~= kb then return ka < kb end
+    if a.note.file ~= b.note.file then return a.note.file < b.note.file end
+    return (a.unit.first or 0) < (b.unit.first or 0)
+  end)
+  return out
+end
+
+function M:diaries()
+  local out = {}
+  for _, n in pairs(self.notes) do if n.kind == 'diary' then out[#out + 1] = n end end
+  table.sort(out, function(a, b) return time_key(a) < time_key(b) end)
+  return out
+end
+
+--- 単位を探す（file と 見出しの名前。名前が nil ならノート自体）
+function M:find_unit(file, anchor)
+  local n = self.notes[file]
+  if not n then return nil end
+  if not anchor then return n, n.units[1] end
+  for _, u in ipairs(n.units) do
+    if u.name == anchor then return n, u end
+  end
+  return n, nil
+end
+
+--- この単位へのバックリンク（本文のリンクとリプライ）。{ {note, unit, kind} } 時間の順
+function M:backlinks(file, anchor)
+  local out = {}
+  for _, n in pairs(self.notes) do
+    for _, u in ipairs(n.units) do
+      local hit
+      for _, r in ipairs(u.rels) do
+        if r.kind == 'reply' and r.file == file and r.anchor == anchor then hit = 'reply' end
+      end
+      if not hit then
+        for _, l in ipairs(u.links) do
+          if l.file == file and l.anchor == anchor then hit = 'link'; break end
+        end
+      end
+      if hit and not (n.file == file and u.name == anchor and anchor ~= nil) then
+        out[#out + 1] = { note = n, unit = u, kind = hit }
+      end
+    end
+  end
+  table.sort(out, function(a, b)
+    local ka, kb = time_key(a.note), time_key(b.note)
+    if ka ~= kb then return ka < kb end
+    return (a.unit.first or 0) < (b.unit.first or 0)
+  end)
+  return out
+end
+
+--- 単位の表示名: 名前があれば名前、無ければ本文の冒頭（ファイルには書かない）
+function M.label(note, unit)
+  if unit.level == 1 then return note.title end
+  return unit.name or unit.excerpt
+end
+
+--- 候補（gl・gr・gt で使う）。query を含むもの。名前に当たったものが先、同じ中では新しいものが先
+function M:candidates(query, opts)
+  opts = opts or {}
+  local q = (query or ''):lower()
+  local hits = {}
+  local function score(s) return s and s:lower():find(q, 1, true) ~= nil end
+  for _, n in pairs(self.notes) do
+    if n.kind == 'group' then
+      if opts.groups and (q == '' or score(self:path(n.file))) then
+        hits[#hits + 1] = { kind = 'group', note = n, unit = n.units[1], rank = 0, key = n.created }
+      end
+    elseif opts.units then
+      for _, u in ipairs(n.units) do
+        local label = M.label(n, u)
+        local has_body = u.excerpt ~= '' or u.name or u.level == 1
+        if has_body and label ~= '' then
+          local rank
+          if q == '' then rank = 2
+          elseif u.name and score(u.name) or (u.level == 1 and score(n.title)) then rank = 1
+          elseif score(u.excerpt) then rank = 2 end
+          if rank then
+            hits[#hits + 1] = { kind = 'unit', note = n, unit = u, rank = rank,
+              key = time_key(n) .. string.format('%06d', u.first or 0) }
+          end
+        end
+      end
+    end
+  end
+  table.sort(hits, function(a, b)
+    if a.rank ~= b.rank then return a.rank < b.rank end
+    return a.key > b.key
+  end)
+  return hits
+end
+
+return M

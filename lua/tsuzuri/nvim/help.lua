@@ -7,9 +7,10 @@ local M = {}
 local buf, win
 -- 項目の配列。画面の幅に入る所までを出す（はみ出した項目は丸ごと省く。途中で切らない）
 M.items = {
-  n = { 'gj 今日', 'gk 区切り', 'gK 小区切り', 'ga 名前', 'gA 小ブロックの名前', 'i 書く' },
+  n = { 'gj 今日', 'gk 区切り', 'gK 小区切り', 'ga 名前', 'gt タグ', 'gl リンク', 'gr リプライ', 'gi Index',
+    'Enter 開く', 'gA 小ブロックの名前', 'gT タグの編集', 'gR 今日にリプライ', 'gC チェック' },
   i = { '書いている', 'Ctrl+K 区切り', 'Ctrl+L 小区切り', 'Ctrl+J 今日の最後に区切り', 'Esc 戻る' },
-  v = { 'y コピー', 'd 削除', 'Esc 戻る' },
+  v = { 'y コピー', 'd 削除', 'gC チェック', 'Esc 戻る' },
   c = { 'Enter 実行', 'Esc 戻る' },
 }
 local SEP = '  '
@@ -23,10 +24,24 @@ local function mode_key()
   return 'n'
 end
 
+-- 一時的な説明（候補表示などが開いている間）
+local stack = {}
+function M.push(items) stack[#stack + 1] = items; vim.schedule(M.update) end
+function M.pop() stack[#stack] = nil; vim.schedule(M.update) end
+
+-- 画面ごとの説明（Index・グループなど）は vim.b.tsuzuri_help に { n = {...}, ... } で置く
+local function items_now()
+  if #stack > 0 then return stack[#stack] end
+  local k = mode_key()
+  local ok, per_buf = pcall(function() return vim.b.tsuzuri_help end)
+  if ok and per_buf and per_buf[k] then return per_buf[k] end
+  return M.items[k]
+end
+
 function M.current_text(width)
   width = width or vim.o.columns
   local out = ''
-  for _, item in ipairs(M.items[mode_key()]) do
+  for _, item in ipairs(items_now()) do
     local next_text = out == '' and item or (out .. SEP .. item)
     if vim.fn.strdisplaywidth(next_text) > width - 1 then break end
     out = next_text

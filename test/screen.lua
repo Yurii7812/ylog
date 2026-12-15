@@ -68,9 +68,17 @@ function M:wait_for(pred, what, ms)
 end
 
 --- キーを送る（Neovim の書き方 <Esc> <C-k> などが使える）
+-- 矢印キーなどは、端末が本当に送る信号にする（Neovim の内部の文字を送ると別のキーとして働いてしまう）
+local TERM_KEYS = { ['<Down>'] = '\27[B', ['<Up>'] = '\27[A', ['<Right>'] = '\27[C', ['<Left>'] = '\27[D',
+  ['<Space>'] = ' ', ['<BS>'] = '\127' }
+
 function M:keys(k, wait)
-  local raw = vim.api.nvim_replace_termcodes(k, true, false, true)
-  vim.fn.chansend(self.job, raw)
+  -- <...> の部分だけを変換する（日本語などの文字は そのまま送る。内部の形に変えると壊れる）
+  local out = k:gsub('<[^<>]+>', function(tok)
+    if TERM_KEYS[tok] then return TERM_KEYS[tok] end
+    return vim.api.nvim_replace_termcodes(tok, true, false, true)
+  end)
+  vim.fn.chansend(self.job, out)
   vim.wait(wait or 250)
 end
 

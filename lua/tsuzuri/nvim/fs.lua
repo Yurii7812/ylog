@@ -34,6 +34,21 @@ function M.write(path, lines)
   assert(uv.fs_rename(tmp, path))
 end
 
+function M.read(path)
+  local f = io.open(path, 'r')
+  if not f then return nil end
+  local out = {}
+  for line in f:lines() do out[#out + 1] = line end
+  f:close()
+  return out
+end
+
+function M.mtime(path)
+  local st = uv.fs_stat(path)
+  if not st then return nil end
+  return st.mtime.sec * 1000000000 + st.mtime.nsec
+end
+
 function M.exists(path)
   return uv.fs_stat(path) ~= nil
 end

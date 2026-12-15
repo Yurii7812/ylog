@@ -1,0 +1,437 @@
+-- タグ・リンク・リプライ・名前の変更（Neovim 版）。中身の計算は core、ここは画面とのつなぎ。
+local parse = require('tsuzuri.core.parse')
+local rel = require('tsuzuri.core.rel')
+local edit = require('tsuzuri.core.edit')
+local text = require('tsuzuri.core.text')
+local Index = require('tsuzuri.core.index')
+local store = require('tsuzuri.nvim.store')
+local picker = require('tsuzuri.nvim.picker')
+
+local M = {}
+local api = vim.api
+
+---------------------------------------------------------------------------
+-- 単位（ノート自体・ブロック・小ブロック）
+---------------------------------------------------------------------------
+--- カーソルの所の単位。{ file, level, line（見出しの行・ノート自体はタイトルの行）, name }
+--- 決まり: カーソルを含む一番小さい単位（### の中なら小ブロック、## の中ならブロック、それ以外はノート自体）
+function M.unit_at_cursor()
+  local buf = api.nvim_get_current_buf()
+  local file = store.file_of_buf(buf)
+  if not file then return nil end
+  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local doc = parse.parse(lines)
+  local lnum = api.nvim_win_get_cursor(0)[1]
+  local block, sub = parse.at(doc, lnum)
+  if sub then return { file = file, level = 3, line = sub.line, name = sub.name, buf = buf } end
+  if block and block.kind == 'block' then
+    return { file = file, level = 2, line = block.line, name = block.name, buf = buf }
+  end
+  if doc.title then return { file = file, level = 1, line = doc.title.line, name = nil, buf = buf } end
+  return nil
+end
+
+-- 見出しの名前を書き換えた行
+local function heading_with_name(line, name)
+  local hashes = line:match('^ ? ? ?(#+)')
+  return hashes .. ' ' .. name
+end
+
+--- 名前の無い単位に、本文の冒頭から名前を付ける（リンク・リプライされる時）。同じノートの中で重ならないようにする
+function M.ensure_name(file, unit_line)
+  local lines = store.read(file)
+  local doc = parse.parse(lines)
+  local h = doc.headings[unit_line]
+  if not h or h.level == 1 or h.name then return h and h.name end
+  local note = Index.summarize(file, lines)
+  local u
+  for _, x in ipairs(note.units) do if x.line == unit_line then u = x end end
+  local base = (u and u.excerpt ~= '' and u.excerpt or '名前なし'):gsub('…$', '')
+  local taken = {}
+  for _, x in ipairs(note.units) do if x.name then taken[x.name] = true end end
+  local name, n = base, 2
+  while taken[name] do name = base .. '(' .. n .. ')'; n = n + 1 end
+  lines[unit_line] = heading_with_name(lines[unit_line], name)
+  store.write(file, lines)
+  return name
+end
+
+---------------------------------------------------------------------------
+-- 関係を足す・外す
+---------------------------------------------------------------------------
+local function add_rel(file, unit_line, r)
+  local lines = store.read(file)
+  local new, at = rel.add(lines, unit_line, r)
+  if at then store.write(file, new) end
+  return at
+end
+
+--- グループを作る（なければ）。"親/子" と打てば親の下に作る。ファイル名を返す
+function M.ensure_group(path)
+  local idx = store.refresh()
+  local parts = vim.split(path, '/', { trimempty = true })
+  local parent
+  for i = 1, #parts do
+    local want = table.concat(parts, '/', 1, i)
+    local found
+    for _, g in ipairs(idx:groups()) do
+      if idx:path(g.file) == want then found = g.file end
+    end
+    if not found then
+      found = store.new_name()
+      local lines = { '---', 'type: group', '---', '# ' .. parts[i] }
+      if parent then lines[#lines + 1] = rel.format_line({ kind = 'tag', text = idx:path(parent), file = parent }) end
+      store.create(found, lines)
+    end
+    parent = found
+  end
+  return parent
+end
+
+local function tag_rel(gfile)
+  local idx = store.index
+  local g = idx.notes[gfile]
+  return { kind = 'tag', text = idx:path(gfile), file = gfile, check = (g and g.check) and false or nil }
+end
+
+--- gt: カーソルの単位にタグを付ける
+function M.tag()
+  local unit = M.unit_at_cursor()
+  if not unit then return end
+  M.save_current()
+  local idx = store.refresh()
+  picker.open({
+    prompt = 'タグ: ',
+    help = { 'Enter 付ける（無ければ作る）', '↑↓ 選ぶ', 'Esc やめる', '親/子 で階層' },
+    items = function(q)
+      local out = {}
+      for _, h in ipairs(idx:candidates(q, { groups = true })) do
+        out[#out + 1] = { icon = 'group', text = idx:path(h.note.file), data = h.note.file }
+      end
+      local q2 = vim.trim(q)
+      if q2 ~= '' then
+        local exact = false
+        for _, it in ipairs(out) do if it.text == q2 then exact = true end end
+        if not exact then out[#out + 1] = { icon = 'group', text = q2, detail = '新しく作る', new = q2 } end
+      end
+      return out
+    end,
+    on_choose = function(item)
+      if not item then return end
+      local gfile = item.new and M.ensure_group(item.new) or item.data
+      store.refresh()
+      add_rel(unit.file, unit.line, tag_rel(gfile))
+    end,
+  })
+end
+
+--- gT: タグの編集（一覧・x で外す・Space で複数選ぶ）
+function M.edit_tags()
+  local unit = M.unit_at_cursor()
+  if not unit then return end
+  M.save_current()
+  local function current_tags()
+    local lines = store.read(unit.file)
+    local rels = rel.rels_at(lines, unit.line)
+    local out = {}
+    for _, r in ipairs(rels) do
+      if r.kind == 'tag' then out[#out + 1] = { icon = 'tag', text = r.text, data = r } end
+    end
+    return out
+  end
+  local function remove(rs)
+    local lines = store.read(unit.file)
+    -- 下の行から消す（行番号がずれないように）
+    table.sort(rs, function(a, b) return a.line > b.line end)
+    for _, r in ipairs(rs) do lines = rel.remove_line(lines, r.line) end
+    store.write(unit.file, lines)
+  end
+  picker.open({
+    no_input = true,
+    multi = true,
+    empty = '（タグなし）',
+    help = { 'x 外す', 'Space 選ぶ', 'Enter グループを開く', 'Esc 閉じる' },
+    items = function() return current_tags() end,
+    keys = {
+      x = function(item, p)
+        local rs = {}
+        for i in pairs(p.marked) do rs[#rs + 1] = p.items[i].data end
+        if #rs == 0 and item then rs = { item.data } end
+        if #rs == 0 then return end
+        remove(rs)
+        p.refresh()
+      end,
+    },
+    on_choose = function(item)
+      if item then require('tsuzuri.nvim.views').open_group(item.data.file) end
+    end,
+  })
+end
+
+---------------------------------------------------------------------------
+-- リンク・リプライ
+---------------------------------------------------------------------------
+local function unit_items(idx, q, with_groups)
+  local out = {}
+  for _, h in ipairs(idx:candidates(q, { units = true, groups = with_groups })) do
+    if h.kind == 'group' then
+      out[#out + 1] = { icon = 'group', text = idx:path(h.note.file), data = h }
+    else
+      local n, u = h.note, h.unit
+      local icon = u.level == 1 and (n.kind == 'diary' and 'diary' or 'note') or nil
+      local label = Index.label(n, u)
+      local detail = (u.level == 1 or not u.name) and '' or u.excerpt
+      if n.kind == 'diary' and u.level > 1 then detail = (detail ~= '' and detail .. '  ' or '') .. n.date:sub(6):gsub('%-', '/') end
+      local mark = u.level == 2 and '## ' or (u.level == 3 and '### ' or '')
+      out[#out + 1] = { icon = icon, text = mark .. label, detail = detail, data = h }
+    end
+    if #out >= 200 then break end
+  end
+  return out
+end
+
+--- 行き先 h（候補）へのリンクの {text, file, anchor}。名前の無いブロックには名前を付ける
+local function resolve_target(h)
+  if h.kind == 'group' then
+    return { text = store.index:path(h.note.file), file = h.note.file }
+  end
+  local n, u = h.note, h.unit
+  if u.level == 1 then return { text = n.title, file = n.file } end
+  local name = u.name or M.ensure_name(n.file, u.line)
+  return { text = name, file = n.file, anchor = name }
+end
+M.resolve_target = resolve_target
+
+--- gl: カーソルの所にリンクを入れる
+function M.link()
+  M.save_current()
+  local idx = store.refresh()
+  local win = api.nvim_get_current_win()
+  local buf = api.nvim_get_current_buf()
+  local pos = api.nvim_win_get_cursor(win)
+  picker.open({
+    prompt = 'リンク: ',
+    help = { 'Enter リンク', '↑↓ 選ぶ', 'Esc やめる' },
+    items = function(q) return unit_items(idx, q, true) end,
+    on_choose = function(item)
+      if not item then return end
+      local t = resolve_target(item.data)
+      local s = '[' .. t.text .. '](' .. rel.target(t.file, t.anchor) .. ')'
+      local line = api.nvim_buf_get_lines(buf, pos[1] - 1, pos[1], false)[1]
+      -- カーソルの文字の後ろに入れる（空の行なら先頭）
+      local col = #line == 0 and 0 or (pos[2] + #vim.fn.strcharpart(line:sub(pos[2] + 1), 0, 1))
+      api.nvim_buf_set_text(buf, pos[1] - 1, col, pos[1] - 1, col, { s })
+      api.nvim_win_set_cursor(win, { pos[1], col + #s - 1 })
+    end,
+  })
+end
+
+--- リプライのブロックを作る（行き先 t へ・タグを引き継ぐ）。buf の after 行の後ろに作り、書き始める
+local function make_reply(buf, after, t, tags)
+  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local plan = edit.sep_after(lines, after, 2)
+  -- 区切りのすぐ下に reply とタグの行を入れる
+  local ins = {}
+  for _, l in ipairs(plan.insert) do ins[#ins + 1] = l end
+  local hpos
+  for i, l in ipairs(ins) do if l == '##' then hpos = i end end
+  local relines = { rel.format_line({ kind = 'reply', text = t.text, file = t.file, anchor = t.anchor }) }
+  for _, r in ipairs(tags) do relines[#relines + 1] = rel.format_line(r) end
+  for i = #relines, 1, -1 do table.insert(ins, hpos + 1, relines[i]) end
+  api.nvim_buf_set_lines(buf, plan.after, plan.after, false, ins)
+  api.nvim_win_set_cursor(0, { plan.cursor + #relines, 0 })
+  vim.cmd('startinsert')
+end
+
+-- 行き先の単位のタグ（引き継ぐもの）。チェックは「まだ」に戻す
+local function inherited_tags(h)
+  local out = {}
+  if h.kind ~= 'unit' then return out end
+  for _, r in ipairs(h.unit.rels) do
+    if r.kind == 'tag' then
+      out[#out + 1] = { kind = 'tag', text = r.text, file = r.file, check = r.check ~= nil and false or nil }
+    end
+  end
+  return out
+end
+
+-- カーソルのブロックの最後の行（ここの後ろにリプライを作る）
+local function end_of_current_block(buf)
+  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local doc = parse.parse(lines)
+  local block = parse.at(doc, api.nvim_win_get_cursor(0)[1])
+  local last = block and block.last or #lines
+  while last > 1 and lines[last]:match('^%s*$') do last = last - 1 end
+  return last
+end
+
+--- gr: リプライ先を選んで、今のブロックの後ろにリプライを書き始める
+function M.reply()
+  M.save_current()
+  local idx = store.refresh()
+  local buf = api.nvim_get_current_buf()
+  picker.open({
+    prompt = 'リプライ: ',
+    help = { 'Enter リプライ', '↑↓ 選ぶ', 'Esc やめる' },
+    items = function(q) return unit_items(idx, q, false) end,
+    on_choose = function(item)
+      if not item then return end
+      local tags = inherited_tags(item.data)
+      local t = resolve_target(item.data)
+      make_reply(buf, end_of_current_block(buf), t, tags)
+    end,
+  })
+end
+
+--- gR: カーソルの単位へのリプライを、今日の日記の最後に書き始める
+function M.reply_today()
+  local unit = M.unit_at_cursor()
+  if not unit then return end
+  M.save_current()
+  local idx = store.refresh()
+  local n, u = idx:find_unit(unit.file, unit.name)
+  if unit.level > 1 and not unit.name then
+    for _, x in ipairs(idx.notes[unit.file].units) do if x.line == unit.line then u = x end end
+  end
+  local h = { kind = 'unit', note = n, unit = u }
+  local tags = inherited_tags(h)
+  local t = resolve_target(h)
+  local tbuf = require('tsuzuri.nvim.app').open_today()
+  make_reply(tbuf, api.nvim_buf_line_count(tbuf), t, tags)
+end
+
+---------------------------------------------------------------------------
+-- 開く（Enter）
+---------------------------------------------------------------------------
+--- file の見出し anchor（nil ならノートの先頭）を開く
+function M.open_target(file, anchor)
+  if not store.index.notes[file] and not vim.uv.fs_stat(store.path(file)) then
+    vim.notify('リンク先がありません: ' .. file .. (anchor and ('#' .. anchor) or ''), vim.log.levels.WARN)
+    return
+  end
+  local note = store.index.notes[file]
+  if note and note.kind == 'group' then
+    return require('tsuzuri.nvim.views').open_group(file)
+  end
+  vim.cmd("normal! m'")
+  vim.cmd('edit ' .. vim.fn.fnameescape(store.path(file)))
+  local lines = api.nvim_buf_get_lines(0, 0, -1, false)
+  local doc = parse.parse(lines)
+  local target
+  if anchor then
+    for l, h in pairs(doc.headings) do
+      if h.name == anchor and (not target or l < target) then target = l end
+    end
+  end
+  target = target or (doc.title and doc.title.line) or 1
+  api.nvim_win_set_cursor(0, { target, 0 })
+  vim.cmd('normal! zt')
+end
+
+--- Enter: カーソルの所のリンク・リプライ・タグを開く。無ければ false
+function M.follow()
+  local line = api.nvim_get_current_line()
+  local col = api.nvim_win_get_cursor(0)[2] + 1
+  local r = rel.parse_line(line)
+  if r then M.open_target(r.file, r.anchor); return true end
+  for _, l in ipairs(rel.links_in(line)) do
+    if col >= l.s and col <= l.e then M.open_target(l.file, l.anchor); return true end
+  end
+  local links = rel.links_in(line)
+  if #links == 1 then M.open_target(links[1].file, links[1].anchor); return true end
+  return false
+end
+
+---------------------------------------------------------------------------
+-- 名前の変更に合わせてリンクを書き換える（タイトル連動）
+---------------------------------------------------------------------------
+--- file の見出し old が new に変わった。vault 中のリンクの # を書き換え、文字が同じなら文字も変える
+function M.rename_everywhere(file, old, new)
+  local idx = store.refresh()
+  for f, n in pairs(idx.notes) do
+    local touches = false
+    for _, u in ipairs(n.units) do
+      for _, r in ipairs(u.rels) do if r.file == file and r.anchor == old then touches = true end end
+      for _, l in ipairs(u.links) do if l.file == file and l.anchor == old then touches = true end end
+    end
+    if touches then
+      local lines = store.read(f)
+      local any = false
+      for i, l in ipairs(lines) do
+        local nl, ch = rel.rename_in_line(l, file, old, new)
+        if ch then lines[i] = nl; any = true end
+      end
+      if any then store.write(f, lines) end
+    end
+  end
+end
+
+--- グループの名前やパスが変わった時、tag の行の文字（パス）を全部直す
+function M.retext_groups()
+  local idx = store.refresh()
+  for f, n in pairs(idx.notes) do
+    local need = false
+    for _, u in ipairs(n.units) do
+      for _, r in ipairs(u.rels) do
+        if r.kind == 'tag' and idx.notes[r.file] and idx:path(r.file) ~= r.text then need = true end
+      end
+    end
+    if need then
+      local lines = store.read(f)
+      for i, l in ipairs(lines) do
+        local r = rel.parse_line(l)
+        if r and r.kind == 'tag' and idx.notes[r.file] then
+          lines[i] = rel.retext_tag_line(l, r.file, idx:path(r.file))
+        end
+      end
+      store.write(f, lines)
+    end
+  end
+end
+
+-- 保存前の名前を覚えておき、保存の時に比べる（見出しの行に印を付けて行の移動を追う）
+local track_ns = api.nvim_create_namespace('tsuzuri.track')
+local tracked = {} -- バッファ → { [印の番号] = 名前 }
+
+function M.track(buf)
+  api.nvim_buf_clear_namespace(buf, track_ns, 0, -1)
+  local names = {}
+  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local doc = parse.parse(lines)
+  for l, h in pairs(doc.headings) do
+    if h.level >= 2 and h.name then
+      local id = api.nvim_buf_set_extmark(buf, track_ns, l - 1, 0, { invalidate = true, undo_restore = true })
+      names[id] = h.name
+    end
+  end
+  tracked[buf] = names
+end
+
+--- 保存の前に呼ぶ。名前が変わった見出しを見つけて、リンクを書き換える
+function M.detect_renames(buf)
+  local file = store.file_of_buf(buf)
+  if not file then return end
+  local names = tracked[buf] or {}
+  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local doc = parse.parse(lines)
+  local now = {}
+  for _, h in pairs(doc.headings) do if h.name then now[h.name] = true end end
+  local renames = {}
+  for id, old in pairs(names) do
+    local m = api.nvim_buf_get_extmark_by_id(buf, track_ns, id, { details = true })
+    if m[1] and not (m[3] and m[3].invalid) then
+      local h = doc.headings[m[1] + 1]
+      if h and h.level >= 2 and h.name and h.name ~= old and not now[old] then
+        renames[#renames + 1] = { old, h.name }
+      end
+    end
+  end
+  return file, renames
+end
+
+function M.save_current()
+  require('tsuzuri.nvim.app').save(api.nvim_get_current_buf())
+end
+
+M._text = text
+return M
