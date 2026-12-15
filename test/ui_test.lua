@@ -1367,4 +1367,14 @@ case('設定: 選んだあとも、選んでいる項目が飛ばない', functi
   s:stop()
 end)
 
+case('gN: 日記は日付のあとに名前を付ける', function()
+  local s = S.start({ cols = 70, rows = 14 })
+  s:keys('<Esc>', 200)
+  s:keys('gN', 300)
+  s:type('数学'); s:keys('<Esc>', 800)
+  local f = s:file(s:files()[1])
+  t.eq(f[4], '# ' .. today .. '-数学', '日付は残して名前を足す')
+  s:stop()
+end)
+
 t.finish('ui')

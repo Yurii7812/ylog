@@ -282,6 +282,24 @@ function M.name_top()
 end
 
 
+--- gN: ノート全体の名前（# の題）。日記は日付のあとに名前を付ける（日付そのものは変えない）
+function M.name_note()
+  local buf = api.nvim_get_current_buf()
+  local doc = parse.parse(lines_of(buf))
+  local t = doc.title
+  if not t then return end
+  local row = t.line
+  local line = api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ''
+  local file = store.file_of_buf(buf)
+  local note = file and store.index.notes[file]
+  if note and note.kind == 'diary' and line:match('^#%s+%d%d%d%d%-%d%d%-%d%d$') then
+    line = line .. '-'
+    api.nvim_buf_set_lines(buf, row - 1, row, false, { line })
+  end
+  api.nvim_win_set_cursor(0, { row, #line })
+  vim.cmd('startinsert!')
+end
+
 ---------------------------------------------------------------------------
 -- バッファごとの準備
 ---------------------------------------------------------------------------
@@ -454,6 +472,7 @@ local function keys()
   map('n', 'gk', function() M.separator(2, true) end, { desc = '区切り' })
   map('n', 'gK', function() M.separator(3, true) end, { desc = '小区切り' })
   map('n', 'ga', M.name_block, { desc = 'ブロックの名前（大小は問わない）' })
+  map('n', 'gN', M.name_note, { desc = 'ノートの名前' })
   map('n', 'gA', M.name_top, { desc = '大きいブロックの名前' })
   -- Ctrl+K / Ctrl+L はノーマルでもインサートでも。押した時のモードのまま（2026-12-15 利用者）
   map({ 'n', 'i' }, '<C-k>', function() M.separator(2, false) end, { desc = '区切り' })

@@ -8,7 +8,7 @@ local en = {
   ['ga 名前'] = 'ga name', ['gt タグ'] = 'gt tag', ['gl リンク'] = 'gl link', ['gr リプライ'] = 'gr reply',
   ['gs 検索'] = 'gs search', ['go 整理'] = 'go organize', ['gc 連なり'] = 'gc thread',
   ['gi Index'] = 'gi Index', ['Tab 次のリンク'] = 'Tab next link', ['Enter 開く'] = 'Enter open',
-  ['BS 戻る'] = 'BS back', ['gA 大ブロックの名前'] = 'gA outer block name', ['gT タグの編集'] = 'gT edit tags',
+  ['BS 戻る'] = 'BS back', ['gA 大ブロックの名前'] = 'gA outer block name', ['gN ノートの名前'] = 'gN note name', ['ga 見出しの名前'] = 'ga heading name', ['gN グループの名前'] = 'gN group name', ['gT タグの編集'] = 'gT edit tags',
   ['gR 今日にリプライ'] = 'gR reply today', ['gC チェック'] = 'gC checkbox',
   ['] 次の見出し'] = '] next heading', ['[ 前の見出し'] = '[ previous heading',
   ['↑ あと'] = '↑', ['↓ あと'] = '↓', ['件'] = 'more', ['アウトライン'] = 'outline',
