@@ -20,7 +20,7 @@ M.items = {
   n = { 'gj 今日', 'gk 区切り', 'gK 小区切り', 'ga 名前', 'gA 小ブロックの名前', 'gt タグ', 'gT タグの編集',
     'gl リンク', 'gr リプライ', 'gR 今日にリプライ', 'gs 検索', 'gi Index', 'go 整理', 'gc 連なり', 'gn 資料',
     'gp 貼る', 'gC チェック', 'Tab 次のリンク', '] 次の見出し', '[ 前の見出し', 'Enter 開く', 'BS 戻る',
-    'Ctrl+K 区切り', 'Ctrl+L 小区切り', 'za たたむ', 'gh 設定', '? 操作説明' },
+    'Ctrl+K 区切り', 'Ctrl+L 小区切り', 'za たたむ', 'gh 設定', 'g? 全部' },
   i = { '書いている', 'Ctrl+K 区切り', 'Ctrl+L 小区切り', 'Ctrl+J 今日の最後に区切り', 'Esc 戻る' },
   v = { 'y コピー', 'd 削除', 'gC チェック', 'gn 資料', 'Esc 戻る' },
   c = { 'Enter 実行', 'Esc 戻る' },
@@ -29,7 +29,7 @@ M.items = {
 -- 簡易表示の項目: 忘れやすい特殊な操作を先に（gj・gs・go・gi のようにすぐ覚えるものは後回し）
 M.short = {
   n = { 'gk 区切り', 'gK 小区切り', 'gA 小ブロックの名前', 'gT タグの編集', 'gR 今日にリプライ', 'gn 資料',
-    'gC チェック', 'gc 連なり', 'gp 貼る', '] 次の見出し', 'za たたむ', 'gh 設定', '? 操作説明' },
+    'gC チェック', 'gc 連なり', 'gp 貼る', '] 次の見出し', 'za たたむ', 'gh 設定', 'g? 全部' },
   i = { '書いている', 'Ctrl+K 区切り', 'Ctrl+L 小区切り', 'Ctrl+J 今日の最後に区切り' },
   v = { 'gC チェック', 'gn 資料' },
   c = { 'Enter 実行', 'Esc 戻る' },
@@ -106,53 +106,44 @@ function M.current_text(width)
   return out
 end
 
---- 全表示で使う行数の上限（画面が低い時は少なく）
-local function max_rows()
-  if vim.o.lines < 16 then return 2 end
-  if vim.o.lines < 30 then return 3 end
-  return 4
+-- 1行に入りきらない分は、? で右へ送る（ページ）。最後まで行ってもう一度 ? を押すと最初に戻る
+local page, page_sig = 0, ''
+local MORE = '  ? →'
+local BACK = '  ? ↺'
+
+local function pages_now()
+  local which = setting()
+  local items = M.items_now(which == 'short' and 'short' or 'full')
+  local width = math.max(vim.o.columns, 10)
+  local list = {}
+  for _, it in ipairs(items) do if it ~= '? 操作説明' then list[#list + 1] = it end end
+  local rows = M.wrap(list, width - vim.fn.strdisplaywidth(MORE) - 1)
+  if #rows == 0 then rows = { '' } end
+  return rows, table.concat(list, '\n') .. width
 end
 
---- 出す行。全表示で入りきらない時は最後の行の終わりを「? 続き」にする
+--- 出す行（いつも1行）
 local function lines_now()
-  local mode = setting()
-  if mode == 'off' then return {} end
-  local width = math.max(vim.o.columns, 10)
-  if mode == 'short' then return { M.current_text(width) } end
-  local items = M.items_now('full')
-  local rows = M.wrap(items, width)
-  local cap = max_rows()
-  if #rows > cap then
-    -- 入りきらない: 最後の行の終わりに「? 続き」が入るよう、項目ごと減らす（項目の途中では切らない）
-    local more = tr('? 続き')
-    local n = #items
-    repeat
-      n = n - 1
-      local list = { unpack(items, 1, n) }
-      list[#list + 1] = '? 続き'
-      rows = M.wrap(list, width)
-    until #rows <= cap or n <= 0
-    local _ = more
-  end
-  return rows
+  if setting() == 'off' then return {} end
+  local rows, sig = pages_now()
+  if sig ~= page_sig then page_sig = sig; page = 0 end
+  local k = (page % #rows) + 1
+  local line = rows[k]
+  if #rows > 1 then line = line .. (k < #rows and MORE or BACK) end
+  return { line }
 end
 
--- 取っておく行の数（モードが変わるたびに本文の高さが変わらないよう、その画面の一番多いモードに合わせる）
+--- ? で右へ送る
+function M.next_page()
+  local rows, sig = pages_now()
+  if sig ~= page_sig then page_sig = sig; page = 0 end
+  page = (page + 1) % #rows
+  M.update()
+end
+
+-- 取っておく行の数（いつも1行）
 local function reserved_rows()
-  local mode = setting()
-  if mode == 'off' then return 0 end
-  if mode == 'short' then return 1 end
-  local width = math.max(vim.o.columns, 10)
-  local n = 1
-  for _, k in ipairs({ 'n', 'i', 'v' }) do
-    local items
-    if #stack > 0 then items = stack[#stack] else
-      local ok, per_buf = pcall(function() return vim.b.ordoch_help end)
-      items = (ok and per_buf and per_buf[k]) or M.items[k] or {}
-    end
-    n = math.max(n, #M.wrap(items, width))
-  end
-  return math.min(n, max_rows())
+  return setting() == 'off' and 0 or 1
 end
 
 local function close_all()

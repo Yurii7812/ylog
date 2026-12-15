@@ -6,7 +6,13 @@ local t = require('lib')
 local S = require('screen')
 
 local only = vim.env.ORDOCH_TEST_ONLY
+-- 並列で流す時: ORDOCH_TEST_SHARD=番号/全体（例 2/4）。件数を順に割り振る
+local shard_i, shard_n = (vim.env.ORDOCH_TEST_SHARD or ''):match('^(%d+)/(%d+)$')
+shard_i, shard_n = tonumber(shard_i), tonumber(shard_n)
+local counter = 0
 local function case(name, fn)
+  counter = counter + 1
+  if shard_n and (counter - 1) % shard_n + 1 ~= shard_i then return end
   if only then
     local hit = false
     for part in only:gmatch('[^|]+') do if name:find(part, 1, true) then hit = true end end
@@ -196,7 +202,7 @@ case('操作説明は狭い画面では項目ごと省き、途中で切らな�
   s:keys('<Esc>')
   local l = vim.trim(s:screen()[s.rows] or '')
   t.ok(vim.fn.strdisplaywidth(l) < 40, '幅に収まる')
-  local known = { ['区切り'] = true, ['小区切り'] = true, ['小ブロックの名前'] = true, ['タグの編集'] = true, ['続き'] = true, ['今日にリプライ'] = true }
+  local known = { ['区切り'] = true, ['小区切り'] = true, ['小ブロックの名前'] = true, ['タグの編集'] = true, ['続き'] = true, ['今日にリプライ'] = true, ['→'] = true, ['↺'] = true }
   t.ok(known[l:match('(%S+)$') or ''], '項目の途中で切れていない: ' .. l)
   s:stop()
 end)
@@ -874,7 +880,15 @@ end)
 case('操作説明: 全表示は何行か・簡易表示は1行で珍しいキーが先・非表示・? で全部', function()
   local s = S.start({ cols = 80, rows = 24 })
   s:keys('<Esc>', 300)
-  t.ok(row_of(s, 'gj 今日') and row_of(s, 'gT タグの編集') and row_of(s, 'gC チェック'), '全表示: ORDOCH の操作が全部（何行かに）')
+  t.ok(row_of(s, 'gj 今日') and row_of(s, '? →'), '全表示: 1行で、入らない分は ? で右へ')
+  s:keys('?', 300)
+  t.ok(not row_of(s, 'gj 今日') and row_of(s, 'gT タグの編集'), '? で右へ送る')
+  local back = false
+  for _ = 1, 6 do
+    s:keys('?', 300)
+    if row_of(s, 'gj 今日') then back = true; break end
+  end
+  t.ok(back, 'もう一度押していくと最初に戻る')
   t.eq(s:eval('vim.o.laststatus'), '0', 'ステータス行は使わない')
   t.eq(s:eval('vim.api.nvim_get_hl(0, { name = "OrdochHelp" }).reverse'), 'nil', '反転させない')
   s:keys('<Esc>gh', 400); s:keys('jj', 200); s:keys('<CR>', 400); s:keys('q', 400)
@@ -885,8 +899,8 @@ case('操作説明: 全表示は何行か・簡易表示は1行で珍しいキ�
   t.eq(s:eval('require("ordoch.nvim.help").shown()'), '{}', '非表示')
   local conf = vim.json.decode(table.concat(vim.fn.readfile(s.home .. '/config/ordoch/settings.json'), ''))
   t.eq(conf.help, 'off', '選んだものが残る')
-  s:keys('?', 500)
-  t.ok(row_of(s, 'gK') and row_of(s, 'gR'), '? で全部の操作')
+  s:keys('g?', 500)
+  t.ok(row_of(s, 'gK') and row_of(s, 'gR'), 'g? で全部の操作')
   s:keys('q', 300)
   t.ok(row_of(s, '# ' .. today), '? の窓を閉じる')
   s:stop()
@@ -897,9 +911,9 @@ case('操作説明: 小さな画面でも本文を隠さない・大きさが変
   s:type('本文の行')
   s:keys('<Esc>', 300)
   t.ok(row_of(s, '本文の行'), '本文が見える')
-  t.ok(row_of(s, '? 続き'), '入らない分は ? で')
+  t.ok(row_of(s, '? →'), '入らない分は ? で右へ')
   local rows = s:eval('vim.o.cmdheight')
-  t.ok(tonumber(rows) and tonumber(rows) <= 4, '小さな画面では説明の行を減らす: ' .. tostring(rows))
+  t.ok(tonumber(rows) and tonumber(rows) <= 2, '説明はいつも1行: ' .. tostring(rows))
   s:stop()
 end)
 
