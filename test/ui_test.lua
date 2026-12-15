@@ -1335,4 +1335,13 @@ case('gt: Tab で選んだ候補を入力欄に入れる', function()
   s:stop()
 end)
 
+case('Enter: リンク以外ならインサートに入る', function()
+  local s = S.start({ cols = 70, rows = 14 })
+  s:keys('<Esc>', 300)
+  s:keys('<CR>', 300)
+  s:type('書く'); s:keys('<Esc>', 400)
+  t.ok(row_of(s, '書く'), 'Enter のあと、そのまま書ける（インサートに入った）')
+  s:stop()
+end)
+
 t.finish('ui')

@@ -361,8 +361,8 @@ local function setup_buffer(buf)
   end })
   vim.keymap.set('n', '<CR>', function()
     if nav.open_focus() then return end
-    if not ops.follow() then vim.cmd('normal! +') end
-  end, { buffer = buf, desc = '開く' })
+    if not ops.follow() then vim.cmd('startinsert') end -- リンク以外の Enter はインサートに入る
+  end, { buffer = buf, desc = '開く・書く' })
   -- Tab / Shift+Tab はリンクからリンクへ、] / [ はアウトライン（見出しから見出しへ）。別々の機能（2026-12-15 利用者）
   vim.keymap.set('n', '<Tab>', function() nav.jump(1) end, { buffer = buf, desc = '次のリンク' })
   vim.keymap.set('n', '<S-Tab>', function() nav.jump(-1) end, { buffer = buf, desc = '前のリンク' })
