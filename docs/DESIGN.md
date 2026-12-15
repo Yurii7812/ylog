@@ -5,10 +5,10 @@
 ## 構成
 
 ```text
-bin/tsuzuri            起動。NVIM_APPNAME=tsuzuri で普段の Neovim と設定・状態を分ける
+bin/ordoch             起動。NVIM_APPNAME=ordoch で普段の Neovim と設定・状態を分ける
 init.lua               入口。Neovim 付属のプラグイン（netrw など）は読まない
-lua/tsuzuri/core/      データ管理。純粋な Lua（vim.* を使わない）。将来の GUI（Tauri＋wasmoon）・APK・iOS と共用する
-lua/tsuzuri/nvim/      Neovim の画面
+lua/ordoch/core/      データ管理。純粋な Lua（vim.* を使わない）。将来の GUI（Tauri＋wasmoon）・APK・iOS と共用する
+lua/ordoch/nvim/      Neovim の画面
 test/                  試験。test/run.sh で全部
 ```
 
@@ -18,7 +18,7 @@ core が vim.* を使っていないことは、試験（test/core_test.lua）�
 ## Neovim の版
 
 v0.12.7 に固定（2026-12-15）。0.13.0 は 2026-12-09 に出たばかりなので避け、こなれた 0.12 系の最新にした。
-置き場所は `~/.local/share/tsuzuri/nvim/v0.12.7/`（公式の配布物・sha256 を確認）。
+置き場所は `~/.local/share/ordoch/nvim/v0.12.7/`（公式の配布物・sha256 を確認）。
 
 ## ファイルの形
 
@@ -86,7 +86,7 @@ ga / gA で名前を空のままにした場合は、名前の無い区切りの
 ## リンクの移動と見せ方（2026-12-15 利用者の要望）
 
 - Tab / Shift+Tab で、本文のリンク・reply/tag の行・画面だけの行（上へ・バックリンク）を順に移る。グループの画面・Index でも同じ。
-- リンクの名前には色を付けない。カーソルの乗ったリンクの名前だけ、背景で目立たせる（TsuzuriFocus）。
+- リンクの名前には色を付けない。カーソルの乗ったリンクの名前だけ、背景で目立たせる（OrdochFocus）。
 - 画面だけの行にはカーソルを置けないので、その行を「選んだ」状態にして背景で示し、Enter で開く。
 - 日記はタイトルの下に「上へ 日記」（日記の一覧へ）を画面だけに出す。
 - 端末が Tab と Ctrl+I を区別できない場合、Ctrl+I（移動の履歴を進む）は Tab に取られる。
@@ -125,7 +125,7 @@ ga / gA で名前を空のままにした場合は、名前の無い区切りの
 - t 入れる・T 外す・M 移す・X 解体・r 改名・C チェック・q 終わる。V で複数行。
 - M で新しい名前（/ なし）を打つと、今のグループの下に作って移す（細分化）。
 - 自分の子孫には入れない（循環を作らない）。
-- X: 中身（文章・小グループ）は1つ上のグループへ（一番上なら所属なし）。グループのファイルは消さず vault/.tsuzuri/trash へ移す。yes と打ったときだけ。
+- X: 中身（文章・小グループ）は1つ上のグループへ（一番上なら所属なし）。グループのファイルは消さず vault/.ordoch/trash へ移す。yes と打ったときだけ。
 
 ### gc
 - リプライでつながった単位を上下両方たどる（分岐・循環に対応）。時間の順に、見出しと本文を並べる（読むための画面。書き換えはできない）。
@@ -133,15 +133,15 @@ ga / gA で名前を空のままにした場合は、名前の無い区切りの
 
 ### 起動・設定・チュートリアル
 - 起動: 初めて → チュートリアル（始めた時点で「済み」にする。途中でやめても次から起動画面）。2回目から起動画面（設定で出さないこともできる）。ファイルを渡したらそれを開く。
-- 設定（~/.config/tsuzuri/settings.json）: ノートの置き場・言葉（日本語 / English）・文字の大きさ・起動画面。壊れた値は既定に戻す。
+- 設定（~/.config/ordoch/settings.json）: ノートの置き場・言葉（日本語 / English）・文字の大きさ・起動画面。壊れた値は既定に戻す。
 - 言葉: 日本語の文をそのまま鍵にして、英語の表を引く（i18n.lua）。英語が無い文は日本語のまま。
-- 文字の大きさ: 端末の文字は端末が決めるので、Konsole だけ。大きさごとのプロファイル tsuzuri-<大きさ> を、元のプロファイルを写して作り、D-Bus（Session.setProfile）でこのセッションを切り替える。終わる時に元へ戻す。
+- 文字の大きさ: 端末の文字は端末が決めるので、Konsole だけ。大きさごとのプロファイル ordoch-<大きさ> を、元のプロファイルを写して作り、D-Bus（Session.setProfile）でこのセッションを切り替える。終わる時に元へ戻す。
   見えない Konsole（QT_QPA_PLATFORM=offscreen・別の XDG フォルダ）で確かめた: setProfile は効く・元への戻しも効く・Konsole の起動後に作ったプロファイルは使えない（開き直すと効く）・OSC 50 の Font= は効かない。
-- 二重起動: vault/.tsuzuri/lock にプロセス番号。動いている nvim が持っていれば開かずに知らせる。動いていなければ引き継ぐ。終わる時に外す。
-- チュートリアル: 練習用の置き場（~/.local/share/tsuzuri/tutorial-vault）を毎回作り直す。右上の札に今やること。できたら自動で次へ。10段階（書く・区切る・小区切り・名前・タグ・Index・検索・リプライ・go で分類・グループの整理）。gq でやめる。本物の置き場には書かない。
+- 二重起動: vault/.ordoch/lock にプロセス番号。動いている nvim が持っていれば開かずに知らせる。動いていなければ引き継ぐ。終わる時に外す。
+- チュートリアル: 練習用の置き場（~/.local/share/ordoch/tutorial-vault）を毎回作り直す。右上の札に今やること。できたら自動で次へ。10段階（書く・区切る・小区切り・名前・タグ・Index・検索・リプライ・go で分類・グループの整理）。gq でやめる。本物の置き場には書かない。
 
 ### インストール
-- install.sh: Neovim v0.12.7（x86_64 は sha256 を埋め込み・arm64 は公式の shasum.txt で確かめる）・本体（GitHub の tar）・Symbols Nerd Font・~/.local/bin/tsuzuri・PATH（~/.profile と ~/.bashrc）。再実行で更新。ノートには触らない。
+- install.sh: Neovim v0.12.7（x86_64 は sha256 を埋め込み・arm64 は公式の shasum.txt で確かめる）・本体（GitHub の tar）・Symbols Nerd Font・~/.local/bin/ordoch・PATH（~/.profile と ~/.bashrc）。再実行で更新。ノートには触らない。
 - 仮の HOME で通しで動かして確かめた（TSUZURI_SRC で手元のフォルダから入れる）。
 
 ### 旧 the-note から引き継いだ決まり（2026-12-15・利用者「the-note でやってきたことを参考にして」）

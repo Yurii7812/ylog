@@ -71,6 +71,7 @@ local function menu(name, header, items, opts)
   vim.wo.wrap = false
   local idx = math.max(1, math.min(opts.select or 1, #items))
   local rows -- 行番号 → 項目の番号
+  local desc_page, desc_chunks = 0, 1
   local function build()
     local width = api.nvim_win_get_width(0)
     local lines, heads = { '' }, {}
@@ -95,14 +96,26 @@ local function menu(name, header, items, opts)
       rows[#lines] = i
       marks[#lines] = { s = 2, e = 2 + #it.text, right = right }
     end
-    -- 選んでいる項目の説明
+    -- 選んでいる項目の説明は1行だけ。全文は ? で右に出す
     local desc = items[idx] and items[idx].desc
     local desc_first
+    desc_chunks = 1
     if desc and desc ~= '' then
       lines[#lines + 1] = ''
       lines[#lines + 1] = '  ' .. string.rep('─', math.min(width - 4, 60))
       desc_first = #lines + 1
-      for _, l in ipairs(wrap_text(desc, math.max(width - 6, 20))) do lines[#lines + 1] = '  ' .. l end
+      -- 1行に収まらない分は、? で右へ送る（もう一度押すと最初に戻る）
+      local full = (items[idx].desc:gsub('\n', ' '))
+      local room = math.max(width - 8, 10)
+      local chunks, cur = {}, ''
+      for _, ch in ipairs(vim.fn.split(full, '\\zs')) do
+        if vim.fn.strdisplaywidth(cur .. ch) > room then chunks[#chunks + 1] = cur; cur = '' end
+        cur = cur .. ch
+      end
+      chunks[#chunks + 1] = cur
+      desc_chunks = #chunks
+      local k = (desc_page % #chunks) + 1
+      lines[#lines + 1] = '  ' .. (k > 1 and '… ' or '') .. chunks[k] .. (k < #chunks and ' …' or '') .. (#chunks > 1 and '  ?' or '')
     end
     vim.bo[buf].modifiable = true
     api.nvim_buf_set_lines(buf, 0, -1, false, lines)
@@ -128,6 +141,7 @@ local function menu(name, header, items, opts)
   end
   local function go(d)
     idx = math.max(1, math.min(#items, idx + d))
+    desc_page = 0
     build()
   end
   local function cur_item() return items[idx] end
@@ -142,6 +156,9 @@ local function menu(name, header, items, opts)
     local it = cur_item()
     if it.left then it.left() end
   end
+  vim.keymap.set('n', '?', function()
+    if desc_chunks > 1 then desc_page = (desc_page + 1) % desc_chunks; build() end
+  end, o)
   vim.keymap.set('n', 'G', function() idx = #items; build() end, o)
   vim.keymap.set('n', 'gg', function() idx = 1; build() end, o)
   vim.keymap.set('n', '<CR>', function() local it = cur_item(); if it.action then it.action() end end, o)
@@ -315,8 +332,8 @@ local function remember_place()
   back_to = { buf = buf, pos = api.nvim_win_get_cursor(0) }
 end
 
-local SETTINGS_HELP = { 'j/k 選ぶ', '←→ 変える', 'Enter 開く・決める', 'q 閉じる' }
-local SUB_HELP = { 'j/k 選ぶ', 'Enter 決める', 'BS 設定へ', 'q 閉じる' }
+local SETTINGS_HELP = { 'j/k 選ぶ', '←→ 変える', 'Enter 開く・決める', '? 説明', 'q 閉じる' }
+local SUB_HELP = { 'j/k 選ぶ', 'Enter 決める', '? 説明', 'BS 設定へ', 'q 閉じる' }
 
 function M.settings(select)
   remember_place()
@@ -371,6 +388,7 @@ function M.settings(select)
         'Copies kept apart from sync, so nothing is lost. Restore deleted notes, older versions, or the whole folder. Works without sync. Enter for details.'),
       action = function() M.backup_screen() end },
     { text = T('チュートリアル'), right = tut.status_text(),
+      short = L('練習しながら覚えます。途中でやめても続きから。', 'Learn by practice. Stop and continue any time.'),
       desc = L('練習用のノートで、ORDOCH と構造化ジャーナリングを実際にやりながら覚えます。本物のノートには触りません。途中でやめても、続きからできます。Enter で始める・続ける・項目を選ぶ。',
         'Learn ORDOCH and structured journaling by doing it in practice notes. Your real notes are not touched. You can stop and continue later. Enter to start, continue or pick a lesson.'),
       action = function() M.tutorial_screen() end },

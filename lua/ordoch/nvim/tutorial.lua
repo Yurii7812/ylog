@@ -365,7 +365,7 @@ local function draw_card()
   local head = L('チュートリアル ', 'Tutorial ') .. S.step .. '/' .. #steps .. '  ' .. L(CH[st.ch][1], CH[st.ch][2])
   local lines = { head }
   for _, l in ipairs(require('ordoch.nvim.start').wrap_text(L(st.ja, st.en), width - 2)) do lines[#lines + 1] = l end
-  lines[#lines + 1] = L('gq やめる（次は続きから）', 'gq stop (continue later)')
+  lines[#lines + 1] = L('gB 戻る  gq やめる（gh から続きから）', 'gB back  gq stop (gh to continue)')
   if not (S.buf and api.nvim_buf_is_valid(S.buf)) then S.buf = api.nvim_create_buf(false, true) end
   api.nvim_buf_set_lines(S.buf, 0, -1, false, lines)
   local ns = api.nvim_create_namespace('ordoch.tutorial')
@@ -399,15 +399,16 @@ local function page(st)
   local lines = { '', '  ' .. L('チュートリアル ', 'Tutorial ') .. S.step .. '/' .. #steps .. '  ' .. L(CH[st.ch][1], CH[st.ch][2]), '', '  ' .. title_of(st), '' }
   for _, l in ipairs(start.wrap_text(L(st.ja, st.en), math.max(width - 6, 20))) do lines[#lines + 1] = '  ' .. l end
   lines[#lines + 1] = ''
-  lines[#lines + 1] = '  ' .. L('Enter 次へ', 'Enter next')
+  lines[#lines + 1] = '  ' .. L('Enter 次へ  BS 戻る  gq やめる', 'Enter next  BS back  gq stop')
   api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].modifiable = false
   local ns = api.nvim_create_namespace('ordoch.tutorial.page')
   api.nvim_buf_set_extmark(buf, ns, 1, 0, { end_col = #lines[2], hl_group = 'OrdochHelp' })
   api.nvim_buf_set_extmark(buf, ns, 3, 0, { end_col = #lines[4], hl_group = 'OrdochMark1' })
   api.nvim_buf_set_extmark(buf, ns, #lines - 1, 0, { end_col = #lines[#lines], hl_group = 'OrdochHelp' })
-  vim.b[buf].ordoch_help = { n = { 'Enter 次へ', 'gq やめる' } }
+  vim.b[buf].ordoch_help = { n = { 'Enter 次へ', 'BS 戻る', 'gq やめる' } }
   vim.keymap.set('n', '<CR>', function() M.next() end, { buffer = buf, nowait = true })
+  vim.keymap.set('n', '<BS>', function() M.prev() end, { buffer = buf, nowait = true })
   require('ordoch.nvim.help').update()
 end
 
@@ -423,7 +424,8 @@ local function setup_screen(st)
   local header = { title_of(st), L('チュートリアル ', 'Tutorial ') .. S.step .. '/' .. #steps .. '  ' .. L(CH[st.ch][1], CH[st.ch][2]), '' }
   for _, l in ipairs(start.wrap_text(L(st.ja, st.en), math.max(api.nvim_win_get_width(0) - 6, 20))) do header[#header + 1] = l end
   start.menu('tutorial-setup-' .. S.step, header, list, {
-    help = { 'j/k 選ぶ', 'Enter 決める', '←→ 変える', 'gq やめる' },
+    help = { 'j/k 選ぶ', 'Enter 決める', '←→ 変える', '? 説明', 'BS 戻る', 'gq やめる' },
+    keys = { ['<BS>'] = function() M.prev() end },
   })
 end
 
@@ -468,6 +470,17 @@ function M.next()
   M.show()
 end
 
+--- 1つ前へ（戻る）
+function M.prev()
+  if not S then return end
+  local first = S.review and first_of(S.review) or 1
+  if S.step <= first then return vim.notify(L('ここが最初です。', 'This is the first step.')) end
+  S.step = S.step - 1
+  S.mem = {}
+  if not S.review then settings.set('tutorial_step', S.step) end
+  M.show()
+end
+
 local function check()
   if not S then return end
   local st = steps[S.step]
@@ -484,6 +497,7 @@ function M.stop()
   pcall(api.nvim_del_augroup_by_name, 'ordoch.tutorial')
   close_card()
   pcall(vim.keymap.del, 'n', 'gq')
+  pcall(vim.keymap.del, 'n', 'gB')
   vim.cmd('stopinsert')
   use_real()
   S = nil
@@ -505,6 +519,7 @@ function M.start(opts)
     settings.set('tutorial_paused', false)
   end
   vim.keymap.set('n', 'gq', function() M.stop() end, { desc = 'チュートリアルをやめる' })
+  vim.keymap.set('n', 'gB', function() M.prev() end, { desc = 'チュートリアルを1つ戻る' })
   local g = api.nvim_create_augroup('ordoch.tutorial', { clear = true })
   api.nvim_create_autocmd({ 'ModeChanged', 'BufEnter', 'TextChanged', 'CursorMoved', 'InsertLeave' }, {
     group = g, callback = function() vim.schedule(check) end,
@@ -528,12 +543,18 @@ end
 function M.screen_items()
   local items = {}
   local n = settings.get('tutorial_step') or 0
+  local total = #steps
+  items[#items + 1] = { text = L('チュートリアルとは', 'About the tutorial'),
+    short = L(total .. '段階。初期設定→方法→Vim→全操作を、練習しながら覚えます。', total .. ' steps: setup, method, Vim and every action, by practice.'),
+    desc = L('チュートリアル: ' .. total .. '段階です。初期設定、構造化ジャーナリングの方法、Vim の基本、ORDOCH の全操作を順に覚え、できたら次へ進みます。途中でやめても続きから再開でき、章ごとに復習できます。練習中は gB で1つ戻れます。',
+      'Tutorial: ' .. total .. ' steps. Setup, the structured-journaling method, Vim basics and every ORDOCH action, one by one; you move on when you can do it. Stop any time and continue later; review by lesson. gB goes back one step.') }
   if not settings.get('tutorial_done') and n > 0 then
-    items[#items + 1] = { text = L('続きから', 'Continue'), right = n .. '/' .. #steps,
+    items[#items + 1] = { text = L('続きから', 'Continue'), right = n .. '/' .. total,
       desc = L('前にやめた所から続けます。', 'Continue where you stopped.'),
       action = function() M.start({ from = n }) end }
   end
-  items[#items + 1] = { text = L('最初から', 'From the beginning'),
+  items[#items + 1] = { text = L('もういちどチュートリアル', 'Tutorial again'),
+    short = L('最初からやり直します。本物のノートには触りません。', 'Start over. Your real notes are not touched.'),
     desc = L('初期設定から全部やり直します。練習用のノートも作り直します。本物のノートには触りません。', 'Start over from the setup. Practice notes are recreated. Your real notes are not touched.'),
     action = function() M.start({ fresh = true }) end }
   for ci, c in ipairs(CH) do
