@@ -6,6 +6,7 @@ local text = require('tsuzuri.core.text')
 local Index = require('tsuzuri.core.index')
 local store = require('tsuzuri.nvim.store')
 local picker = require('tsuzuri.nvim.picker')
+local links = require('tsuzuri.nvim.links')
 
 local M = {}
 local api = vim.api
@@ -19,7 +20,7 @@ function M.unit_at_cursor()
   local buf = api.nvim_get_current_buf()
   local file = store.file_of_buf(buf)
   if not file then return nil end
-  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local lines = links.reveal(buf)
   local doc = parse.parse(lines)
   local lnum = api.nvim_win_get_cursor(0)[1]
   local block, sub = parse.at(doc, lnum)
@@ -245,12 +246,12 @@ M.resolve_target = resolve_target
 --- buf の pos（カーソル）の文字の後ろに、h（索引の当たり）へのリンクを入れる
 function M.insert_link(buf, win, pos, h)
   local t = resolve_target(h)
-  local s = '[' .. t.text .. '](' .. rel.target(t.file, t.anchor) .. ')'
   local line = api.nvim_buf_get_lines(buf, pos[1] - 1, pos[1], false)[1]
-  -- カーソルの文字の後ろに入れる（空の行なら先頭）
+  -- カーソルの文字の後ろに入れる（空の行なら先頭）。行き先は文字から外して持つ（links.lua）
   local col = #line == 0 and 0 or (pos[2] + #vim.fn.strcharpart(line:sub(pos[2] + 1), 0, 1))
-  api.nvim_buf_set_text(buf, pos[1] - 1, col, pos[1] - 1, col, { s })
-  if api.nvim_win_is_valid(win) then api.nvim_win_set_cursor(win, { pos[1], col + #s - 1 }) end
+  local n = links.insert(buf, pos[1] - 1, col, t.text, t.file, t.anchor)
+  if api.nvim_win_is_valid(win) then api.nvim_win_set_cursor(win, { pos[1], col + n - 1 }) end
+  require('tsuzuri.nvim.render').render(buf)
 end
 
 --- gl: カーソルの所にリンクを入れる
@@ -274,7 +275,7 @@ end
 
 --- リプライのブロックを作る（行き先 t へ・タグを引き継ぐ）。buf の after 行の後ろに作り、書き始める
 local function make_reply(buf, after, t, tags)
-  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local lines = links.reveal(buf)
   local plan = edit.sep_after(lines, after, 2)
   -- 区切りのすぐ下に reply とタグの行を入れる
   local ins = {}
@@ -303,7 +304,7 @@ end
 
 -- カーソルのブロックの最後の行（ここの後ろにリプライを作る）
 local function end_of_current_block(buf)
-  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local lines = links.reveal(buf)
   local doc = parse.parse(lines)
   local block = parse.at(doc, api.nvim_win_get_cursor(0)[1])
   local last = block and block.last or #lines
@@ -388,7 +389,7 @@ function M.open_target(file, anchor)
   end
   vim.cmd("normal! m'")
   vim.cmd('edit ' .. vim.fn.fnameescape(store.path(file)))
-  local lines = api.nvim_buf_get_lines(0, 0, -1, false)
+  local lines = links.reveal(api.nvim_get_current_buf())
   local doc = parse.parse(lines)
   local target
   if anchor then
@@ -403,16 +404,24 @@ end
 
 --- Enter: カーソルの所のリンク・リプライ・タグを開く。無ければ false
 function M.follow()
+  local buf = api.nvim_get_current_buf()
+  local c = api.nvim_win_get_cursor(0)
+  if require('tsuzuri.nvim.images').open_at(buf, c[1] - 1) then return true end
+  local m = links.at(buf, c[1] - 1, c[2])
+  if m then M.open_target(m.d.file, m.d.anchor); return true end
+  local ms = links.list(buf, c[1] - 1, c[1] - 1)
+  if #ms == 1 then M.open_target(ms[1].d.file, ms[1].d.anchor); return true end
+  -- まだ隠していない元の形（入力の直後など）
   local line = api.nvim_get_current_line()
-  local col = api.nvim_win_get_cursor(0)[2] + 1
+  local col = c[2] + 1
   local r = rel.parse_line(line)
   if r and r.file then M.open_target(r.file, r.anchor); return true end
   if r then return true end
-  for _, l in ipairs(rel.links_in(line)) do
+  local ls = rel.links_in(line)
+  for _, l in ipairs(ls) do
     if col >= l.s and col <= l.e then M.open_target(l.file, l.anchor); return true end
   end
-  local links = rel.links_in(line)
-  if #links == 1 then M.open_target(links[1].file, links[1].anchor); return true end
+  if #ls == 1 then M.open_target(ls[1].file, ls[1].anchor); return true end
   return false
 end
 
@@ -470,7 +479,7 @@ local tracked = {} -- バッファ → { [印の番号] = 名前 }
 function M.track(buf)
   api.nvim_buf_clear_namespace(buf, track_ns, 0, -1)
   local names = {}
-  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local lines = links.reveal(buf)
   local doc = parse.parse(lines)
   for l, h in pairs(doc.headings) do
     if h.level >= 2 and h.name then
@@ -486,7 +495,7 @@ function M.detect_renames(buf)
   local file = store.file_of_buf(buf)
   if not file then return end
   local names = tracked[buf] or {}
-  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local lines = links.reveal(buf)
   local doc = parse.parse(lines)
   local now = {}
   for _, h in pairs(doc.headings) do if h.name then now[h.name] = true end end
@@ -501,6 +510,65 @@ function M.detect_renames(buf)
     end
   end
   return file, renames
+end
+
+---------------------------------------------------------------------------
+-- gn: 資料（AI の答え・コピーした文章など）を、クリップボードの中身で新しいノートにして、ここにリンクを入れる
+--   ・名前は聞く。最初の文字はクリップボードの最初の文（旧 the-note の自動の名前と同じ決まり）
+--   ・リンクはカーソルの行の下（旧 the-note の gn と同じ）。範囲を選んで gn なら、選んだ文字が名前とリンク
+--   ・クリップボードが空なら、空の資料を開いて書き始める
+---------------------------------------------------------------------------
+function M.new_material(sel)
+  local buf = api.nvim_get_current_buf()
+  local win = api.nvim_get_current_win()
+  local row = api.nvim_win_get_cursor(win)[1]
+  local ok, clip = pcall(vim.fn.getreg, '+')
+  clip = ok and clip or ''
+  local body = vim.split(clip:gsub('\r', ''), '\n', { plain = true })
+  while #body > 0 and vim.trim(body[#body]) == '' do table.remove(body) end
+  while #body > 0 and vim.trim(body[1]) == '' do table.remove(body, 1) end
+  local default = sel and sel.text or text.auto_name(body)
+  vim.ui.input({ prompt = require('tsuzuri.nvim.i18n').t('資料の名前: '), default = default }, function(name)
+    name = name and vim.trim(name) or ''
+    if name == '' then return end
+    local file = store.new_name()
+    local lines = { '# ' .. name, '' }
+    for _, l in ipairs(body) do lines[#lines + 1] = l end
+    store.create(file, lines)
+    if not api.nvim_buf_is_valid(buf) then return end
+    if sel then
+      api.nvim_buf_set_text(buf, sel.row, sel.s, sel.row, sel.e, {})
+      links.insert(buf, sel.row, sel.s, name, file, nil)
+    else
+      api.nvim_buf_set_lines(buf, row, row, false, { '' })
+      links.insert(buf, row, 0, name, file, nil)
+      if api.nvim_win_is_valid(win) then api.nvim_win_set_cursor(win, { row + 1, 0 }) end
+    end
+    require('tsuzuri.nvim.render').render(buf)
+    M.save_current()
+    if #body == 0 then
+      vim.cmd("normal! m'")
+      vim.cmd('edit ' .. vim.fn.fnameescape(store.path(file)))
+      api.nvim_buf_set_lines(0, -1, -1, false, { '' })
+      api.nvim_win_set_cursor(0, { api.nvim_buf_line_count(0), 0 })
+      vim.cmd('startinsert')
+    else
+      vim.notify(require('tsuzuri.nvim.i18n').f('資料「%s」を作りました（%d 行）', name, #body))
+    end
+  end)
+end
+
+--- 範囲を選んで gn（1行の中だけ）
+function M.new_material_visual()
+  local a, b = vim.fn.getpos('v'), vim.fn.getpos('.')
+  vim.cmd('normal! \27')
+  if a[2] ~= b[2] then return M.new_material(nil) end
+  if a[3] > b[3] then a, b = b, a end
+  local line = api.nvim_get_current_line()
+  local e = b[3] - 1 + #vim.fn.strcharpart(line:sub(b[3]), 0, 1)
+  local sel = { row = a[2] - 1, s = a[3] - 1, e = e, text = line:sub(a[3], e) }
+  if vim.trim(sel.text) == '' then return end
+  M.new_material(sel)
 end
 
 function M.save_current()

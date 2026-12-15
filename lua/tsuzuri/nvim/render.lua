@@ -4,11 +4,13 @@
 --   reply: / tag: の行         → 「アイコン 名前」に見せる（ファイルの形は隠す）
 --   本文のリンク [名前](..)    → 「アイコン 名前」に見せる。名前は本文と同じ色
 --   バックリンク               → 見出しの関係の行の下に「アイコン 名前」（ファイルには書かない）
--- インサートモードのカーソルの行だけは、元の形を見せる（書き直せるように）。
+-- リンクの行き先は行の文字から外してある（links.lua）。バッファにあるのは名前だけなので、飾りはアイコンを足すだけ。
+-- 入力中に打った元の形（まだ隠していないもの）は、入力が終わると隠れる。
 local parse = require('tsuzuri.core.parse')
 local rel = require('tsuzuri.core.rel')
 local Index = require('tsuzuri.core.index')
 local icons = require('tsuzuri.nvim.icons')
+local links = require('tsuzuri.nvim.links')
 
 local M = {}
 local ns = vim.api.nvim_create_namespace('tsuzuri.render')
@@ -59,7 +61,25 @@ local function render_rel(buf, row, line, r)
   end
 end
 
--- 本文のリンク
+-- 行き先を隠した関係の行（バッファには名前だけ）
+local function render_rel_hidden(buf, row, line, d)
+  local icon = d.kind == 'reply' and 'reply' or 'tag'
+  if not exists(d.file, d.anchor) then icon = 'broken' end
+  set(buf, row, 0, { virt_text = { { icons.char(icon) .. ' ', icons.hl(icon) } }, virt_text_pos = 'inline' })
+  if d.check ~= nil then
+    local c = d.check and 'check' or 'uncheck'
+    set(buf, row, #line, { virt_text = { { ' ' .. icons.char(c), icons.hl(c) } }, virt_text_pos = 'inline' })
+  end
+end
+
+local function link_icon(file, anchor)
+  if not exists(file, anchor) then return 'broken' end
+  local st = store()
+  if st.index and st.index.notes[file] and st.index.notes[file].kind == 'group' and not anchor then return 'group' end
+  return 'link'
+end
+
+-- 本文のリンク（元の形のままのもの）
 local function render_links(buf, row, line)
   for _, l in ipairs(rel.links_in(line)) do
     local icon = exists(l.file, l.anchor) and 'link' or 'broken'
@@ -117,8 +137,9 @@ local function render_virtual(buf, doc, lines, base, file, ctx)
 end
 
 -- 1つのノート（またはgo の流れの中の1日分）を飾る
-local function decorate(buf, lines, base, file, ctx)
-  local doc = parse.parse(lines)
+-- lines: 画面の行（名前だけ）。full: ファイルの形（行の数は同じ）
+local function decorate(buf, lines, full, base, file, ctx)
+  local doc = parse.parse(full)
   local insert_line = ctx.insert_line - base
 
   if doc.frontmatter then
@@ -158,16 +179,29 @@ local function decorate(buf, lines, base, file, ctx)
       for _, r in ipairs((rel.rels_at(lines, l))) do relrows[r.line] = r end
     end
   end
+  for _, m in ipairs(ctx.marks) do
+    local i = m.row - base + 1
+    if i >= 1 and i <= #lines and not skip[i] then
+      if m.d.whole then
+        render_rel_hidden(buf, m.row, lines[i], m.d)
+      elseif m.d.kind == 'img' then
+        set(buf, m.row, 0, { virt_text = { { icons.char('image') .. ' ', icons.hl('image') } }, virt_text_pos = 'inline' })
+      else
+        local icon = link_icon(m.d.file, m.d.anchor)
+        set(buf, m.row, m.col, { virt_text = { { icons.char(icon) .. ' ', icons.hl(icon) } }, virt_text_pos = 'inline' })
+      end
+    end
+  end
   for i, line in ipairs(lines) do
     if not skip[i] and i ~= insert_line then
-      if relrows[i] then
+      if relrows[i] and line == full[i] then
         render_rel(buf, base + i - 1, line, relrows[i])
-      elseif line:find('](', 1, true) then
+      elseif not relrows[i] and line:find('](', 1, true) then
         render_links(buf, base + i - 1, line)
       end
     end
   end
-  render_virtual(buf, doc, lines, base, file, ctx)
+  render_virtual(buf, doc, full, base, file, ctx)
   return doc
 end
 
@@ -177,34 +211,40 @@ M.segments = {}
 function M.render(buf)
   if not vim.api.nvim_buf_is_valid(buf) then return end
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  local inserting = vim.api.nvim_get_current_buf() == buf and vim.api.nvim_get_mode().mode:sub(1, 1) == 'i'
+  -- 元の形のリンク（貼り付けた・打った・プログラムが入れた）を隠す。入力中は終わってから
+  if not inserting and vim.bo[buf].modifiable then links.hide(buf, true) end
   local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-  local ctx = { items = {}, by_row = {}, insert_line = -1 }
-  if vim.api.nvim_get_current_buf() == buf and vim.api.nvim_get_mode().mode:sub(1, 1) == 'i' then
-    ctx.insert_line = vim.api.nvim_win_get_cursor(0)[1]
-  end
+  local full = links.reveal(buf)
+  local ctx = { items = {}, by_row = {}, insert_line = -1, marks = links.list(buf) }
+  if inserting then ctx.insert_line = vim.api.nvim_win_get_cursor(0)[1] end
   local st = store()
   local seg = M.segments[buf]
   if seg then
     ctx.stream = true
     for _, sg in ipairs(seg()) do
-      local part = {}
-      for i = sg.first, sg.last do part[#part + 1] = lines[i] end
-      decorate(buf, part, sg.first - 1, sg.file, ctx)
+      local part, fpart = {}, {}
+      for i = sg.first, sg.last do part[#part + 1] = lines[i]; fpart[#fpart + 1] = full[i] end
+      decorate(buf, part, fpart, sg.first - 1, sg.file, ctx)
     end
-    M.docs[buf] = parse.parse(lines)
+    M.docs[buf] = parse.parse(full)
   else
     local file = st.index and st.file_of_buf(buf)
     -- 書いている途中の内容で索引を新しくする（自分のノートの中のリプライ・リンクもすぐバックリンクに出す）
-    if file then st.index:update(file, lines) end
-    M.docs[buf] = decorate(buf, lines, 0, file, ctx)
+    if file then st.index:update(file, full) end
+    M.docs[buf] = decorate(buf, lines, full, 0, file, ctx)
   end
   -- 同じ行の下に出すものはまとめて1つの印にする
   for row, virt in pairs(ctx.by_row) do set(buf, row, 0, { virt_lines = virt }) end
+  -- 画像の高さぶんの空いた行（画像は images.draw が描く）
+  local images = require('tsuzuri.nvim.images')
+  images.reserve(buf, ctx.marks)
+  images.schedule()
   require('tsuzuri.nvim.nav').virtual[buf] = ctx.items
 end
 
 function M.doc(buf)
-  return M.docs[buf] or parse.parse(vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+  return M.docs[buf] or parse.parse(links.reveal(buf))
 end
 
 return M

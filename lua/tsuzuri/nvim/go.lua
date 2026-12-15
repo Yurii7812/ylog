@@ -5,6 +5,7 @@
 --     どの行がどの日記かは、各日の1行目に付けた印（extmark）で覚える。
 --   ・キー（go の中だけ）: t 入れる / m 未分類だけ⇔全部 / x 分類不要 / Enter 元の日記へ / q・BS 終わる
 --     V で範囲を選んで t・x を押すと、触れた単位すべてが対象。
+local links = require('tsuzuri.nvim.links')
 local parse = require('tsuzuri.core.parse')
 local rel = require('tsuzuri.core.rel')
 local store = require('tsuzuri.nvim.store')
@@ -74,6 +75,7 @@ local function insert_days(buf, at, files)
   local undolevels = vim.bo[buf].undolevels
   vim.bo[buf].undolevels = -1 -- 読み足しは取り消しの対象にしない
   api.nvim_buf_set_lines(buf, at, at, false, all)
+  links.hide(buf)
   vim.bo[buf].undolevels = undolevels
   st.loading = false
   for _, s in ipairs(starts) do put_mark(buf, at + s.row, s.file) end
@@ -86,7 +88,7 @@ end
 function M.save(buf)
   local st = M.state[buf]
   if not st or st.loading then return end
-  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local lines = links.reveal(buf)
   for _, s in ipairs(M.segments(buf)) do
     local body = {}
     for i = s.first, s.last do body[#body + 1] = lines[i] end
@@ -122,6 +124,7 @@ local function reload_changed(buf)
     if o and not vim.deep_equal(o.body, body) then
       st.loading = true
       api.nvim_buf_set_lines(buf, s.first - 1, s.last, false, #body > 0 and body or { '' })
+      links.hide(buf, true)
       st.loading = false
       -- 1行目に付けた印が消えないよう付け直す
       api.nvim_buf_del_extmark(buf, SEG, s.id)
@@ -166,7 +169,7 @@ end
 --- 範囲 a..b の行に触れた単位。{ {seg, line（バッファの見出しの行）} }（同じものは1回）
 --- 範囲で選んだときは、中身の無い所（日付の下の空行など）は数えない
 local function units_in(buf, a, b)
-  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local lines = links.reveal(buf)
   local out, seen = {}, {}
   for _, s in ipairs(M.segments(buf)) do
     if s.last >= a and s.first <= b then
@@ -213,7 +216,7 @@ end
 local function add_rel_units(buf, units, r)
   table.sort(units, function(x, y) return x.line > y.line end) -- 下から（行がずれないように）
   for _, u in ipairs(units) do
-    local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+    local lines = links.reveal(buf)
     local _, at = rel.add(lines, u.line, r)
     if at then api.nvim_buf_set_lines(buf, at - 1, at - 1, false, { rel.format_line(r) }) end
   end
@@ -252,14 +255,14 @@ function M.notag_selected()
   local units = units_in(buf, a, b)
   table.sort(units, function(x, y) return x.line > y.line end)
   local all_have = true
-  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local lines = links.reveal(buf)
   for _, u in ipairs(units) do
     local has = false
     for _, r in ipairs(rel.rels_at(lines, u.line)) do if r.kind == 'notag' then has = true end end
     if not has then all_have = false end
   end
   for _, u in ipairs(units) do
-    lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+    lines = links.reveal(buf)
     if all_have then
       for _, r in ipairs(rel.rels_at(lines, u.line)) do
         if r.kind == 'notag' then api.nvim_buf_set_lines(buf, r.line - 1, r.line, false, {}) end
@@ -292,7 +295,7 @@ function M.apply_filter(buf)
     if i > 1 then pcall(api.nvim_buf_set_extmark, buf, FILTER, sg.first - 1, 0, { virt_lines = { { { '', '' } } }, virt_lines_above = true }) end
   end
   if not st.unsorted then return end
-  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local lines = links.reveal(buf)
   local function hide(a, b) -- バッファの行 a..b（1始まり）
     if b >= a then pcall(api.nvim_buf_set_extmark, buf, FILTER, a - 1, 0, { end_row = b - 1, conceal_lines = '' }) end
   end
@@ -443,6 +446,7 @@ function M.open()
   local g = api.nvim_create_augroup('tsuzuri.go.' .. buf, { clear = true })
   local timer
   api.nvim_create_autocmd('BufWriteCmd', { group = g, buffer = buf, callback = function() M.save(buf) end })
+  api.nvim_create_autocmd('TextYankPost', { group = g, buffer = buf, callback = function() links.on_yank(buf) end })
   api.nvim_create_autocmd({ 'TextChanged', 'TextChangedI' }, { group = g, buffer = buf, callback = function()
     local st = M.state[buf]
     if not st or st.loading then return end

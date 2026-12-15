@@ -10,7 +10,9 @@ M.root = root
 function M.tmpdir()
   local base = vim.env.TMPDIR or '/tmp'
   local d = vim.fn.tempname()
-  d = base .. '/tsuzuri-test-' .. vim.fn.fnamemodify(d, ':t'):gsub('[^%w]', '')
+  -- 前の試験の残り（途中で止まった時など）と混ざらないよう、プロセスの番号も付けて、あれば空にする
+  d = base .. '/tsuzuri-test-' .. vim.uv.os_getpid() .. '-' .. vim.fn.fnamemodify(d, ':t'):gsub('[^%w]', '')
+  vim.fn.delete(d, 'rf')
   vim.fn.mkdir(d, 'p')
   return d
 end
@@ -44,6 +46,7 @@ function M.start(opts)
       XDG_CACHE_HOME = home .. '/cache',
       TSUZURI_NVIM = vim.env.TSUZURI_NVIM or (vim.fn.expand('~/.local/share/tsuzuri/nvim/v0.12.7/bin/nvim')),
       TERM = 'xterm-256color',
+      TSUZURI_IMAGES = opts.images or '0', -- 画像を描くかは試験ごとに決める（走らせている端末に左右されない）
       -- 本物の Konsole（試験を動かしている端末）に触らないように
       KONSOLE_DBUS_SERVICE = '', KONSOLE_DBUS_SESSION = '', KONSOLE_DBUS_WINDOW = '',
     },

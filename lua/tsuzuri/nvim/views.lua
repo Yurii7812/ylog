@@ -10,6 +10,8 @@ local api = vim.api
 local nav_hide
 local T = require('tsuzuri.nvim.i18n').t
 local ns = api.nvim_create_namespace('tsuzuri.views')
+local I = require('tsuzuri.nvim.i18n')
+local function I_f_count(n) return I.f('選んだもの %d', n) end
 
 -- 行の配列 rows = { {icon=種類|nil, text=, action=function|nil, mark1=bool} } を表示する
 local function show(name, rows, help, vopts)
@@ -125,7 +127,10 @@ end
 function M.open_index(vopts)
   local idx = store.refresh()
   local rows = { { text = '# Index', title = true }, { text = '' },
-    { icon = 'diary', text = T('日記'), action = M.open_diaries }, { text = '' } }
+    { icon = 'diary', text = T('日記'), action = M.open_diaries } }
+  -- 資料（gn で作ったもの）は、1つでもあるときだけ
+  if #idx:materials() > 0 then rows[#rows + 1] = { icon = 'note', text = T('資料'), action = M.open_materials } end
+  rows[#rows + 1] = { text = '' }
   for _, g in ipairs(idx:top_groups()) do
     rows[#rows + 1] = { icon = 'group', text = g.title, group = g.file, action = function() M.open_group(g.file) end }
   end
@@ -144,6 +149,21 @@ function M.open_diaries()
   api.nvim_win_set_cursor(0, { api.nvim_buf_line_count(buf), 0 })
 end
 
+--- 資料の一覧（gn で作ったノート。古い順。下ほど新しい）
+function M.open_materials()
+  local idx = store.refresh()
+  local rows = { { text = '# ' .. T('資料'), title = true },
+    { icon = 'parent', text = 'Index', action = M.open_index }, { text = '' } }
+  for _, n in ipairs(idx:materials()) do
+    local date = n.created:match('^%d%d%d%d(%d%d)(%d%d)')
+    local dim = date and ('  ' .. n.created:sub(5, 6) .. '/' .. n.created:sub(7, 8)) or nil
+    rows[#rows + 1] = { icon = 'note', text = n.title .. (dim or ''), dim = dim, action = open_note(n.file) }
+  end
+  local buf = show('materials', rows)
+  api.nvim_win_set_cursor(0, { api.nvim_buf_line_count(buf), 0 })
+  M.paint_focus(buf)
+end
+
 --- グループの画面: 親、小グループ（作った順）、文章（元の記述の時間の順）
 function M.open_group(gfile, vopts)
   local idx = store.refresh()
@@ -151,10 +171,10 @@ function M.open_group(gfile, vopts)
   if not g then return vim.notify(T('グループがありません'), vim.log.levels.WARN) end
   local rows = { { text = '# ' .. g.title, title = true } }
   if #g.parents == 0 then
-    rows[#rows + 1] = { icon = 'parent', text = 'Index', action = M.open_index }
+    rows[#rows + 1] = { icon = 'parent', text = 'Index', up = 'index', action = M.open_index }
   else
     for _, p in ipairs(g.parents) do
-      rows[#rows + 1] = { icon = 'parent', text = idx:path(p), action = function() M.open_group(p) end }
+      rows[#rows + 1] = { icon = 'parent', text = idx:path(p), up = p, action = function() M.open_group(p) end }
     end
   end
   local subs = idx:subgroups(gfile)
@@ -267,11 +287,40 @@ end
 
 ---------------------------------------------------------------------------
 -- 整理（Index・グループの画面で go）: t 入れる / T 外す / M 移す / X 解体 / r 改名 / C チェック
--- 文章自体は動かさず、所属（tag の行）だけを変える。V で複数の行を選べる。
+-- 文章自体は動かさず、所属（tag の行）だけを変える。
+-- Space で選ぶ（いくつでも）。選んだものは、Enter で下のグループへ・BS で上へ動いても残る（2026-12-15 利用者の要望）。
+-- 選んだものが無ければ、V の範囲かカーソルの行が対象。
 ---------------------------------------------------------------------------
-M.ORGANIZE_HELP = { 't 入れる', 'T 外す', 'M 移す', 'X 解体', 'r 改名', 'C チェック', 'q 終わる' }
-local I = require('tsuzuri.nvim.i18n')
+M.ORGANIZE_HELP = { 'Space 選ぶ', 't 入れる', 'T 外す', 'M 移す', 'X 解体', 'r 改名', 'C チェック', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
+-- 選んだもの: { {key, group=file | member=m, from=選んだ時のグループ（Index なら nil）, label} }
+M.picked = {}
+local pns = api.nvim_create_namespace('tsuzuri.views.picked')
 
+local function row_key(r)
+  if r.group then return 'g:' .. r.group end
+  if r.member then return 'm:' .. r.member.note.file .. ':' .. tostring(r.member.unit.line or r.member.unit.first or 0) end
+end
+
+local function picked_index(key)
+  for i, p in ipairs(M.picked) do if p.key == key then return i end end
+end
+
+--- 選んだ行に印を描く・下の説明に数を出す
+function M.paint_picked(buf)
+  api.nvim_buf_clear_namespace(buf, pns, 0, -1)
+  for i, r in ipairs(M.rows[buf] or {}) do
+    local k = row_key(r)
+    if k and picked_index(k) then
+      api.nvim_buf_set_extmark(buf, pns, i - 1, 0, { virt_text = { { icons.char('check') .. ' ', icons.hl('check') } }, virt_text_pos = 'inline' })
+    end
+  end
+  if M.organizing[buf] then
+    local help = vim.deepcopy(M.ORGANIZE_HELP)
+    if #M.picked > 0 then table.insert(help, 1, I_f_count(#M.picked)) end
+    vim.b[buf].tsuzuri_help = { n = help, v = help }
+    require('tsuzuri.nvim.help').update()
+  end
+end
 function M.organize_available(buf)
   return M.kind[buf] ~= nil
 end
@@ -285,10 +334,16 @@ local function reopen(buf, organize)
   M.paint_focus(api.nvim_get_current_buf())
 end
 
---- 選んだ行（V の範囲か、カーソルの行）。{ {group=file} | {member=m} }
+--- 対象の行: Space で選んだもの（ほかの階層で選んだものも）、無ければ V の範囲かカーソルの行。
+--- { {group=file} | {member=m}, from=元のグループ }
 local function selected_rows(buf)
   local a, b
   local mode = api.nvim_get_mode().mode
+  if #M.picked > 0 and not mode:match('^[vV\22]') then
+    local out = M.picked
+    M.picked = {}
+    return out
+  end
   if mode:match('^[vV\22]') then
     a, b = vim.fn.line('v'), vim.fn.line('.')
     if a > b then a, b = b, a end
@@ -297,9 +352,10 @@ local function selected_rows(buf)
     a = api.nvim_win_get_cursor(0)[1]; b = a
   end
   local out = {}
+  local from = M.kind[buf] ~= 'index' and M.kind[buf] or nil
   for i = a, b do
     local r = (M.rows[buf] or {})[i]
-    if r and (r.group or r.member) then out[#out + 1] = r end
+    if r and (r.group or r.member) then out[#out + 1] = { group = r.group, member = r.member, from = from } end
   end
   return out
 end
@@ -354,7 +410,7 @@ local function current_group(buf)
   return k ~= 'index' and k or nil
 end
 
-local ORG_KEYS = { 't', 'T', 'M', 'X', 'r', 'C', 'q' }
+local ORG_KEYS = { 't', 'T', 'M', 'X', 'r', 'C', 'q', '<Space>', '<CR>', '<BS>' }
 
 function M.organize(buf)
   reopen(buf, true)
@@ -375,9 +431,9 @@ function M.organize(buf)
     end, { prompt = '入れる先: ' })
   end, o)
   map({ 'n', 'x' }, 'T', function()
-    local g = current_group(buf)
-    if not g then return end
-    for _, r in ipairs(selected_rows(buf)) do take_out(r, g, nil) end
+    for _, r in ipairs(selected_rows(buf)) do
+      if r.from then take_out(r, r.from, nil) end
+    end
     done()
   end, o)
   map({ 'n', 'x' }, 'M', function()
@@ -386,7 +442,7 @@ function M.organize(buf)
     local g = current_group(buf)
     ops.pick_group(function(to)
       for _, r in ipairs(rows) do
-        if g then take_out(r, g, to) else put_in(r, to) end
+        if r.from then take_out(r, r.from, to) else put_in(r, to) end
       end
       done()
     end, { prompt = '移す先: ', base = g, exclude = g and { [g] = true } or nil })
@@ -427,8 +483,47 @@ function M.organize(buf)
       pcall(vim.keymap.del, 'n', k, { buffer = buf })
       pcall(vim.keymap.del, 'x', k, { buffer = buf })
     end
+    M.picked = {}
     reopen(buf, false)
   end, o)
+  -- Space: 選ぶ・やめる（次の行へ進む）
+  map('n', '<Space>', function()
+    local row = api.nvim_win_get_cursor(0)[1]
+    local r = (M.rows[buf] or {})[row]
+    local k = r and row_key(r)
+    if not k then return end
+    local i = picked_index(k)
+    if i then
+      table.remove(M.picked, i)
+    else
+      M.picked[#M.picked + 1] = { key = k, group = r.group, member = r.member,
+        from = M.kind[buf] ~= 'index' and M.kind[buf] or nil }
+    end
+    M.paint_picked(buf)
+    for n = row + 1, #(M.rows[buf] or {}) do
+      if (M.actions[buf] or {})[n] then api.nvim_win_set_cursor(0, { n, 0 }); break end
+    end
+    M.paint_focus(buf)
+  end, o)
+  -- 階層を動いても整理のまま（選んだものも残る）
+  local function go_to(target)
+    if target == 'index' then M.open_index({ organize = true }) else M.open_group(target, { organize = true }) end
+    M.organize(api.nvim_get_current_buf())
+  end
+  map('n', '<CR>', function()
+    local r = (M.rows[buf] or {})[api.nvim_win_get_cursor(0)[1]]
+    if not r then return end
+    if r.group then return go_to(r.group) end
+    if r.up then return go_to(r.up) end
+    if r.action then r.action() end
+  end, o)
+  map('n', '<BS>', function()
+    local k = M.kind[buf]
+    if k == 'index' then return end
+    local g = store.index.notes[k]
+    go_to(g and g.parents[1] or 'index')
+  end, o)
+  M.paint_picked(buf)
 end
 
 --- グループをなくす。中身（文章・小グループ）は1つ上のグループへ（一番上なら所属なしへ）。

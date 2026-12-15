@@ -19,6 +19,7 @@ M.list = {
   broken   = { char = '\u{f033a}', color = '#d06060' }, -- リンク切れ
   search   = { char = '\u{f0349}', color = GRAY },      -- 検索
   settings = { char = '\u{f08bb}', color = GRAY },      -- 設定
+  image    = { char = '\u{f0976}', color = GRAY },      -- 画像
 }
 
 function M.hl(kind) return 'TsuzuriIcon_' .. kind end

@@ -4,8 +4,6 @@
 -- 止まる所:
 --   本文のリンク・reply/tag の行（ファイルにあるもの）
 --   画面だけにあるもの（上へ・バックリンク）
-local rel = require('tsuzuri.core.rel')
-
 local M = {}
 local api = vim.api
 local ns = api.nvim_create_namespace('tsuzuri.focus')
@@ -35,19 +33,15 @@ end
 -- 止まる所
 ---------------------------------------------------------------------------
 local function real_stops(buf)
+  local links = require('tsuzuri.nvim.links')
+  links.hide(buf, true)
   local out = {}
   local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
-  for i, line in ipairs(lines) do
-    local r = rel.parse_line(line)
-    if r and r.kind == 'notag' then
-      -- 行き先が無いので止まらない
-    elseif r then
-      local s = line:find('[', 1, true)
-      out[#out + 1] = { row = i - 1, col = s, e = s + #r.text }
+  for _, m in ipairs(links.list(buf)) do
+    if m.d.whole then
+      out[#out + 1] = { row = m.row, col = 0, e = #(lines[m.row + 1] or ''), link = m }
     else
-      for _, l in ipairs(rel.links_in(line)) do
-        out[#out + 1] = { row = i - 1, col = l.text_s - 1, e = l.text_e }
-      end
+      out[#out + 1] = { row = m.row, col = m.col, e = m.end_col, link = m }
     end
   end
   return out

@@ -185,6 +185,14 @@ function M:diaries()
   return out
 end
 
+--- 資料（日記でもグループでもないノート。gn で作る）。古い順
+function M:materials()
+  local out = {}
+  for _, n in pairs(self.notes) do if n.kind == 'note' then out[#out + 1] = n end end
+  table.sort(out, function(a, b) return time_key(a) < time_key(b) end)
+  return out
+end
+
 --- 単位を探す（file と 見出しの名前。名前が nil ならノート自体）
 function M:find_unit(file, anchor)
   local n = self.notes[file]

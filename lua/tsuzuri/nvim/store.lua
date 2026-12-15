@@ -3,6 +3,7 @@
 -- 書き換えは変わった行だけに絞る（カーソルや Undo を乱さないため）。
 local fs = require('tsuzuri.nvim.fs')
 local Index = require('tsuzuri.core.index')
+local links = require('tsuzuri.nvim.links')
 
 local M = {}
 local api = vim.api
@@ -30,31 +31,25 @@ end
 
 function M.read(file)
   local b = M.buf_of(file)
-  if b then return api.nvim_buf_get_lines(b, 0, -1, false) end
+  if b then return links.reveal(b) end
   return fs.read(M.path(file))
 end
 
--- 変わった範囲だけをバッファに入れる
-local function patch_buffer(b, new)
-  local old = api.nvim_buf_get_lines(b, 0, -1, false)
-  local s = 1
-  while s <= #old and s <= #new and old[s] == new[s] do s = s + 1 end
-  if s > #old and s > #new then return false end
-  local eo, en = #old, #new
-  while eo >= s and en >= s and old[eo] == new[en] do eo = eo - 1; en = en - 1 end
-  local repl = {}
-  for i = s, en do repl[#repl + 1] = new[i] end
-  api.nvim_buf_set_lines(b, s - 1, eo, false, repl)
-  return true
+--- 開いているノートのバッファの中身（ファイルの形）
+function M.lines(buf) return links.reveal(buf) end
+
+--- バッファをファイルに書く（リンクの行き先を戻した形で）
+function M.write_buf(buf)
+  local name = api.nvim_buf_get_name(buf)
+  fs.write(name, links.reveal(buf))
+  vim.bo[buf].modified = false
 end
 
 --- ノート file の中身を lines にする。開いていればバッファを書き換えて保存、無ければファイルへ
 function M.write(file, lines)
   local b = M.buf_of(file)
   if b then
-    if patch_buffer(b, lines) then
-      api.nvim_buf_call(b, function() vim.cmd('silent! lockmarks noautocmd write') end)
-    end
+    if links.set(b, lines) then M.write_buf(b) end
   else
     fs.write(M.path(file), lines)
   end
@@ -77,7 +72,7 @@ function M.refresh()
   for _, b in ipairs(api.nvim_list_bufs()) do
     if api.nvim_buf_is_loaded(b) and vim.b[b].tsuzuri then
       local f = M.file_of_buf(b)
-      if f and vim.bo[b].modified then M.index:update(f, api.nvim_buf_get_lines(b, 0, -1, false)) end
+      if f and vim.bo[b].modified then M.index:update(f, links.reveal(b)) end
     end
   end
   return M.index

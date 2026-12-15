@@ -11,6 +11,7 @@ local store = require('tsuzuri.nvim.store')
 local ops = require('tsuzuri.nvim.ops')
 local views = require('tsuzuri.nvim.views')
 local nav = require('tsuzuri.nvim.nav')
+local links = require('tsuzuri.nvim.links')
 
 local M = {}
 local api = vim.api
@@ -45,8 +46,8 @@ function M.save(buf)
   saving = true
   local ok, err = pcall(function()
     local file, renames = ops.detect_renames(buf)
-    api.nvim_buf_call(buf, function() vim.cmd('silent! lockmarks noautocmd write') end)
-    store.index:update(file, api.nvim_buf_get_lines(buf, 0, -1, false))
+    store.write_buf(buf)
+    store.index:update(file, links.reveal(buf))
     for _, r in ipairs(renames or {}) do ops.rename_everywhere(file, r[1], r[2]) end
     local note = store.index.notes[file]
     if note and note.kind == 'group' then ops.retext_groups() end
@@ -95,7 +96,7 @@ end
 ---------------------------------------------------------------------------
 -- 区切り
 ---------------------------------------------------------------------------
-local function lines_of(buf) return api.nvim_buf_get_lines(buf, 0, -1, false) end
+local function lines_of(buf) return links.reveal(buf) end
 
 local function apply(buf, plan)
   api.nvim_buf_set_lines(buf, plan.after, plan.after, false, plan.insert)
@@ -270,6 +271,12 @@ local function setup_buffer(buf)
     group = g, buffer = buf,
     callback = function() vim.schedule(function() render.render(buf) end) end,
   })
+  -- コピーにはリンクの元の形を入れる・保存は元の形で（links.lua）
+  api.nvim_create_autocmd('TextYankPost', { group = g, buffer = buf, callback = function() links.on_yank(buf) end })
+  api.nvim_create_autocmd('BufWriteCmd', { group = g, buffer = buf, callback = function()
+    vim.bo[buf].modified = true
+    M.save(buf)
+  end })
   vim.keymap.set('n', '<CR>', function()
     if nav.open_focus() then return end
     if not ops.follow() then vim.cmd('normal! +') end
@@ -295,7 +302,7 @@ end
 ---------------------------------------------------------------------------
 function M.toggle_checkbox(first, last)
   local buf = api.nvim_get_current_buf()
-  local lines = api.nvim_buf_get_lines(buf, first - 1, last, false)
+  local lines = links.reveal(buf, first, last)
   local all_have = true
   for _, l in ipairs(lines) do
     if l:match('%S') and not l:match('^%s*[-*] %[[ xX]%] ') then all_have = false end
@@ -389,6 +396,10 @@ local function keys()
     require('tsuzuri.nvim.go').open()
   end, { desc = '整理' })
   map('n', 'gc', function() require('tsuzuri.nvim.thread').open() end, { desc = '連なり' })
+  map('n', 'gn', function() ops.new_material(nil) end, { desc = '資料' })
+  map('x', 'gn', ops.new_material_visual, { desc = '資料' })
+  map('n', 'gp', function() require('tsuzuri.nvim.images').paste(false) end, { desc = '貼り付け' })
+  map('n', 'gP', function() require('tsuzuri.nvim.images').paste(true) end, { desc = '上に貼り付け' })
   map('n', '<Esc>', function()
     if not require('tsuzuri.nvim.search').escape() then vim.cmd('nohlsearch') end
   end, { desc = '戻る' })
@@ -453,7 +464,29 @@ function M.start(opts)
   local g = api.nvim_create_augroup('tsuzuri', { clear = true })
   api.nvim_create_autocmd({ 'BufReadPost', 'BufNewFile', 'BufEnter' }, {
     group = g,
-    callback = function(ev) if in_vault(ev.buf) then setup_buffer(ev.buf) end end,
+    callback = function(ev)
+      if not in_vault(ev.buf) then return end
+      if ev.event == 'BufReadPost' then links.load(ev.buf) end
+      setup_buffer(ev.buf)
+    end,
+  })
+  -- 自分で書いたファイル（行き先を戻した形で書くので、Neovim からは外で変わったように見える）は読み直さない
+  api.nvim_create_autocmd('FileChangedShell', {
+    group = g,
+    callback = function(ev)
+      if not in_vault(ev.buf) or vim.v.fcs_reason ~= 'mtime' and vim.v.fcs_reason ~= 'changed' then
+        vim.v.fcs_choice = 'ask'
+        return
+      end
+      local now = fs.read(api.nvim_buf_get_name(ev.buf))
+      if now and table.concat(now, '\n') == table.concat(links.reveal(ev.buf), '\n') then
+        vim.v.fcs_choice = ''
+      elseif vim.bo[ev.buf].modified then
+        vim.v.fcs_choice = 'ask'
+      else
+        vim.v.fcs_choice = 'reload'
+      end
+    end,
   })
   api.nvim_create_autocmd('VimLeavePre', {
     group = g,
@@ -470,6 +503,7 @@ function M.start(opts)
     end,
   })
   help.setup()
+  require('tsuzuri.nvim.images').setup()
   local ok, err = M.use_vault(M.vault_path())
   if not ok then
     -- 二重起動: 何も開かず、知らせて終わる

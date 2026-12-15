@@ -135,6 +135,12 @@ t.eq(text.excerpt({ '自分の言葉で説明することによって理解が�
   '自分の言葉で説明することによって理解が深まるのではないか。', '40字以内の。で切る')
 t.eq(text.excerpt({ string.rep('あ', 50) }), string.rep('あ', 40) .. '…', '40字で切る')
 t.eq(text.excerpt({ '', '  ' }), '', '本文なし')
+t.eq(text.excerpt({ '[ああってかいた](a.md#ああってかいた)', 'aaa' }), 'aaa', 'リンクだけの行は飛ばす')
+t.eq(text.excerpt({ 'これは[本](b.md)の話' }), 'これは本の話', '文の中のリンクは名前だけ')
+t.eq(text.excerpt({ '[本](b.md)' }), '→ 本', 'リンクしか無い')
+t.eq(text.auto_name({ 'AI の答え。とても長い説明が続く', '二行目' }), 'AI の答え。', '自動の名前は最後の「。」まで')
+t.eq(text.auto_name({ '前置き、' .. string.rep('あ', 50) }), '前置き、', '「。」が無ければ「、」まで')
+t.eq(text.auto_name({ 'https://x.org/a 見た [本](b.md) の話。' }), '見た 本 の話。', 'URL とリンクの行き先は数えない')
 
 -- 日記
 local files = {}

@@ -38,7 +38,7 @@ local function today_lines()
   for f, n in pairs(idx.notes) do
     if n.kind == 'diary' and n.date == today() then
       local b = store.buf_of(f)
-      if b then return api.nvim_buf_get_lines(b, 0, -1, false), f end
+      if b then return require('tsuzuri.nvim.links').reveal(b), f end
       return store.read(f), f
     end
   end
