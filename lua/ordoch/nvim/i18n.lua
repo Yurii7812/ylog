@@ -49,6 +49,14 @@ local en = {
   ['済みが %d 件あります。外すなら yes: '] = '%d items are done. Type yes to turn the checklist off: ',
   ['%s を解体する？ 中身は 1 つ上へ戻る。yes: '] = 'Dissolve %s? Its contents move up one level. yes: ',
   ['移す先: '] = 'Move to: ', ['入れる先: '] = 'Add to: ',
+  ['言語'] = 'Language', ['操作説明'] = 'Key hints', ['同期'] = 'Sync', ['バックアップ・復元'] = 'Backup & restore',
+  ['全表示'] = 'Full', ['簡易表示'] = 'Short', ['非表示'] = 'Off',
+  ['j/k 選ぶ'] = 'j/k select', ['←→ 変える'] = '←→ change', ['Enter 開く・決める'] = 'Enter open/choose', ['q 閉じる'] = 'q close',
+  ['BS 設定へ'] = 'BS settings', ['gq やめる'] = 'gq stop', ['Enter 次へ'] = 'Enter next', ['Enter 始める'] = 'Enter begin',
+  [':q 終わる'] = ':q quit', ['gh 設定'] = 'gh settings', ['? 操作説明'] = '? all keys', ['? 続き'] = '? more',
+  ['Ctrl+K 区切り'] = 'Ctrl+K block',
+  ['この端末では ORDOCH から文字の大きさを変えられません。端末の設定で変えてください（Ctrl++ / Ctrl+- で変わる端末が多いです）'] = 'This terminal cannot be resized from ORDOCH. Use the terminal\'s settings (Ctrl++ / Ctrl+- in most terminals)',
+  ['外でも同じ所が書き換えられていました。書いている方を残し、外の版は gh → バックアップ・復元 → 合わせられなかった文章 にあります'] = 'The same text was also changed outside. Your version is kept; the other is in gh → Backup & restore → Conflicts',
 }
 
 function M.lang()

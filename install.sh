@@ -94,6 +94,7 @@ fi
 
 # 4. 起動コマンド
 ln -sf "$base/app/bin/ordoch" "$bindir/ordoch"
+ln -sf "$base/app/bin/ordoch-mcp" "$bindir/ordoch-mcp"
 # 前の名前のコマンドがあれば、ORDOCH を起動するものに置き換える
 if [ -L "$bindir/tsuzuri" ]; then
   ln -sf "$base/app/bin/tsuzuri" "$bindir/tsuzuri"

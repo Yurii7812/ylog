@@ -1,0 +1,20 @@
+#!/bin/sh
+# ORDOCH の MCP サーバー（AI がノートを使うための入口）。
+#   ordoch-mcp           標準入出力（Claude Desktop・Claude Code などが起動する）
+#   ordoch-mcp --http    このパソコンの中の HTTP（ORDOCH が起動している間、ORDOCH が動かす）
+#   ordoch-mcp --check   つながるか確かめる
+set -e
+self=$(readlink -f "$0")
+root=$(dirname "$(dirname "$self")")
+NVIM_VERSION=v0.12.7
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+nvim=${ORDOCH_NVIM:-${TSUZURI_NVIM:-$data/ordoch/nvim/$NVIM_VERSION/bin/nvim}}
+[ -x "$nvim" ] || [ -n "$ORDOCH_NVIM$TSUZURI_NVIM" ] || nvim=$data/tsuzuri/nvim/$NVIM_VERSION/bin/nvim
+if [ ! -x "$nvim" ]; then
+  echo "ordoch-mcp: Neovim ($NVIM_VERSION) が見つかりません: $nvim" >&2
+  exit 1
+fi
+[ -n "$ORDOCH_VAULT" ] || [ -z "$TSUZURI_VAULT" ] || export ORDOCH_VAULT="$TSUZURI_VAULT"
+export NVIM_APPNAME=ordoch
+export ORDOCH_ROOT="$root"
+exec "$nvim" --headless -l "$root/lua/ordoch/mcp_server.lua" "$@"

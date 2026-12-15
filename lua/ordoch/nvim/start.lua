@@ -142,6 +142,8 @@ local function menu(name, header, items, opts)
     local it = cur_item()
     if it.left then it.left() end
   end
+  vim.keymap.set('n', 'G', function() idx = #items; build() end, o)
+  vim.keymap.set('n', 'gg', function() idx = 1; build() end, o)
   vim.keymap.set('n', '<CR>', function() local it = cur_item(); if it.action then it.action() end end, o)
   vim.keymap.set('n', '<Right>', right, o)
   vim.keymap.set('n', 'l', right, o)
@@ -373,6 +375,13 @@ function M.settings(select)
         'Learn ORDOCH and structured journaling by doing it in practice notes. Your real notes are not touched. You can stop and continue later. Enter to start, continue or pick a lesson.'),
       action = function() M.tutorial_screen() end },
   }
+  -- 詳しい画面から BS で戻った時に、元の項目を選んだ所へ
+  for i, it in ipairs(items) do
+    if it.action then
+      local a = it.action
+      it.action = function() M.ret = i; a() end
+    end
+  end
   menu('settings', { T('設定'), brand.name .. ' — ' .. brand.motto }, items, {
     select = select,
     help = SETTINGS_HELP,
@@ -387,7 +396,7 @@ local function sub(name, header, items, select)
     help = SUB_HELP,
     keys = {
       q = close_settings, ['<Esc>'] = close_settings, gh = close_settings,
-      ['<BS>'] = function() M.settings() end,
+      ['<BS>'] = function() M.settings(M.ret) end,
     },
   })
 end

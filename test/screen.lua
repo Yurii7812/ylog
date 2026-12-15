@@ -30,7 +30,7 @@ end
 --- 起動する。opts.cols, opts.rows, opts.vault, opts.files = { [名前] = 行の配列 }, opts.args
 function M.start(opts)
   opts = opts or {}
-  local home = M.tmpdir()
+  local home = opts.home or M.tmpdir()
   local vault = opts.vault or (home .. '/vault')
   vim.fn.mkdir(vault, 'p')
   for name, lines in pairs(opts.files or {}) do
@@ -38,7 +38,7 @@ function M.start(opts)
   end
   -- 設定: 試験では起動画面・チュートリアルを飛ばして今日の日記から（opts.settings で変えられる）
   local conf = vim.tbl_extend('force', { welcome_done = true, tutorial_done = true, help = 'short' }, opts.settings or {})
-  if not opts.no_settings then
+  if not opts.no_settings and not opts.keep_settings then
     vim.fn.mkdir(home .. '/config/ordoch', 'p')
     vim.fn.writefile({ vim.json.encode(conf) }, home .. '/config/ordoch/settings.json')
   end
@@ -50,6 +50,7 @@ function M.start(opts)
   for _, a in ipairs(opts.args or {}) do cmd[#cmd + 1] = a end
   local env = {
       ORDOCH_VAULT = vault,
+      HOME = home, -- 本物の ~/tsuzuri-notes などを見ないように
       XDG_CONFIG_HOME = home .. '/config',
       XDG_DATA_HOME = home .. '/data',
       XDG_STATE_HOME = home .. '/state',
@@ -135,11 +136,12 @@ function M:eval(expr)
   return r
 end
 
-function M:stop()
+--- 終わる。keep なら置き場を残す（起動し直す試験のため）
+function M:stop(keep)
   pcall(vim.fn.chansend, self.job, vim.api.nvim_replace_termcodes('<Esc>:qa<CR>', true, false, true))
-  vim.wait(500, function() return vim.fn.jobwait({ self.job }, 0)[1] ~= -1 end)
+  vim.wait(2000, function() return vim.fn.jobwait({ self.job }, 0)[1] ~= -1 end)
   pcall(vim.fn.jobstop, self.job)
-  vim.fn.delete(self.home, 'rf')
+  if not keep then vim.fn.delete(self.home, 'rf') end
 end
 
 return M

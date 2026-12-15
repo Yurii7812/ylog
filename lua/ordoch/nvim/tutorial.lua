@@ -331,8 +331,11 @@ local function use_practice(fresh)
     local name = api.nvim_buf_get_name(b)
     if app.vault and vim.startswith(name, app.vault .. '/') then app.save(b); pcall(api.nvim_buf_delete, b, { force = true }) end
   end
-  -- 練習用に切り替える（本物のロックは持ったまま）
+  -- 練習用に切り替える（本物のロックは持ったまま。同期・MCP は練習のノートに触らないよう止める）
+  require('ordoch.nvim.sync').paused = true
+  require('ordoch.nvim.mcp').paused = true
   app.vault = vault
+  app.base = {}
   store.setup(vault)
   store.index:refresh()
 end
@@ -342,6 +345,8 @@ local function use_real()
   if not S or app.vault == S.real_vault then return end
   local ok, err = app.use_vault(S.real_vault, { keep_lock = true })
   if not ok then vim.notify(err, vim.log.levels.WARN) end
+  require('ordoch.nvim.sync').paused = false
+  require('ordoch.nvim.mcp').paused = false
 end
 
 ---------------------------------------------------------------------------
@@ -412,11 +417,12 @@ local function setup_screen(st)
   local list = {}
   for _, it in ipairs(items) do
     if it then
-      it.desc = it.desc or L(st.ja, st.en)
       list[#list + 1] = it
     end
   end
-  start.menu('tutorial-setup-' .. S.step, { title_of(st), L('チュートリアル ', 'Tutorial ') .. S.step .. '/' .. #steps .. '  ' .. L(CH[st.ch][1], CH[st.ch][2]) }, list, {
+  local header = { title_of(st), L('チュートリアル ', 'Tutorial ') .. S.step .. '/' .. #steps .. '  ' .. L(CH[st.ch][1], CH[st.ch][2]), '' }
+  for _, l in ipairs(start.wrap_text(L(st.ja, st.en), math.max(api.nvim_win_get_width(0) - 6, 20))) do header[#header + 1] = l end
+  start.menu('tutorial-setup-' .. S.step, header, list, {
     help = { 'j/k 選ぶ', 'Enter 決める', '←→ 変える', 'gq やめる' },
   })
 end

@@ -552,11 +552,9 @@ function M.dissolve(gfile)
       end
     end
   end
-  local trash = store.meta_dir() .. '/trash'
-  vim.fn.mkdir(trash, 'p')
   local b = vim.fn.bufnr(store.path(gfile))
   if b ~= -1 then pcall(api.nvim_buf_delete, b, { force = true }) end
-  os.rename(store.path(gfile), trash .. '/' .. gfile)
+  require('ordoch.nvim.backup').to_trash(gfile)
   store.refresh()
 end
 

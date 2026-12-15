@@ -11,6 +11,9 @@ M.defaults = {
   tutorial_done = false,      -- チュートリアルを最後まで終えたか（終えるまで true にしない）
   tutorial_step = 0,          -- チュートリアルの次の段階（0 はまだ始めていない）
   tutorial_paused = false,    -- gq でやめた（次の起動では自動で続けない）
+  sync = {},                  -- 同期（この端末だけの設定）: mode = off/folder/rclone, folder, remote, interval
+  mcp = {},                   -- MCP: mode = off/local/remote, perm = read/journal/organize, port, domain
+  backup = {},                -- バックアップ: keep_days（ノート全体の控えを残す日数）, history（前の版を残すか）
 }
 
 M.values = vim.deepcopy(M.defaults)

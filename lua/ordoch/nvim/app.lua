@@ -47,9 +47,24 @@ function M.save(buf)
   if saving or not api.nvim_buf_is_valid(buf) or not in_vault(buf) or not vim.bo[buf].modified then return end
   saving = true
   local ok, err = pcall(function()
+    -- 開いた後で、外（AI・同期・外のエディタ）でもファイルが変わっていたら、上書きせずに先に合わせる
+    local disk = fs.read(api.nvim_buf_get_name(buf))
+    if disk and M.base[buf] and table.concat(disk, '\n') ~= M.base[buf]
+      and table.concat(disk, '\n') ~= table.concat(links.reveal(buf), '\n') then
+      local merge = require('ordoch.core.merge')
+      local merged, mok = merge.merge3(vim.split(M.base[buf], '\n', { plain = true }), links.reveal(buf), disk)
+      if mok then links.set(buf, merged)
+      else
+        require('ordoch.nvim.backup').save_conflict(store.file_of_buf(buf), disk, 'outside')
+        vim.notify(require('ordoch.nvim.i18n').t('外でも同じ所が書き換えられていました。書いている方を残し、外の版は gh → バックアップ・復元 → 合わせられなかった文章 にあります'), vim.log.levels.WARN)
+      end
+    end
     local file, renames, title = ops.detect_renames(buf)
     store.write_buf(buf)
-    store.index:update(file, links.reveal(buf))
+    local now = links.reveal(buf)
+    M.base[buf] = table.concat(now, '\n')
+    store.index:update(file, now)
+    require('ordoch.nvim.backup').keep_version(file, now)
     for _, r in ipairs(renames or {}) do ops.rename_everywhere(file, r[1], r[2]) end
     if title then ops.retitle_everywhere(file, title[1], title[2]) end
     local note = store.index.notes[file]
@@ -95,6 +110,27 @@ function M.check_diary_date(buf, file, note)
       return
     end
   end
+end
+
+--- 開いて書いている途中のノートが、外でも変わった時。最後に保存した形を元に、3方向で合わせる。
+--- 合わせられない所があれば、書いている方を残し、外の版は「合わせられなかった文章」に残す
+M.base = {}
+function M.merge_outside(buf, disk)
+  if not api.nvim_buf_is_valid(buf) then return end
+  local merge = require('ordoch.core.merge')
+  local base = vim.split(M.base[buf] or '', '\n', { plain = true })
+  local mine = links.reveal(buf)
+  local merged, ok = merge.merge3(base, mine, disk)
+  local file = store.file_of_buf(buf)
+  if ok then
+    links.set(buf, merged)
+  else
+    require('ordoch.nvim.backup').save_conflict(file, disk, 'outside')
+    vim.notify(require('ordoch.nvim.i18n').t('外でも同じ所が書き換えられていました。書いている方を残し、外の版は gh → バックアップ・復元 → 合わせられなかった文章 にあります'), vim.log.levels.WARN)
+  end
+  M.base[buf] = table.concat(disk, '\n')
+  vim.bo[buf].modified = true
+  vim.defer_fn(function() M.save(buf) end, 1000)
 end
 
 -- ほかに見えているノートを描き直す（バックリンクなどが変わるため）
@@ -472,7 +508,7 @@ function M.use_vault(path, opts)
   -- 前の名前（tsuzuri）の管理フォルダを引き継ぐ
   local mok, merr = require('ordoch.nvim.migrate').vault(path)
   if not mok then return false, merr end
-  if not opts.nolock then
+  if not opts.nolock and not opts.keep_lock then
     local ok = lock.acquire(path)
     if not ok then return false, require('ordoch.nvim.i18n').f('ほかの %s がこのノートを開いています', require('ordoch.nvim.brand').name) end
   end
@@ -487,6 +523,7 @@ function M.use_vault(path, opts)
   end
   if opts.nolock then lock.release() end
   M.vault = path
+  M.base = {}
   store.setup(M.vault)
   store.index:refresh()
   return true
@@ -520,7 +557,10 @@ function M.start(opts)
     group = g,
     callback = function(ev)
       if not in_vault(ev.buf) then return end
-      if ev.event == 'BufReadPost' then links.load(ev.buf) end
+      if ev.event == 'BufReadPost' then
+        links.load(ev.buf)
+        M.base[ev.buf] = table.concat(links.reveal(ev.buf), '\n')
+      end
       setup_buffer(ev.buf)
     end,
   })
@@ -536,7 +576,10 @@ function M.start(opts)
       if now and table.concat(now, '\n') == table.concat(links.reveal(ev.buf), '\n') then
         vim.v.fcs_choice = ''
       elseif vim.bo[ev.buf].modified then
-        vim.v.fcs_choice = 'ask'
+        -- 書いている途中で、外（同期・外のエディタ・MCP）でも変わった: 聞かずに3方向で合わせる。書いている文章は消さない
+        vim.v.fcs_choice = ''
+        local buf = ev.buf
+        vim.schedule(function() M.merge_outside(buf, now or {}) end)
       else
         vim.v.fcs_choice = 'reload'
       end
@@ -570,6 +613,10 @@ function M.start(opts)
     M.vault = nil
     return require('ordoch.nvim.start').blocked(err)
   end
+  -- 同期・バックアップ・MCP（どれも使わない設定なら何もしない）
+  require('ordoch.nvim.sync').start()
+  require('ordoch.nvim.backup').start()
+  require('ordoch.nvim.mcp').start()
   if settings.get('font_size') > 0 then
     vim.schedule(function() require('ordoch.nvim.start').apply_font(settings.get('font_size')) end)
   end

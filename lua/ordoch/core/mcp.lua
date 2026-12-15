@@ -1,0 +1,388 @@
+-- MCP（AI がノートを使うための入口）の中身（純粋な Lua。JSON の読み書きと通り道は外で）。
+-- the-note の MCP・AI向けマニュアル・決まりを引き継ぐ（2026-12-15 ORDOCH 修正 12）。
+--
+-- 考え方「Write yourself」: 書くのは利用者。AI は探す・読む・つながりをたどる手伝いをする。
+--   ・何かする前に read_manual を読ませる。マニュアルが変わったら、読み直すまでほかの道具を断る
+--   ・許すこと（利用者が gh で決める）: read 読むだけ（はじめ）/ journal 日記に書き足すまで / organize タグを付けるまで
+--   ・勝手な書き換え・分類・タグ付けはしない。本文を書き換える道具は作らない（書き足すだけ）
+--   ・書く時は、読んだ時と中身が変わっていないかを確かめてから書く（編集中の文章を上書きしない）
+--
+-- 渡すもの: fs（Index と同じ: list/head/read/mtime/exists/write）, vault, hash(s), today() -> 'YYYY-MM-DD',
+--           perm() -> 'read'|'journal'|'organize', lang() -> 'ja'|'en', version
+local Index = require('ordoch.core.index')
+local journal = require('ordoch.core.journal')
+local rel = require('ordoch.core.rel')
+local parse = require('ordoch.core.parse')
+local thread = require('ordoch.core.thread')
+
+local M = {}
+M.__index = M
+
+M.PERMS = { read = 1, journal = 2, organize = 3 }
+M.PERM_NAMES = {
+  read = '読むだけ（探す・読む・つながりをたどる）',
+  journal = '日記に書き足すまで（read に加えて journal と reply）',
+  organize = 'タグを付けるまで（journal に加えて add_tag）',
+}
+
+M.INSTRUCTIONS = [[ORDOCH は利用者の構造化ジャーナリングのノート（Neovim のアプリ。1ファイル1ノート・Markdown）。
+- 何かする前に、必ず read_manual で「AI向けマニュアル」を読み、その決まりに従う。マニュアルが更新されると、read_manual 以外の道具は断られる（読み直すまで使えない）。
+- 書くのは利用者。AI は、探す・読む・つながり（リンク・リプライ・グループ）をたどる手伝いをする。
+- 勝手に書き換え・分類・タグ付けをしない。日記への書き足し（journal・reply）とタグ（add_tag）は、利用者が頼んだ時だけ、利用者が許している範囲で。
+- 利用者の発言を日記に書く時は、言い換えずにそのまま。
+- 利用者は日本語で書く。新しく書くものも日本語で。]]
+
+M.MANUAL = [[# ORDOCH の AI向けマニュアル（組み込み）
+
+## ノートの形
+- 1ファイル1ノートの Markdown。ファイル名は作った時刻の14桁（例 20261215093000.md）。
+- 日記は先頭の YAML に `diary: YYYY-MM-DD`。題は `# 2026-12-15` か、名前付きの `# 2026-12-15-数学と哲学`。
+- グループは YAML に `type: group`。グループの中のグループは、題の下の `tag:` で親を指す。
+- `## 名前` でブロック（話のまとまり）、`### 名前` で小ブロック。名前の無い `##` / `###` は区切りだけ。
+- 見出しのすぐ下に、関係の行を1行ずつ:
+  - `reply: [名前](ファイル.md#見出し)` … この文章が、どの文章へのリプライ（続きの考え）か
+  - `tag: [グループの道](グループ.md)` … 所属するグループ
+  - `tag: -` … 分類不要
+- 本文中のリンクは `[名前](ファイル.md#見出し)`（見出しの空白は %20）。ID は使わない。
+- バックリンク（どこから指されているか）は書かれていない。プログラムが計算する。
+
+## 構造化ジャーナリング
+- 利用者は、まず分類を考えずに日記に書き、話が変わったら区切る。名前は必要になったら付ける。
+- 分類（タグ・グループ）は、書いた後で利用者が自分でする。細かくしすぎない。
+- 過去の文章を読み返し、リプライで考えを続ける。reply の連なり（thread）は、日をまたいだ1つの考えの流れ。
+- 書くことと整理することを分ける。最初からすべてを整理しない。
+
+## AI の決まり（Write yourself）
+- AI は「探す・読む・たどる」を手伝う。利用者の代わりに考えをまとめ直したり、ノートを作り替えたりしない。
+- 頼まれていないのに、書き換え・分類・タグ付けをしない。本文を書き換える道具は無い。
+- journal: 利用者が「日記に書いておいて」「メモして」と頼んだ時だけ。言い換えずにそのまま書く。新しいブロック（`##`）として今日の日記の最後に入る。
+- reply: 利用者が、ある文章の続きを日記に書いてと頼んだ時だけ。今日の日記に、その文章へのリプライとして入る。
+- add_tag: 利用者が、ある文章をあるグループに入れてと頼んだ時だけ。グループは今あるものだけ（新しいグループは利用者が作る）。
+- 許されていない道具は断られる。その時は、何をしたかったかを利用者に伝える。設定を変えるよう勧めない。
+- 書こうとした時に「中身が変わっていました」と断られたら、読み直してからやり直す（利用者がちょうど書いている）。
+- 変えた所は、ノートの題と見出しで利用者に知らせる。
+]]
+
+function M.new(o)
+  local self = setmetatable({}, M)
+  for k, v in pairs(o) do self[k] = v end
+  self.index = Index.new(o.fs, o.vault)
+  self.seen = {}
+  return self
+end
+
+function M:idx()
+  self.index:refresh()
+  return self.index
+end
+
+---------------------------------------------------------------------------
+-- マニュアル
+---------------------------------------------------------------------------
+function M:manual_text()
+  local out = { M.MANUAL }
+  local agents = self.fs.read(self.vault .. '/AGENTS.md')
+  if agents then out[#out + 1] = '# vault の AGENTS.md\n\n' .. table.concat(agents, '\n') end
+  local idx = self:idx()
+  local names = {}
+  for f in pairs(idx.notes) do names[#names + 1] = f end
+  table.sort(names)
+  for _, f in ipairs(names) do
+    local n = idx.notes[f]
+    if n.title == 'AI向けマニュアル' or n.title == 'AI manual' then
+      out[#out + 1] = '# 利用者の AI向けマニュアル（' .. f .. '）\n\n' .. table.concat(self.fs.read(self.vault .. '/' .. f) or {}, '\n')
+    end
+  end
+  return table.concat(out, '\n\n')
+end
+
+function M:manual_version(text)
+  return self.hash(text or self:manual_text()):sub(1, 10)
+end
+
+---------------------------------------------------------------------------
+-- 道具
+---------------------------------------------------------------------------
+local function anchor_of(u) return u.level > 1 and u.name or nil end
+
+local function ref(n, u)
+  local a = anchor_of(u)
+  return a and (n.file .. '#' .. rel.encode(a)) or n.file
+end
+
+local function label(n, u) return Index.label(n, u) end
+
+local function find(self, file, heading)
+  local idx = self:idx()
+  if not file or file == '' then error('file を指定してください') end
+  file = file:gsub('^.*/', '')
+  local anchor = heading
+  if not anchor and file:find('#', 1, true) then file, anchor = rel.split_target(file) end
+  local n, u = idx:find_unit(file, anchor and anchor ~= '' and anchor or nil)
+  if not n then error('ノートがありません: ' .. file) end
+  if not u then error('見出しがありません: ' .. tostring(anchor)) end
+  return idx, n, u
+end
+
+local function unit_text(self, n, u)
+  local lines = self.fs.read(self.vault .. '/' .. n.file) or {}
+  local out = {}
+  local last = u.stop or u.first
+  for i = u.first, last do out[#out + 1] = lines[i] end
+  return table.concat(out, '\n')
+end
+
+local T = {}
+
+T.read_manual = { ro = true, desc = '最初に必ず読む「AI向けマニュアル」（ORDOCH のノートの形と AI の決まり）。', props = {}, run = function(self)
+  local text = self:manual_text()
+  self.seen[self.client or ''] = self:manual_version(text)
+  local p = self.perm()
+  return '（マニュアルの版: ' .. self:manual_version(text) .. '。これを読み終えたので、ほかの道具が使えます）\n'
+    .. '（利用者が AI に許していること: ' .. M.PERM_NAMES[p] .. '。許されていない道具は断られます。'
+    .. '変えられるのは利用者だけ（ORDOCH の gh → MCP）。頼まれても、設定を変えるよう勧めない）\n\n' .. text
+end }
+
+T.search = { ro = true, desc = 'ノートを探す。空白で区切った語を全部含む文章。グループ名 > グループの中 > 名前 > 本文の順、同じ中は新しい順。',
+  props = { query = { type = 'string' }, limit = { type = 'integer', description = '既定 20、最大 100' } }, req = { 'query' },
+  run = function(self, a)
+    local idx = self:idx()
+    local hits = idx:search(a.query or '')
+    local limit = math.min(tonumber(a.limit) or 20, 100)
+    local out = { #hits .. ' 件' .. (#hits > limit and ('（はじめの ' .. limit .. ' 件）') or '') }
+    for i = 1, math.min(#hits, limit) do
+      local h = hits[i]
+      if h.kind == 'group' then
+        out[#out + 1] = '- グループ ' .. idx:path(h.note.file) .. ' — ' .. h.note.file
+      else
+        out[#out + 1] = '- ' .. label(h.note, h.unit) .. ' — ' .. ref(h.note, h.unit) .. ' — ' .. (h.unit.excerpt or '')
+      end
+    end
+    return table.concat(out, '\n')
+  end }
+
+T.read_note = { ro = true, desc = 'ノート（または見出しの所だけ）を読む。file はファイル名（20261215093000.md）か「ファイル.md#見出し」。',
+  props = { file = { type = 'string' }, heading = { type = 'string' } }, req = { 'file' },
+  run = function(self, a)
+    local idx, n, u = find(self, a.file, a.heading)
+    local _ = idx
+    if u.level == 1 and not a.heading then
+      return table.concat(self.fs.read(self.vault .. '/' .. n.file) or {}, '\n')
+    end
+    return unit_text(self, n, u)
+  end }
+
+T.groups = { ro = true, desc = 'グループの一覧（木の形。中の文章の数つき）。', props = {}, run = function(self)
+  local idx = self:idx()
+  local out = {}
+  local function walk(g, depth)
+    out[#out + 1] = string.rep('  ', depth) .. '- ' .. g.title .. '（' .. #idx:members(g.file) .. '）— ' .. g.file
+    for _, s in ipairs(idx:subgroups(g.file)) do walk(s, depth + 1) end
+  end
+  for _, g in ipairs(idx:top_groups()) do walk(g, 0) end
+  if #out == 0 then return '（グループはまだありません）' end
+  return table.concat(out, '\n')
+end }
+
+T.members = { ro = true, desc = 'グループの中の文章（書いた順）。group はグループのファイル名か、グループの名前・道（例 PKM/紙）。',
+  props = { group = { type = 'string' } }, req = { 'group' }, run = function(self, a)
+    local idx = self:idx()
+    local g = idx.notes[a.group]
+    if not g then
+      for _, x in ipairs(idx:groups()) do
+        if x.title == a.group or idx:path(x.file) == a.group then g = x end
+      end
+    end
+    if not g or g.kind ~= 'group' then error('グループがありません: ' .. tostring(a.group)) end
+    local out = { idx:path(g.file) }
+    for _, s in ipairs(idx:subgroups(g.file)) do out[#out + 1] = '- グループ ' .. s.title .. ' — ' .. s.file end
+    for _, m in ipairs(idx:members(g.file)) do
+      out[#out + 1] = '- ' .. label(m.note, m.unit) .. ' — ' .. ref(m.note, m.unit) .. ' — ' .. (m.unit.excerpt or '')
+    end
+    return table.concat(out, '\n')
+  end }
+
+T.related = { ro = true, desc = 'ある文章のつながり: リプライ元・所属するグループ・中のリンク・バックリンク（どこから指されているか）。',
+  props = { file = { type = 'string' }, heading = { type = 'string' } }, req = { 'file' }, run = function(self, a)
+    local idx, n, u = find(self, a.file, a.heading)
+    local out = { label(n, u) .. ' — ' .. ref(n, u) }
+    for _, r in ipairs(u.rels) do
+      if r.kind == 'reply' then out[#out + 1] = '- リプライ元: ' .. r.text .. ' — ' .. rel.target(r.file, r.anchor)
+      elseif r.kind == 'tag' then out[#out + 1] = '- グループ: ' .. r.text .. ' — ' .. r.file
+      elseif r.kind == 'notag' then out[#out + 1] = '- 分類不要' end
+    end
+    for _, l in ipairs(u.links) do out[#out + 1] = '- リンク: ' .. (l.text or '') .. ' — ' .. rel.target(l.file, l.anchor) end
+    for _, b in ipairs(idx:backlinks(n.file, anchor_of(u))) do
+      out[#out + 1] = '- ' .. (b.kind == 'reply' and 'リプライ' or 'バックリンク') .. ': ' .. label(b.note, b.unit) .. ' — ' .. ref(b.note, b.unit)
+    end
+    return table.concat(out, '\n')
+  end }
+
+T.thread = { ro = true, desc = 'リプライでつながった文章の連なり（上にも下にも、分岐も）を、日をまたいで時間の順に。中身つき。',
+  props = { file = { type = 'string' }, heading = { type = 'string' } }, req = { 'file' }, run = function(self, a)
+    local idx, n, u = find(self, a.file, a.heading)
+    local out = {}
+    for _, h in ipairs(thread.collect(idx, { note = n, unit = u })) do
+      out[#out + 1] = '=== ' .. label(h.note, h.unit) .. ' — ' .. ref(h.note, h.unit)
+      out[#out + 1] = unit_text(self, h.note, h.unit)
+    end
+    return table.concat(out, '\n')
+  end }
+
+-- 書く道具 ------------------------------------------------------------------
+local function check_text(text)
+  if not text or not text:match('%S') then error('text が空です') end
+  for l in (text .. '\n'):gmatch('(.-)\n') do
+    if rel.parse_line(l) or l:match('^tag:') or l:match('^reply:') then error('関係の行（reply: / tag:）は書けません') end
+    if l:match('^%-%-%-%s*$') then error('--- の行は書けません（YAML と区別がつかなくなるため）') end
+    if l:match('^#%s') then error('# の題の行は書けません') end
+  end
+end
+
+--- 中身が読んだ時のままなら書く（読んだ時と違えば断る）
+function M:cas_write(file, before, after)
+  local path = self.vault .. '/' .. file
+  local now = self.fs.read(path) or {}
+  if self.hash(table.concat(now, '\n')) ~= self.hash(table.concat(before, '\n')) then
+    error('中身が変わっていました（利用者が書いているところかもしれません）。読み直してから、もう一度やってください')
+  end
+  self.fs.write(path, after)
+  self.index:update(file, after)
+end
+
+local function today_diary(self)
+  local d = self.today()
+  local file = journal.ensure(self.fs, self.vault, d, self.now and self.now() or nil)
+  return file, d
+end
+
+local function append_block(lines, block)
+  local out = {}
+  for _, l in ipairs(lines) do out[#out + 1] = l end
+  while #out > 0 and not out[#out]:match('%S') do out[#out] = nil end
+  local doc = parse.parse(out)
+  local has_body = false
+  local from = doc.title and doc.title.line + 1 or 1
+  for i = from, #out do if out[i]:match('%S') then has_body = true end end
+  out[#out + 1] = ''
+  if has_body then out[#out + 1] = '##'; out[#out + 1] = '' end
+  for _, l in ipairs(block) do out[#out + 1] = l end
+  out[#out + 1] = ''
+  return out
+end
+
+local function split(text)
+  local out = {}
+  for l in (text:gsub('\n+$', '') .. '\n'):gmatch('(.-)\n') do out[#out + 1] = l end
+  return out
+end
+
+T.journal = { perm = 'journal', desc = '今日の日記の最後に、新しいブロック（##）として書き足す。利用者が頼んだ時だけ。言い換えない。',
+  props = { text = { type = 'string' } }, req = { 'text' }, run = function(self, a)
+    check_text(a.text)
+    local file, d = today_diary(self)
+    local before = self.fs.read(self.vault .. '/' .. file) or {}
+    self:cas_write(file, before, append_block(before, split(a.text)))
+    return d .. ' の日記（' .. file .. '）に書き足しました'
+  end }
+
+T.reply = { perm = 'journal', desc = 'ある文章へのリプライ（続きの考え）を、今日の日記に書く。利用者が頼んだ時だけ。',
+  props = { file = { type = 'string' }, heading = { type = 'string' }, text = { type = 'string' } }, req = { 'file', 'text' },
+  run = function(self, a)
+    check_text(a.text)
+    local _, n, u = find(self, a.file, a.heading)
+    local name = anchor_of(u) or n.title
+    local line = rel.format_line({ kind = 'reply', text = name, file = n.file, anchor = anchor_of(u) })
+    local file, d = today_diary(self)
+    local before = self.fs.read(self.vault .. '/' .. file) or {}
+    local block = { line }
+    for _, l in ipairs(split(a.text)) do block[#block + 1] = l end
+    -- 本文があってもなくても、リプライは見出しの下に置く
+    local after = append_block(before, {})
+    while #after > 0 and not after[#after]:match('%S') do after[#after] = nil end
+    if after[#after] ~= '##' then after[#after + 1] = ''; after[#after + 1] = '##' end
+    for _, l in ipairs(block) do after[#after + 1] = l end
+    after[#after + 1] = ''
+    self:cas_write(file, before, after)
+    return d .. ' の日記（' .. file .. '）に、「' .. name .. '」へのリプライを書きました'
+  end }
+
+T.add_tag = { perm = 'organize', desc = 'ある文章を、今あるグループに入れる（tag の行を足す）。利用者が頼んだ時だけ。新しいグループは作らない。',
+  props = { file = { type = 'string' }, heading = { type = 'string' }, group = { type = 'string' } }, req = { 'file', 'group' },
+  run = function(self, a)
+    local idx, n, u = find(self, a.file, a.heading)
+    local g = idx.notes[a.group]
+    if not g then
+      for _, x in ipairs(idx:groups()) do if x.title == a.group or idx:path(x.file) == a.group then g = x end end
+    end
+    if not g or g.kind ~= 'group' then error('グループがありません: ' .. tostring(a.group) .. '（新しいグループは利用者が作ります）') end
+    if not u.line then error('見出しの無い所にはタグを付けられません') end
+    for _, r in ipairs(u.rels) do if r.kind == 'tag' and r.file == g.file then return 'もう入っています' end end
+    local path = self.vault .. '/' .. n.file
+    local before = self.fs.read(path) or {}
+    local after = rel.add(before, u.line, { kind = 'tag', text = idx:path(g.file), file = g.file })
+    self:cas_write(n.file, before, after)
+    return '「' .. label(n, u) .. '」を ' .. idx:path(g.file) .. ' に入れました'
+  end }
+
+M.TOOLS = T
+M.ORDER = { 'read_manual', 'search', 'read_note', 'groups', 'members', 'related', 'thread', 'journal', 'reply', 'add_tag' }
+
+function M.tool_list()
+  local out = {}
+  for _, name in ipairs(M.ORDER) do
+    local t = T[name]
+    out[#out + 1] = {
+      name = name,
+      description = t.desc .. (t.perm and ('（利用者が「' .. M.PERM_NAMES[t.perm]:match('^[^（]+') .. '」以上を許している時だけ）') or ''),
+      inputSchema = { type = 'object', properties = next(t.props) and t.props or nil, required = t.req },
+      annotations = { readOnlyHint = t.ro == true, destructiveHint = false },
+    }
+  end
+  return out
+end
+
+function M:allowed(name)
+  local t = T[name]
+  if not t.perm then return true end
+  return (M.PERMS[self.perm()] or 1) >= M.PERMS[t.perm]
+end
+
+local function text_result(s, err)
+  return { content = { { type = 'text', text = s } }, isError = err or nil }
+end
+
+--- JSON-RPC の1通（表にしたもの）を受け取って、返事（表）を返す。知らせ（id 無し）は nil
+function M:rpc(msg, client)
+  self.client = client or ''
+  if type(msg) ~= 'table' or msg.id == nil then return nil end
+  local m = msg.method
+  local res
+  if m == 'initialize' then
+    res = { protocolVersion = (msg.params or {}).protocolVersion or '2025-06-18',
+      capabilities = { tools = { listChanged = false } },
+      serverInfo = { name = 'ordoch', version = self.version or '1' }, instructions = M.INSTRUCTIONS }
+  elseif m == 'ping' then
+    res = self.empty and self.empty() or {}
+  elseif m == 'tools/list' then
+    res = { tools = M.tool_list() }
+  elseif m == 'tools/call' then
+    local p = msg.params or {}
+    local t = T[p.name]
+    if not t then return { jsonrpc = '2.0', id = msg.id, error = { code = -32602, message = '知らない道具: ' .. tostring(p.name) } } end
+    if p.name ~= 'read_manual' and self.seen[self.client] ~= self:manual_version() then
+      res = text_result('マニュアルを読んでいないか、読んだあとに更新されました。先に read_manual を呼んで内容を読み、その決まりに従って、もう一度この道具を呼んでください。', true)
+    elseif not self:allowed(p.name) then
+      res = text_result('利用者の設定で許されていません（AI に許していること: ' .. M.PERM_NAMES[self.perm()] .. '）。この操作はせず、何をしたかったかを利用者に伝えてください。', true)
+    else
+      local ok, out = pcall(t.run, self, p.arguments or {})
+      if ok then res = text_result(out)
+      else res = text_result('できませんでした: ' .. tostring(out):gsub('^[^:]*:%d+: ', ''), true) end
+    end
+  else
+    return { jsonrpc = '2.0', id = msg.id, error = { code = -32601, message = 'method not found' } }
+  end
+  return { jsonrpc = '2.0', id = msg.id, result = res }
+end
+
+return M

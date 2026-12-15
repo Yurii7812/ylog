@@ -21,6 +21,10 @@ local journal = load_pure('ordoch.core.journal')
 local edit = load_pure('ordoch.core.edit')
 local rel = load_pure('ordoch.core.rel')
 load_pure('ordoch.core.rename')
+local merge = load_pure('ordoch.core.merge')
+local Sync = load_pure('ordoch.core.sync')
+load_pure('ordoch.core.thread')
+local Mcp = load_pure('ordoch.core.mcp')
 local Index = load_pure('ordoch.core.index')
 
 local function split(s)
@@ -317,6 +321,254 @@ do
   t.eq(#ix:search('読書', { file = '20261212000000.md' }), 2, 'このノートだけ')
   local outline = ix:search('', { file = '20261214000000.md' })
   t.eq(Index.label(outline[#outline].note, outline[#outline].unit), '2026-12-14', '空ならアウトライン（下から積むので逆順）')
+end
+
+-- 3方向の合わせ ----------------------------------------------------------------
+do
+  local base = { '# d', '', '## a', 'A1', '', '## b', 'B1', '' }
+  local x = { '# d', '', '## a', 'A1 変えた', '', '## b', 'B1', '' }
+  local y = { '# d', '', '## a', 'A1', '', '## b', 'B1 こっちも', '' }
+  local m, ok = merge.merge3(base, x, y)
+  t.eq({ ok, m }, { true, { '# d', '', '## a', 'A1 変えた', '', '## b', 'B1 こっちも', '' } }, '違うブロックの編集は両方入る')
+  local x2 = { '# d', '', '## a', 'A1', '', '## b', 'B1', '', '## c', 'X の追記' }
+  local y2 = { '# d', '', '## a', 'A1', '', '## b', 'B1', '', '## c', 'Y の追記' }
+  local m1 = merge.merge3(base, x2, y2)
+  local m2 = merge.merge3(base, y2, x2)
+  t.eq(m1, m2, '同じ所への追記は、どちらから合わせても同じ結果')
+  t.ok(table.concat(m1, '\n'):find('X の追記', 1, true) and table.concat(m1, '\n'):find('Y の追記', 1, true), '同じ所への追記は両方残る')
+  local _, ok3 = merge.merge3(base, { '# d', '', '## a', 'A1 x', '', '## b', 'B1', '' }, { '# d', '', '## a', 'A1 y', '', '## b', 'B1', '' })
+  t.eq(ok3, false, '同じ行を違うように変えたら合わせられない')
+  t.eq(merge.merge3(base, x, x), x, '同じ変更は1つ')
+end
+
+-- 同期（端末をメモリの中に作って試す） -------------------------------------------------
+local function hash(s)
+  local h = 5381
+  for i = 1, #s do h = (h * 33 + s:byte(i)) % 4294967296 end
+  return string.format('%08x%08x', h, #s)
+end
+local function shared_store()
+  local files = {}
+  local self = { files = files }
+  function self.read(p) return files[p] end
+  function self.write(p, d) files[p] = d end
+  function self.exists(p) return files[p] ~= nil end
+  function self.list(dir)
+    local out, seen = {}, {}
+    for p in pairs(files) do
+      local rest = p:sub(#dir + 2)
+      if p:sub(1, #dir + 1) == dir .. '/' then
+        local name = rest:match('^([^/]+)')
+        if name and not seen[name] then seen[name] = true; out[#out + 1] = name end
+      end
+    end
+    table.sort(out)
+    return out
+  end
+  return self
+end
+local clock = 0
+local function device(name, shared)
+  local files, trash, state = {}, {}, nil
+  local d = { files = files, trash = trash, name = name }
+  local vault = {
+    list = function() local o = {}; for p in pairs(files) do o[#o + 1] = p end; table.sort(o); return o end,
+    read = function(p) return files[p] end,
+    write = function(p, data) clock = clock + 1; files[p] = data end,
+    remove = function(p) trash[#trash + 1] = { p, files[p] }; files[p] = nil end,
+    stat = function(p) if files[p] then return { mtime = tonumber(hash(files[p]):sub(1, 8), 16), size = #files[p] } end end,
+  }
+  d.sync = Sync.new({ vault = vault, shared = shared, device = name, hash = hash,
+    now = function() return '2026-12-15T00:00:' .. clock end,
+    state = { read = function() return state end, write = function(s) state = s end } })
+  function d.cycle(skip) return d.sync:cycle(skip) end
+  return d
+end
+local function lines(s) return Sync.split_lines(s) end
+do
+  local sh = shared_store()
+  local A, B = device('A', sh), device('B', sh)
+  A.files['n.md'] = '# n\n\n## a\nA1\n\n## b\nB1\n'
+  A.cycle(); B.cycle()
+  t.eq(B.files['n.md'], A.files['n.md'], '片方で作ったノートが届く')
+  -- 違うブロックを同時に
+  A.files['n.md'] = '# n\n\n## a\nA1 A が変えた\n\n## b\nB1\n'
+  B.files['n.md'] = '# n\n\n## a\nA1\n\n## b\nB1 B が変えた\n'
+  A.cycle(); B.cycle(); A.cycle()
+  t.eq(A.files['n.md'], '# n\n\n## a\nA1 A が変えた\n\n## b\nB1 B が変えた\n', '違うブロックの同時編集: 両方入る（A）')
+  t.eq(B.files['n.md'], A.files['n.md'], '違うブロックの同時編集: 両方同じになる（B）')
+  -- 同じブロックの同じ行を同時に
+  A.files['n.md'] = A.files['n.md']:gsub('A1 A が変えた', 'A1 は A')
+  B.files['n.md'] = B.files['n.md']:gsub('A1 A が変えた', 'A1 は B')
+  local ra = A.cycle(); local rb = B.cycle(); A.cycle()
+  t.eq(B.files['n.md'], A.files['n.md'], '同じ所の同時編集: どちらも同じ版になる')
+  t.eq(#rb.conflicts, 1, '同じ所の同時編集: 合わせられなかった記録が残る')
+  local cl = A.sync:conflict_list()
+  t.eq(#cl, 1, '合わせられなかった記録は全部の端末から見える')
+  local both = { A.sync:get_object(cl[1].winner), A.sync:get_object(cl[1].loser) }
+  t.ok(both[1] and both[2] and (both[1] .. both[2]):find('A1 は A', 1, true) and (both[1] .. both[2]):find('A1 は B', 1, true), '両方の版が残る（消えない）')
+  local _ = ra
+  -- 消すと書き換え: 書いた方が残る
+  A.files['n.md'] = nil
+  B.files['n.md'] = B.files['n.md'] .. '\n書き足した\n'
+  A.cycle(); B.cycle(); A.cycle()
+  t.ok(A.files['n.md'] and A.files['n.md']:find('書き足した', 1, true), '消すと書き換えが重なったら、書いた方を残す（A）')
+  t.ok(B.files['n.md'] and B.files['n.md']:find('書き足した', 1, true), '消すと書き換えが重なったら、書いた方を残す（B）')
+  -- 消しただけ: 相手ではゴミ箱へ
+  A.files['x.md'] = 'x\n'
+  A.cycle(); B.cycle()
+  B.files['x.md'] = nil
+  B.cycle(); A.cycle()
+  t.eq({ A.files['x.md'], A.trash[#A.trash][1] }, { nil, 'x.md' }, '消したノートは、ほかの端末ではゴミ箱へ（消えない）')
+  -- 画像（文字でないファイル）も届く
+  A.files['attachments/p.png'] = '\137PNG\0\1\2'
+  A.cycle(); B.cycle()
+  t.eq(B.files['attachments/p.png'], '\137PNG\0\1\2', '画像・添付も届く')
+  -- 長いあいだ離れて書いた（何回も変えてから、まとめて）
+  for i = 1, 5 do A.files['n.md'] = A.files['n.md'] .. 'A' .. i .. '\n'; A.cycle() end
+  for i = 1, 3 do B.files['m.md'] = (B.files['m.md'] or '') .. 'B' .. i .. '\n' end
+  B.cycle(); A.cycle()
+  t.ok(B.files['n.md']:find('A5', 1, true) and A.files['m.md'] == 'B1\nB2\nB3\n', '離れて書いたものも、つないだ時に全部届く')
+end
+do
+  -- 編集中のファイルは書かない（次の回に回す）
+  local sh = shared_store()
+  local A, B = device('A', sh), device('B', sh)
+  A.files['n.md'] = 'a\n'
+  A.cycle(); B.cycle()
+  A.files['n.md'] = 'a\nA\n'
+  A.cycle()
+  local r = B.cycle(function(p) return p == 'n.md' end)
+  t.eq({ B.files['n.md'], r.deferred }, { 'a\n', 1 }, '開いて編集中のファイルは書き換えない（次に回す）')
+  B.files['n.md'] = 'B\na\n' -- 編集を保存した
+  B.cycle(); A.cycle()
+  t.eq({ B.files['n.md'], A.files['n.md'] }, { 'B\na\nA\n', 'B\na\nA\n' }, '保存した後で、両方の変更を合わせる')
+end
+do
+  -- 途中で止まった（記録の書きかけ）: 次の回に読む
+  local sh = shared_store()
+  local A, B = device('A', sh), device('B', sh)
+  A.files['n.md'] = 'a\n'
+  A.cycle()
+  local path = 'changes/A/00000001.tsv'
+  local full = sh.files[path]
+  sh.files[path] = full:sub(1, #full - 5)
+  B.cycle()
+  t.eq(B.files['n.md'], nil, '書きかけの記録は読まない')
+  sh.files[path] = full
+  B.cycle()
+  t.eq(B.files['n.md'], 'a\n', '届き終わったら読む')
+end
+do
+  -- 同じ名前（同じ秒）で別のノート
+  local sh = shared_store()
+  local A, B = device('A', sh), device('B', sh)
+  A.files['20261215090000.md'] = '# A のノート\n'
+  A.files['d1.md'] = '[A のノート](20261215090000.md)\n'
+  B.files['20261215090000.md'] = '# B のノート\n'
+  B.files['d2.md'] = '[B のノート](20261215090000.md#x)\n'
+  A.cycle(); B.cycle(); A.cycle(); B.cycle()
+  local names = {}
+  for p in pairs(A.files) do if p:match('^2026') then names[#names + 1] = p end end
+  table.sort(names)
+  t.eq(#names, 2, '同じ名前で作った別のノートは、両方残る')
+  local same = true
+  for p, d in pairs(A.files) do if B.files[p] ~= d then same = false end end
+  for p in pairs(B.files) do if A.files[p] == nil then same = false end end
+  t.ok(same, '同じ名前で作った別のノート: 両方の端末が同じになる')
+  local function target_of(link_file)
+    local f = A.files[link_file]:match('%]%(([^#%)]+)')
+    return A.files[f]
+  end
+  t.eq(target_of('d1.md'), '# A のノート\n', '移したノートへのリンクも付け替わる（A が書いたリンク）')
+  t.eq(target_of('d2.md'), '# B のノート\n', '移したノートへのリンクも付け替わる（B が書いたリンク）')
+end
+do
+  -- 同じ日付の日記を2台で作った
+  local keep = { '---', 'diary: 2026-12-15', '---', '# 2026-12-15', '', 'A で書いた', '', '## 読書', 'tag: [読書](g.md)', '本' }
+  local other = { '---', 'diary: 2026-12-15', '---', '# 2026-12-15-数学', '', 'B で書いた', '', '## 散歩', 'reply: [読書](x.md#読書)', '歩いた' }
+  local m = journal.merge_same_date(keep, other, parse)
+  t.eq(m, { '---', 'diary: 2026-12-15', '---', '# 2026-12-15-数学', '', 'A で書いた', '', '## 読書', 'tag: [読書](g.md)', '本',
+    '', '##', '', 'B で書いた', '', '## 散歩', 'reply: [読書](x.md#読書)', '歩いた' }, '同じ日付の日記を1つにまとめる（ブロック・順序・タグ・リプライを残す）')
+  local again = journal.merge_same_date(m, other, parse)
+  t.eq(again, m, 'もうまとめた日記を、もう一度まとめても二重にならない')
+  local more = { '---', 'diary: 2026-12-15', '---', '# 2026-12-15-数学', '', 'B で書いた', '', '## 散歩', 'reply: [読書](x.md#読書)', '歩いた', '', '##', '', '後で書いた' }
+  local m3 = journal.merge_same_date(m, more, parse)
+  t.eq(#m3, #m + 4, '後から書いた所だけ足す')
+  t.eq(m3[#m3], '後で書いた', '後から書いた所だけ足す（中身）')
+  t.eq(journal.retarget('見て [散歩](b.md#散歩) と [b](b.md) と [c](bb.md)', 'b.md', 'a.md'),
+    '見て [散歩](a.md#散歩) と [b](a.md) と [c](bb.md)', 'まとめた日記へのリンクを付け替える')
+end
+
+-- MCP（AI の入口） -------------------------------------------------------------
+do
+  local files = {
+    ['/v/20261213000000.md'] = { '---', 'diary: 2026-12-13', '---', '# 2026-12-13', '', '## 読書の方法', 'tag: [読書](20000101000000.md)', '声に出して読む。' },
+    ['/v/20261214000000.md'] = { '---', 'diary: 2026-12-14', '---', '# 2026-12-14', '', '## 続き', 'reply: [読書の方法](20261213000000.md#読書の方法)', '黙読も試す。' },
+    ['/v/20000101000000.md'] = { '---', 'type: group', '---', '# 読書' },
+    ['/v/20000102000000.md'] = { '---', 'type: group', '---', '# 散歩' },
+  }
+  local mem = {
+    list = function(dir) local o = {}; for p in pairs(files) do local n = p:match('^' .. dir .. '/([^/]+)$'); if n then o[#o + 1] = n end end; table.sort(o); return o end,
+    head = function(p, n) local f = files[p]; if not f then return nil end; local o = {}; for i = 1, math.min(n, #f) do o[i] = f[i] end; return o end,
+    read = function(p) local f = files[p]; if not f then return nil end; local o = {}; for i, l in ipairs(f) do o[i] = l end; return o end,
+    mtime = function(p) return files[p] and #table.concat(files[p], '\n') or nil end,
+    exists = function(p) return files[p] ~= nil end,
+    write = function(p, lines) files[p] = lines end,
+  }
+  local perm = 'read'
+  local srv = Mcp.new({ fs = mem, vault = '/v', hash = hash, today = function() return '2026-12-15' end,
+    now = function() return os.time({ year = 2026, month = 12, day = 15, hour = 9 }) end, perm = function() return perm end })
+  local function call(name, args, client)
+    local r = srv:rpc({ jsonrpc = '2.0', id = 1, method = 'tools/call', params = { name = name, arguments = args } }, client or 'c')
+    return r.result.content[1].text, r.result.isError
+  end
+  local init = srv:rpc({ jsonrpc = '2.0', id = 0, method = 'initialize', params = {} }, 'c')
+  t.eq(init.result.serverInfo.name, 'ordoch', 'MCP: 名乗り')
+  t.eq(srv:rpc({ jsonrpc = '2.0', method = 'notifications/initialized' }, 'c'), nil, 'MCP: 知らせには返事しない')
+  local _, err = call('search', { query = '読書' })
+  t.eq(err, true, 'MCP: マニュアルを読む前はほかの道具を断る')
+  local man = call('read_manual', {})
+  t.ok(man:find('Write yourself', 1, true) and man:find('読むだけ', 1, true), 'MCP: マニュアルと、許していること')
+  local s = call('search', { query = '読書' })
+  t.ok(s:find('グループ 読書', 1, true) and s:find('20261213000000.md#', 1, true), 'MCP: 検索')
+  t.ok(call('read_note', { file = '20261213000000.md', heading = '読書の方法' }):find('声に出して', 1, true), 'MCP: 見出しの所を読む')
+  t.ok(call('groups', {}):find('読書（1）', 1, true), 'MCP: グループの一覧')
+  t.ok(call('members', { group = '読書' }):find('読書の方法', 1, true), 'MCP: グループの中')
+  t.ok(call('related', { file = '20261213000000.md#読書の方法' }):find('リプライ: 続き', 1, true), 'MCP: つながり（バックリンクのリプライ）')
+  local th = call('thread', { file = '20261214000000.md', heading = '続き' })
+  t.ok(th:find('声に出して', 1, true) and th:find('黙読', 1, true) and th:find('声に出して', 1, true) < th:find('黙読', 1, true), 'MCP: 連なりを時間の順に')
+  local _, e2 = call('journal', { text = 'AI に頼んだメモ' })
+  t.eq(e2, true, 'MCP: 読むだけの時は書かない')
+  perm = 'journal'
+  local j = call('journal', { text = 'AI に頼んだメモ' })
+  local today
+  for p, f in pairs(files) do if f[2] == 'diary: 2026-12-15' then today = p end end
+  t.ok(j:find('書き足しました', 1, true) and today and table.concat(files[today], '\n'):find('AI に頼んだメモ', 1, true), 'MCP: 今日の日記に書き足す')
+  call('journal', { text = '二つ目' })
+  t.ok(table.concat(files[today], '\n'):find('AI に頼んだメモ\n\n##\n\n二つ目', 1, true), 'MCP: 次の書き足しは新しいブロック')
+  local _, e3 = call('journal', { text = 'tag: [読書](20000101000000.md)' })
+  t.eq(e3, true, 'MCP: 関係の行（分類）は書けない')
+  call('reply', { file = '20261213000000.md', heading = '読書の方法', text = 'AI と話して考えた' })
+  t.ok(table.concat(files[today], '\n'):find('##\nreply: [読書の方法](20261213000000.md#読書の方法)\nAI と話して考えた', 1, true), 'MCP: リプライを日記に')
+  local _, e4 = call('add_tag', { file = '20261214000000.md', heading = '続き', group = '散歩' })
+  t.eq(e4, true, 'MCP: タグは organize を許した時だけ')
+  perm = 'organize'
+  call('add_tag', { file = '20261214000000.md', heading = '続き', group = '散歩' })
+  t.ok(table.concat(files['/v/20261214000000.md'], '\n'):find('reply: %[読書の方法%]%(20261213000000.md#読書の方法%)\ntag: %[散歩%]%(20000102000000.md%)'), 'MCP: タグは reply の下に足す')
+  local _, e5 = call('add_tag', { file = '20261214000000.md', heading = '続き', group = '新しいグループ' })
+  t.eq(e5, true, 'MCP: 新しいグループは作らない')
+  -- 中身が変わっていたら書かない
+  local before = mem.read(today)
+  local okw = pcall(srv.cas_write, srv, today:sub(4), { 'ちがう中身' }, { 'x' })
+  t.eq({ okw, files[today] }, { false, before }, 'MCP: 読んだ時と中身が違えば書かない（編集中の文章を上書きしない）')
+  -- マニュアルが変わったら読み直し
+  files['/v/AGENTS.md'] = { '利用者の決まり' }
+  local _, e6 = call('search', { query = 'x' })
+  t.eq(e6, true, 'MCP: マニュアルが変わったら読み直すまで断る')
+  t.ok(call('read_manual', {}):find('利用者の決まり', 1, true), 'MCP: vault の AGENTS.md もマニュアルに入る')
+  local _, e7 = call('search', { query = 'x' }, 'other')
+  t.eq(e7, true, 'MCP: 接続ごとに読む')
 end
 
 t.finish('core')
