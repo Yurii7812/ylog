@@ -10,6 +10,7 @@ local icons = require('tsuzuri.nvim.icons')
 local store = require('tsuzuri.nvim.store')
 local ops = require('tsuzuri.nvim.ops')
 local views = require('tsuzuri.nvim.views')
+local nav = require('tsuzuri.nvim.nav')
 
 local M = {}
 local api = vim.api
@@ -234,13 +235,27 @@ local function setup_buffer(buf)
       last_line = lnum
     end,
   })
+  api.nvim_create_autocmd('CursorMoved', {
+    group = g, buffer = buf,
+    callback = function() nav.on_cursor_moved(buf) end,
+  })
+  api.nvim_create_autocmd('InsertEnter', {
+    group = g, buffer = buf,
+    callback = function()
+      nav.focus[buf] = nil
+      api.nvim_buf_clear_namespace(buf, api.nvim_create_namespace('tsuzuri.focus'), 0, -1)
+    end,
+  })
   api.nvim_create_autocmd({ 'InsertEnter', 'InsertLeave', 'BufEnter' }, {
     group = g, buffer = buf,
     callback = function() vim.schedule(function() render.render(buf) end) end,
   })
   vim.keymap.set('n', '<CR>', function()
+    if nav.open_focus() then return end
     if not ops.follow() then vim.cmd('normal! +') end
   end, { buffer = buf, desc = '開く' })
+  vim.keymap.set('n', '<Tab>', function() nav.jump(1) end, { buffer = buf, desc = '次のリンク' })
+  vim.keymap.set('n', '<S-Tab>', function() nav.jump(-1) end, { buffer = buf, desc = '前のリンク' })
   api.nvim_create_autocmd({ 'InsertLeave', 'BufLeave', 'FocusLost' }, {
     group = g, buffer = buf,
     callback = function() M.save(buf) end,
@@ -318,6 +333,8 @@ local function keys()
   map('i', '<C-k>', function() M.separator(2, false) end, { desc = '区切り' })
   map('i', '<C-l>', function() M.separator(3, false) end, { desc = '小区切り' })
   map({ 'n', 'i' }, '<C-j>', M.journal_new_block, { desc = '今日の最後に区切り' })
+  -- Ctrl+I（移動の履歴を進む）は Tab と別に残す。端末が両者を区別できる場合に効く
+  map('n', '<C-i>', '<C-i>', { desc = '次の位置へ' })
   map('n', 'gt', ops.tag, { desc = 'タグ' })
   map('n', 'gT', ops.edit_tags, { desc = 'タグの編集' })
   map('n', 'gl', ops.link, { desc = 'リンク' })

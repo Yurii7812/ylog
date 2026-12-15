@@ -43,11 +43,22 @@ local function show(name, rows, help)
   end
   M.actions[buf] = actions
   api.nvim_set_current_buf(buf)
-  vim.b[buf].tsuzuri_help = { n = help or { 'Enter 開く', 'Ctrl+O 戻る', 'gi Index', 'gj 今日' } }
+  vim.b[buf].tsuzuri_help = { n = help or { 'Enter 開く', 'Tab 次', 'Ctrl+O 戻る', 'gi Index', 'gj 今日' } }
   vim.keymap.set('n', '<CR>', function()
     local a = (M.actions[buf] or {})[api.nvim_win_get_cursor(0)[1]]
     if a then a() end
   end, { buffer = buf, nowait = true })
+  -- Tab / Shift+Tab で開ける行から行へ
+  local function jump(d)
+    local n = #rows
+    local cur = api.nvim_win_get_cursor(0)[1]
+    for k = 1, n do
+      local i = (cur - 1 + d * k) % n + 1
+      if (M.actions[buf] or {})[i] then return api.nvim_win_set_cursor(0, { i, 0 }) end
+    end
+  end
+  vim.keymap.set('n', '<Tab>', function() jump(1) end, { buffer = buf, nowait = true })
+  vim.keymap.set('n', '<S-Tab>', function() jump(-1) end, { buffer = buf, nowait = true })
   require('tsuzuri.nvim.help').update()
   -- 最初の開ける行へ
   for i = 1, #rows do
@@ -122,7 +133,7 @@ function M.open_group(gfile)
         action = open_note(n.file, u.line or u.first), member = m }
     end
   end
-  local help = { 'Enter 開く', 'r 改名', 'gC チェック付き⇔普通', 'Ctrl+O 戻る', 'gi Index', 'gj 今日' }
+  local help = { 'Enter 開く', 'Tab 次', 'r 改名', 'gC チェック付き⇔普通', 'Ctrl+O 戻る', 'gi Index', 'gj 今日' }
   if g.check then table.insert(help, 2, 'Space 済み⇔まだ') end
   local buf = show('group/' .. gfile, rows, help)
   local o = { buffer = buf, nowait = true }

@@ -7,6 +7,7 @@ M.palette = {
   mark2 = '#6f8fd8', -- ## の記号（ブロック）
   mark3 = '#5fa87a', -- ### の記号（小ブロック）
   help = '#7c7c7c', -- 下の操作説明
+  focus = '#3b4252', -- カーソルの乗ったリンクの背景
 }
 
 function M.apply()
@@ -18,6 +19,7 @@ function M.apply()
   hl('TsuzuriMark2', { fg = p.mark2, bold = true })
   hl('TsuzuriMark3', { fg = p.mark3, bold = true })
   hl('TsuzuriHelp', { fg = p.help, bg = 'NONE' })
+  hl('TsuzuriFocus', { bg = p.focus, bold = true })
   -- 下の行（ステータスライン）は空のまま普通の背景にする。操作説明はその上に重ねる窓で出す。
   hl('StatusLine', { bg = 'NONE', fg = p.help })
   hl('StatusLineNC', { bg = 'NONE', fg = p.help })

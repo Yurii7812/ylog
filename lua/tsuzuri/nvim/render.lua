@@ -67,28 +67,53 @@ local function render_links(buf, row, line)
   end
 end
 
--- バックリンクを見出しの関係の行の下に
-local function render_backlinks(buf, doc, lines)
+-- 画面だけにある行（上へ・バックリンク）。Tab で選べるように nav に渡す
+local function render_virtual(buf, doc, lines)
   local st = store()
-  if not st.index then return end
-  local file = st.file_of_buf(buf)
-  if not file then return end
+  local nav = require('tsuzuri.nvim.nav')
+  local items = {}
+  local focus = nav.focus[buf]
+  local by_row = {}
+  local function add(row, icon, label, open, dim)
+    items[#items + 1] = { row = row, label = label, open = open }
+    local hl = (focus == #items) and 'TsuzuriFocus' or 'Normal'
+    local chunks = { { icons.char(icon) .. ' ', icons.hl(icon) }, { label, hl } }
+    if dim then chunks[#chunks + 1] = { dim, 'TsuzuriHelp' } end
+    by_row[row] = by_row[row] or {}
+    table.insert(by_row[row], chunks)
+  end
+  local file = st.index and st.file_of_buf(buf)
+  -- 上へ: 日記は「日記」の一覧へ
+  if doc.title and doc.frontmatter and doc.frontmatter.fields.diary then
+    add(doc.title.line - 1, 'parent', '日記', function() require('tsuzuri.nvim.views').open_diaries() end)
+  end
+  -- バックリンク
   local function show_under(row_line, anchor)
+    if not file then return end
     local list = st.index:backlinks(file, anchor)
     if #list == 0 then return end
     local _, last = rel.rels_at(lines, row_line)
-    local virt = {}
     for _, b in ipairs(list) do
       local label = Index.label(b.note, b.unit)
-      if b.note.kind == 'diary' and b.unit.level > 1 then label = label .. '  ' .. b.note.date:sub(6):gsub('%-', '/') end
-      virt[#virt + 1] = { { icons.char('backlink') .. ' ', icons.hl('backlink') }, { label, 'Normal' } }
+      local dim
+      if b.note.kind == 'diary' and b.unit.level > 1 then dim = '  ' .. b.note.date:sub(6):gsub('%-', '/') end
+      local f, line = b.note.file, b.unit.line or b.unit.first
+      add(last - 1, 'backlink', label, function()
+        vim.cmd("normal! m'")
+        vim.cmd('edit ' .. vim.fn.fnameescape(st.path(f)))
+        pcall(vim.api.nvim_win_set_cursor, 0, { line, 0 })
+      end, dim)
     end
-    set(buf, last - 1, 0, { virt_lines = virt })
   end
   if doc.title then show_under(doc.title.line, nil) end
-  for l, h in pairs(doc.headings) do
-    if h.level >= 2 and h.name then show_under(l, h.name) end
-  end
+  local hs = {}
+  for l, h in pairs(doc.headings) do if h.level >= 2 and h.name then hs[#hs + 1] = l end end
+  table.sort(hs)
+  for _, l in ipairs(hs) do show_under(l, doc.headings[l].name) end
+  -- 同じ行の下に出すものはまとめて1つの印にする（上へ → リプライ・タグの後のバックリンク の順）
+  for row, virt in pairs(by_row) do set(buf, row, 0, { virt_lines = virt }) end
+  -- items はすでに「行の順・その中は足した順」（上へ → タイトルのバックリンク → 見出しの順）
+  nav.virtual[buf] = items
 end
 
 function M.render(buf)
@@ -152,7 +177,7 @@ function M.render(buf)
       end
     end
   end
-  render_backlinks(buf, doc, lines)
+  render_virtual(buf, doc, lines)
 end
 
 function M.doc(buf)
