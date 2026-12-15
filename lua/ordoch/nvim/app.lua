@@ -565,18 +565,25 @@ function M.start(opts)
     end,
   })
   -- 自分で書いたファイル（行き先を戻した形で書くので、Neovim からは外で変わったように見える）は読み直さない
+  -- ノートのファイルが外（自分の保存・同期・MCP・外のエディタ）で変わった時。ノートのバッファでは、確かめの問い（W11 など）を出さない。
+  -- 理由（v:fcs_reason）は deleted / conflict（書いている途中）/ changed / mode / time
   api.nvim_create_autocmd('FileChangedShell', {
     group = g,
     callback = function(ev)
-      if not in_vault(ev.buf) or vim.v.fcs_reason ~= 'mtime' and vim.v.fcs_reason ~= 'changed' then
+      if not in_vault(ev.buf) then
         vim.v.fcs_choice = 'ask'
+        return
+      end
+      local reason = vim.v.fcs_reason
+      if reason == 'deleted' or reason == 'mode' then
+        vim.v.fcs_choice = '' -- 消えても、バッファの中身は残す（保存すれば戻る）
         return
       end
       local now = fs.read(api.nvim_buf_get_name(ev.buf))
       if now and table.concat(now, '\n') == table.concat(links.reveal(ev.buf), '\n') then
         vim.v.fcs_choice = ''
       elseif vim.bo[ev.buf].modified then
-        -- 書いている途中で、外（同期・外のエディタ・MCP）でも変わった: 聞かずに3方向で合わせる。書いている文章は消さない
+        -- 書いている途中で、外でも変わった: 聞かずに3方向で合わせる。書いている文章は消さない
         vim.v.fcs_choice = ''
         local buf = ev.buf
         vim.schedule(function() M.merge_outside(buf, now or {}) end)

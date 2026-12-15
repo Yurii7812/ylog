@@ -173,7 +173,7 @@ case('gg で隠した YAML に入らない', function()
 end)
 
 case('操作説明はいつも一番下にあり、状態で変わる', function()
-  local s = S.start({ cols = 90, rows = 14 })
+  local s = S.start({ cols = 90, rows = 14, settings = { help = 'short' } })
   local rows = s.rows
   local scr = s:screen()
   t.ok((scr[rows] or ''):find('書いている', 1, true), 'インサート: 一番下の行: ' .. tostring(scr[rows]))
@@ -192,7 +192,7 @@ case('操作説明はいつも一番下にあり、状態で変わる', function
 end)
 
 case('操作説明は狭い画面では項目ごと省き、途中で切らない', function()
-  local s = S.start({ cols = 40, rows = 10 })
+  local s = S.start({ cols = 40, rows = 10, settings = { help = 'short' } })
   s:keys('<Esc>')
   local l = vim.trim(s:screen()[s.rows] or '')
   t.ok(vim.fn.strdisplaywidth(l) < 40, '幅に収まる')
@@ -675,8 +675,9 @@ case('go: V で日をまたいで選んで t・x で分類不要・m で未分�
   t.eq(s:file('20261103080000.md')[7], 'tag: -', 'x で分類不要')
   t.ok(row_of(s, '\u{f1221} 分類不要'), '分類不要のアイコン')
   s:keys('m', 500)
-  local body = table.concat({ unpack(s:screen(), 1, 20) }, '\n')
-  t.ok(not body:find('本文1', 1, true) and not body:find('本文3', 1, true) and body:find('# 2026-11-03', 1, true), 'm で分類済みと分類不要が隠れる（日付は残る）')
+  -- 本文の所だけ（コマンド行に残った「/本文3」は除く）
+  local body = table.concat(vim.tbl_filter(function(l) return not l:match('^/') end, { unpack(s:screen(), 1, 20) }), '\n')
+  t.ok(not body:find('本文1', 1, true) and not body:find('本文3', 1, true) and body:find('# 2026-11-03', 1, true), 'm で分類済みと分類不要が隠れる（日付は残る）: ' .. body)
   s:keys('m', 400)
   t.ok(row_of(s, '本文1'), 'もう一度で全部')
   s:keys('/本文3<CR>', 200)
@@ -871,7 +872,7 @@ case('gh: 設定を開き、q で元の画面とカーソルの所へ戻る・�
 end)
 
 case('操作説明: 全表示は何行か・簡易表示は1行で珍しいキーが先・非表示・? で全部', function()
-  local s = S.start({ cols = 80, rows = 24, settings = { help = 'full' } })
+  local s = S.start({ cols = 80, rows = 24 })
   s:keys('<Esc>', 300)
   t.ok(row_of(s, 'gj 今日') and row_of(s, 'gT タグの編集') and row_of(s, 'gC チェック'), '全表示: ORDOCH の操作が全部（何行かに）')
   t.eq(s:eval('vim.o.laststatus'), '0', 'ステータス行は使わない')
@@ -1032,6 +1033,53 @@ case('同期: 2台（共有フォルダ）で書いた物が届く・同じ日�
   a:keys('<Esc>gh', 400)
   t.ok(row_of(a, '共有フォルダ — 最後の同期'), '設定に同期の様子')
   a:stop(); b:stop()
+end)
+
+case('同期: ほかの端末で見出しを書き換えた改名が届くと、こちらのリンクも付け替わる', function()
+  local shared = S.tmpdir()
+  local sync = { mode = 'folder', folder = shared, interval = 300 }
+  local files = {
+    ['20261201000000.md'] = { '# 読書のノート', '', '## 音読', '', '声に出して読む。' },
+    ['20261202000000.md'] = { '# 別のノート', '', '[音読](20261201000000.md#音読) を試す' },
+  }
+  local a = S.start({ cols = 70, rows = 16, settings = { sync = sync }, files = files })
+  local b = S.start({ cols = 70, rows = 16, settings = { sync = sync }, files = files })
+  a:eval('require("ordoch.nvim.sync").run()'); vim.wait(800)
+  b:eval('require("ordoch.nvim.sync").run()'); vim.wait(800)
+  -- A で見出しを直接書き換える
+  a:keys('<Esc>:e $ORDOCH_VAULT/20261201000000.md<CR>', 500)
+  a:keys(':3<CR>', 200)
+  a:keys('A', 100); a:type('と黙読'); a:keys('<Esc>', 1800)
+  t.eq(a:file('20261201000000.md')[3], '## 音読と黙読', 'A で改名')
+  a:eval('require("ordoch.nvim.sync").run()'); vim.wait(1000)
+  b:eval('require("ordoch.nvim.sync").run()'); vim.wait(1500)
+  t.eq(b:file('20261201000000.md')[3], '## 音読と黙読', 'B に改名が届く')
+  t.eq(b:file('20261202000000.md')[3], '[音読と黙読](20261201000000.md#音読と黙読) を試す', 'B のリンクも付け替わる')
+  b:eval('require("ordoch.nvim.sync").run()'); vim.wait(800)
+  a:eval('require("ordoch.nvim.sync").run()'); vim.wait(1000)
+  t.eq(a:file('20261202000000.md')[3], '[音読と黙読](20261201000000.md#音読と黙読) を試す', 'A でも同じ（どちらも壊れない）')
+  a:stop(); b:stop()
+end)
+
+case('MCP: AI が日記に書き足すと、開いている画面にも出る・書いている文も消えない', function()
+  local s = S.start({ cols = 70, rows = 16, settings = { mcp = { mode = 'local', perm = 'journal' } } })
+  s:type('自分で書いた'); s:keys('<Esc>', 1500)
+  local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
+  local msgs = table.concat({
+    vim.json.encode({ jsonrpc = '2.0', id = 1, method = 'initialize', params = {} }),
+    vim.json.encode({ jsonrpc = '2.0', id = 2, method = 'tools/call', params = { name = 'read_manual', arguments = {} } }),
+    vim.json.encode({ jsonrpc = '2.0', id = 3, method = 'tools/call', params = { name = 'journal', arguments = { text = 'AI に頼んだメモ' } } }),
+  }, '\n') .. '\n'
+  local r = vim.system({ root .. '/bin/ordoch-mcp' }, { stdin = msgs, text = true, env = {
+    HOME = s.home, XDG_CONFIG_HOME = s.home .. '/config', XDG_STATE_HOME = s.home .. '/state', XDG_DATA_HOME = s.home .. '/data',
+    ORDOCH_VAULT = s.vault, ORDOCH_NVIM = S.nvim() } }):wait(20000)
+  t.ok((r.stdout or ''):find('書き足しました', 1, true), 'MCP で書き足せる: ' .. (r.stdout or '') .. (r.stderr or ''))
+  s:wait_for(function(txt) return txt:find('AI に頼んだメモ', 1, true) end, 'AI の文が画面に出ない', 5000)
+  t.ok(row_of(s, '自分で書いた') and row_of(s, 'AI に頼んだメモ'), '開いている画面にも出る')
+  s:keys('o', 100); s:type('続けて書く'); s:keys('<Esc>', 1800)
+  local txt = table.concat(s:file(s:files()[1]), '\n')
+  t.ok(txt:find('自分で書いた', 1, true) and txt:find('AI に頼んだメモ', 1, true) and txt:find('続けて書く', 1, true), '全部残る: ' .. txt)
+  s:stop()
 end)
 
 case('バックアップ: 前の版と消したノートを戻せる', function()

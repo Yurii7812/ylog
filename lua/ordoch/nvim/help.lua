@@ -183,7 +183,7 @@ function M.update()
     height = reserve,
     focusable = false,
     style = 'minimal',
-    zindex = 200, -- 200 未満だとコマンド行の上に押し上げられる（0.12.7 で確かめた）
+    zindex = 201, -- 200 未満だとコマンド行の上に押し上げられ、200 だとお知らせの欄に隠される（0.12.7 で確かめた）
     noautocmd = true,
   }
   local tab = api.nvim_get_current_tabpage()
