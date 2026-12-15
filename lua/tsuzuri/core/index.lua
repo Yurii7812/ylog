@@ -5,12 +5,31 @@
 local parse = require('tsuzuri.core.parse')
 local rel = require('tsuzuri.core.rel')
 local text = require('tsuzuri.core.text')
+local rename = require('tsuzuri.core.rename')
 
 local M = {}
 M.__index = M
 
 function M.new(fs, vault)
-  return setmetatable({ fs = fs, vault = vault, notes = {}, mtimes = {} }, M)
+  -- snaps: 改名を見つけるための前の形（core/rename.lua）。renames: ファイルの外からの変更で見つかった改名（使う側が取り出す）
+  return setmetatable({ fs = fs, vault = vault, notes = {}, mtimes = {}, snaps = {}, renames = {} }, M)
+end
+
+--- 前の形のキャッシュを読む（rename.serialize の行）
+function M:load_snapshots(lines)
+  local snaps = rename.parse(lines)
+  for f, s in pairs(snaps) do if not self.snaps[f] then self.snaps[f] = s end end
+end
+
+function M:snapshot_lines()
+  return rename.serialize(self.snaps, self.mtimes)
+end
+
+--- 見つかった改名を取り出す（取り出したら空にする）。{ {file, kind, diffs} }
+function M:take_renames()
+  local r = self.renames
+  self.renames = {}
+  return r
 end
 
 local function created_of(file)
@@ -92,20 +111,29 @@ function M:refresh()
     if name:match('%.md$') then
       seen[name] = true
       local mt = self.fs.mtime(self.vault .. '/' .. name)
-      if mt ~= self.mtimes[name] then self:update(name) end
+      if mt ~= self.mtimes[name] then self:update(name, nil, { detect = true }) end
     end
   end
   for name in pairs(self.notes) do
-    if not seen[name] then self.notes[name] = nil; self.mtimes[name] = nil end
+    if not seen[name] then self.notes[name] = nil; self.mtimes[name] = nil; self.snaps[name] = nil end
   end
 end
 
 --- 1つのファイルを読み直す（lines を渡せばそれを使う。開いているバッファの中身など）
-function M:update(file, lines)
+--- opts.detect: ファイルの外（外のエディタ・同期）で変わったものとして、前の形と比べて改名を探す
+function M:update(file, lines, opts)
   local path = self.vault .. '/' .. file
   lines = lines or self.fs.read(path)
-  if not lines then self.notes[file] = nil; self.mtimes[file] = nil; return end
-  self.notes[file] = M.summarize(file, lines)
+  if not lines then self.notes[file] = nil; self.mtimes[file] = nil; self.snaps[file] = nil; return end
+  local note = M.summarize(file, lines)
+  local snap = rename.snapshot(note)
+  if opts and opts.detect then
+    local before = self.snaps[file]
+    local diffs = rename.diff(before, snap)
+    if #diffs > 0 then self.renames[#self.renames + 1] = { file = file, kind = note.kind, diffs = diffs } end
+  end
+  self.notes[file] = note
+  self.snaps[file] = snap
   self.mtimes[file] = self.fs.mtime(path)
 end
 

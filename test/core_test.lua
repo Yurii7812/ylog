@@ -20,6 +20,7 @@ local parse = load_pure('tsuzuri.core.parse')
 local journal = load_pure('tsuzuri.core.journal')
 local edit = load_pure('tsuzuri.core.edit')
 local rel = load_pure('tsuzuri.core.rel')
+load_pure('tsuzuri.core.rename')
 local Index = load_pure('tsuzuri.core.index')
 
 local function split(s)
@@ -149,6 +150,51 @@ t.eq(text.title({ '- [ ] 牛乳を買う' }), '牛乳を買う', 'チェック�
 t.eq(text.title({ '<img src="attachments/a.png" width="50%">', '写真の話' }), '写真の話', '画像は数えない')
 t.eq(text.auto_name({ 'AI の答え。とても長い説明が続く', '二行目' }), 'AI の答え。とても長い説明が続く 二行目', 'gn の名前の初期値も同じ決まり')
 t.eq(text.auto_name({ 'https://x.org/a 見た [本](b.md) の話。' }), '見た 本 の話。', 'URL とリンクの行き先は数えない')
+
+-- 改名の見つけ方（core/rename.lua）
+do
+  local rename = require('tsuzuri.core.rename')
+  local Index = require('tsuzuri.core.index')
+  local function snap(lines) return rename.snapshot(Index.summarize('a.md', lines)) end
+  local base = { '# 題', '', '## 読書', '', '本を読む。', '', '### 小', '', '小さい話', '', '## 哲学', '', '信仰' }
+  local function with(i, v) local c = { unpack(base) }; c[i] = v; return c end
+  t.eq(rename.diff(snap(base), snap(with(3, '## 読書の方法'))), { { kind = 'heading', old = '読書', new = '読書の方法' } }, '本文が同じ見出しの名前だけ変わった')
+  local both = with(3, '## 読み方'); both[5] = '本を声に出して読む。'
+  t.eq(rename.diff(snap(base), snap(both)), { { kind = 'heading', old = '読書', new = '読み方' } }, '同じ位置で名前と本文が少し変わっても改名')
+  t.eq(rename.diff(snap(base), snap(with(1, '# 新しい題'))), { { kind = 'title', old = '題', new = '新しい題' } }, 'タイトルの改名')
+  local moved = { '# 題', '', '## 哲学', '', '信仰', '', '## 別の話', '', 'まったく別の本文' }
+  t.eq(rename.diff(snap(base), snap(moved)), {}, '消えて別のものができたのは改名ではない')
+  local twins = { '# 題', '', '## a', '', '同じ', '', '## b', '', '同じ' }
+  local twins2 = { '# 題', '', '## x', '', '同じ', '', '## y', '', '同じ', '', '## z', '', '別' }
+  t.eq(rename.diff(snap(twins), snap(twins2)), {}, '本文が同じものが2つあって決められなければ改名にしない')
+  t.eq(rename.diff(snap(base), snap(with(7, '###'))), {}, '名前を消しただけは改名ではない')
+  local lines = rename.serialize({ ['a.md'] = snap(base) }, { ['a.md'] = 123 })
+  local back, mt = rename.parse(lines)
+  t.eq(back['a.md'], snap(base), 'キャッシュに書いて読み戻せる')
+  t.eq(mt['a.md'], 123, '更新時刻も')
+  t.eq(rename.parse({ 'ゴミ' }), {}, '壊れたキャッシュは空')
+  -- 索引: ファイルの外で変わった時だけ改名を集める
+  local disk = { ['/v/a.md'] = base }
+  local ffs = { list = function() return { 'a.md' } end, read = function(p) return disk[p] end,
+    mtime = function(p) return #table.concat(disk[p], '\n') end }
+  local idx = Index.new(ffs, '/v')
+  idx:refresh()
+  t.eq(idx:take_renames(), {}, '初めて読んだ時は改名なし')
+  disk['/v/a.md'] = with(11, '## 信仰について')
+  idx:refresh()
+  t.eq(idx:take_renames(), { { file = 'a.md', kind = 'note', diffs = { { kind = 'heading', old = '哲学', new = '信仰について' } } } }, '外で変わった時に改名を見つける')
+  idx:update('a.md', with(11, '## 哲学2'))
+  t.eq(idx:take_renames(), {}, 'アプリの中の書き換え（update）では集めない（画面の側で扱う）')
+  -- キャッシュから: 起動し直した時、閉じている間の改名を見つける
+  local idx2 = Index.new(ffs, '/v')
+  idx2:load_snapshots(rename.serialize({ ['a.md'] = snap(base) }, {}))
+  disk['/v/a.md'] = with(3, '## 本の読み方')
+  idx2:refresh()
+  t.eq(#idx2:take_renames(), 1, '閉じている間の改名も見つける')
+  -- タイトルへのリンクの文字
+  t.eq({ rel.retitle_in_line('[題](a.md) と [自分の文字](a.md) と [題](a.md#読書)', 'a.md', '題', '新しい題') },
+    { '[新しい題](a.md) と [自分の文字](a.md) と [題](a.md#読書)', true }, 'ノートへのリンクの文字だけ（自分の文字・見出しへのリンクは変えない）')
+end
 
 -- 日記
 local files = {}

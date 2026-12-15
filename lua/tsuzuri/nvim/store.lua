@@ -11,6 +11,19 @@ local api = vim.api
 function M.setup(vault)
   M.vault = vault
   M.index = Index.new(fs, vault)
+  -- 改名を見つけるための前の形（端末ごとのキャッシュ。無くても困らない）
+  M.index:load_snapshots(fs.read(M.names_cache()))
+end
+
+--- アプリの管理フォルダ（vault の中。Markdown とは別）
+function M.meta_dir() return M.vault .. '/' .. require('tsuzuri.nvim.brand').meta_dir end
+function M.names_cache() return M.meta_dir() .. '/cache/names.tsv' end
+
+--- 前の形のキャッシュを書く
+function M.save_snapshots()
+  if not M.index then return end
+  vim.fn.mkdir(M.meta_dir() .. '/cache', 'p')
+  pcall(fs.write, M.names_cache(), M.index:snapshot_lines())
 end
 
 function M.path(file) return M.vault .. '/' .. file end
@@ -45,7 +58,19 @@ function M.write_buf(buf)
   vim.bo[buf].modified = false
 end
 
---- ノート file の中身を lines にする。開いていればバッファを書き換えて保存、無ければファイルへ
+local applying = false
+
+--- 改名を vault 中に反映する（反映の中の書き込みでは繰り返さない）
+local function apply(list)
+  if applying or #list == 0 then return end
+  applying = true
+  local ok, err = pcall(require('tsuzuri.nvim.ops').apply_renames, list)
+  applying = false
+  if not ok then vim.notify('改名の反映で問題: ' .. tostring(err), vim.log.levels.WARN) end
+end
+
+--- ノート file の中身を lines にする。開いていればバッファを書き換えて保存、無ければファイルへ。
+--- 見出しの名前が変わっていれば（go の中で書き換えた時など）、リンクも付いてくる
 function M.write(file, lines)
   local b = M.buf_of(file)
   if b then
@@ -53,7 +78,12 @@ function M.write(file, lines)
   else
     fs.write(M.path(file), lines)
   end
+  local before = M.index.snaps[file]
   M.index:update(file, lines)
+  if before and not applying then
+    local diffs = require('tsuzuri.core.rename').diff(before, M.index.snaps[file])
+    if #diffs > 0 then apply({ { file = file, kind = M.index.notes[file] and M.index.notes[file].kind, diffs = diffs } }) end
+  end
   M.changed(file)
 end
 
@@ -68,6 +98,14 @@ function M.changed(_) end
 
 function M.refresh()
   M.index:refresh()
+  -- 外（外のエディタ・同期）で改名されたものを、vault 中のリンクに反映する
+  if not applying then
+    local list = M.index:take_renames()
+    if #list > 0 then
+      apply(list)
+      M.save_snapshots()
+    end
+  end
   -- 開いているバッファは、保存前の中身で索引を上書きする
   for _, b in ipairs(api.nvim_list_bufs()) do
     if api.nvim_buf_is_loaded(b) and vim.b[b].tsuzuri then

@@ -143,7 +143,12 @@ function M.open_diaries()
   local rows = { { text = T('# 日記'), title = true },
     { icon = 'parent', text = 'Index', action = M.open_index }, { text = '' } }
   for _, n in ipairs(idx:diaries()) do
-    rows[#rows + 1] = { icon = 'diary', text = n.date, action = open_note(n.file) }
+    -- タイトルに名前を付けた日記（# 2026-12-15-数学と哲学）は、その名前ごと出す
+    local label = n.date
+    if n.title and n.title ~= '' and n.title ~= n.date then
+      label = vim.startswith(n.title, n.date) and n.title or (n.date .. ' ' .. n.title)
+    end
+    rows[#rows + 1] = { icon = 'diary', text = label, action = open_note(n.file) }
   end
   local buf = show('diary', rows)
   api.nvim_win_set_cursor(0, { api.nvim_buf_line_count(buf), 0 })

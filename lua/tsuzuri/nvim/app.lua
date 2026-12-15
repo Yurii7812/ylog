@@ -15,6 +15,7 @@ local links = require('tsuzuri.nvim.links')
 
 local M = {}
 local api = vim.api
+local snapshot_soon -- 下で決める
 
 -- vault の場所: 環境変数 TSUZURI_VAULT ＞ 設定（~/.config/tsuzuri/settings.json の "vault"）＞ ~/tsuzuri-notes
 function M.vault_path()
@@ -45,17 +46,54 @@ function M.save(buf)
   if saving or not api.nvim_buf_is_valid(buf) or not in_vault(buf) or not vim.bo[buf].modified then return end
   saving = true
   local ok, err = pcall(function()
-    local file, renames = ops.detect_renames(buf)
+    local file, renames, title = ops.detect_renames(buf)
     store.write_buf(buf)
     store.index:update(file, links.reveal(buf))
     for _, r in ipairs(renames or {}) do ops.rename_everywhere(file, r[1], r[2]) end
+    if title then ops.retitle_everywhere(file, title[1], title[2]) end
     local note = store.index.notes[file]
     if note and note.kind == 'group' then ops.retext_groups() end
+    if note and note.kind == 'diary' then M.check_diary_date(buf, file, note) end
     ops.track(buf)
+    snapshot_soon()
   end)
   saving = false
   if not ok then vim.notify('保存の処理で問題: ' .. tostring(err), vim.log.levels.ERROR) end
   M.rerender_others(buf)
+end
+
+-- 改名を見つけるための前の形を、少し後でまとめて書く
+local snap_timer = vim.uv.new_timer()
+snapshot_soon = function()
+  snap_timer:stop()
+  snap_timer:start(3000, 0, vim.schedule_wrap(function() store.save_snapshots() end))
+end
+
+--- 日記のタイトルの日付を書き換えた時（# 2026-12-15 → # 2026-12-16、名前付きの # 2026-12-16-数学 も）、
+--- 日記の日付（先頭の YAML の diary:）も合わせる。その日付の日記がもうあれば変えずに知らせる（上書きしない）
+function M.check_diary_date(buf, file, note)
+  local t = note.title or ''
+  local d = t:match('^(%d%d%d%d%-%d%d%-%d%d)$') or t:match('^(%d%d%d%d%-%d%d%-%d%d)%-')
+  if not d or d == note.date then return end
+  local y, mo, da = d:match('^(%d+)%-(%d+)%-(%d+)$')
+  local tm = os.time({ year = tonumber(y), month = tonumber(mo), day = tonumber(da), hour = 12 })
+  if not tm or os.date('%Y-%m-%d', tm) ~= d then return end -- ありえない日付（2026-02-30 など）は日付と見なさない
+  for f, n in pairs(store.index.notes) do
+    if f ~= file and n.kind == 'diary' and n.date == d then
+      vim.notify(require('tsuzuri.nvim.i18n').f('%s の日記はもうあります。日記の日付は %s のままです', d, note.date), vim.log.levels.WARN)
+      return
+    end
+  end
+  local lines = links.reveal(buf)
+  local doc = parse.parse(lines)
+  if not doc.frontmatter then return end
+  for i = doc.frontmatter.first + 1, doc.frontmatter.last - 1 do
+    if lines[i]:match('^diary:') then
+      lines[i] = 'diary: ' .. d
+      store.write(file, lines)
+      return
+    end
+  end
 end
 
 -- ほかに見えているノートを描き直す（バックリンクなどが変わるため）
@@ -498,10 +536,16 @@ function M.start(opts)
       for _, b in ipairs(api.nvim_list_bufs()) do M.save(b) end
     end,
   })
+  -- 外のエディタ・同期で変わったファイルを取り込む（改名もここで見つかる）
+  api.nvim_create_autocmd('FocusGained', { group = g, callback = function()
+    pcall(vim.cmd, 'checktime')
+    if store.index then store.refresh(); M.rerender_others(nil) end
+  end })
   api.nvim_create_autocmd('ColorScheme', { group = g, callback = function() colors.apply(); icons.apply() end })
   api.nvim_create_autocmd('VimLeavePre', {
     group = g,
     callback = function()
+      store.save_snapshots()
       require('tsuzuri.nvim.lock').release()
       require('tsuzuri.nvim.font').restore()
     end,

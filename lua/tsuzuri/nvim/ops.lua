@@ -451,6 +451,42 @@ function M.rename_everywhere(file, old, new)
   end
 end
 
+--- file のタイトルが old から new に変わった。ノートへのリンクの文字を直す（グループなら tag の文字も）
+function M.retitle_everywhere(file, old, new)
+  local idx = store.refresh()
+  for f, n in pairs(idx.notes) do
+    local touches = false
+    for _, u in ipairs(n.units) do
+      for _, r in ipairs(u.rels) do if r.file == file and r.anchor == nil and r.kind == 'reply' then touches = true end end
+      for _, l in ipairs(u.links) do if l.file == file and l.anchor == nil then touches = true end end
+    end
+    if touches then
+      local lines = store.read(f)
+      local any = false
+      for i, l in ipairs(lines) do
+        local nl, ch = rel.retitle_in_line(l, file, old, new)
+        if ch then lines[i] = nl; any = true end
+      end
+      if any then store.write(f, lines) end
+    end
+  end
+  local n = idx.notes[file]
+  if n and n.kind == 'group' then M.retext_groups() end
+end
+
+--- 見つかった改名（{ {file, kind, diffs} }。core/rename.lua）を vault 中に反映する
+function M.apply_renames(list)
+  for _, r in ipairs(list) do
+    for _, d in ipairs(r.diffs) do
+      if d.kind == 'heading' then
+        M.rename_everywhere(r.file, d.old, d.new)
+      elseif d.kind == 'title' then
+        M.retitle_everywhere(r.file, d.old, d.new)
+      end
+    end
+  end
+end
+
 --- グループの名前やパスが変わった時、tag の行の文字（パス）を全部直す
 function M.retext_groups()
   local idx = store.refresh()
@@ -477,6 +513,7 @@ end
 -- 保存前の名前を覚えておき、保存の時に比べる（見出しの行に印を付けて行の移動を追う）
 local track_ns = api.nvim_create_namespace('tsuzuri.track')
 local tracked = {} -- バッファ → { [印の番号] = 名前 }
+local tracked_title = {} -- バッファ → 保存した時のタイトル
 
 function M.track(buf)
   api.nvim_buf_clear_namespace(buf, track_ns, 0, -1)
@@ -490,6 +527,7 @@ function M.track(buf)
     end
   end
   tracked[buf] = names
+  tracked_title[buf] = doc.title and doc.title.text or nil
 end
 
 --- 保存の前に呼ぶ。名前が変わった見出しを見つけて、リンクを書き換える
@@ -511,7 +549,10 @@ function M.detect_renames(buf)
       end
     end
   end
-  return file, renames
+  local title
+  local t_old, t_new = tracked_title[buf], doc.title and doc.title.text or nil
+  if t_old and t_new and t_old ~= '' and t_new ~= '' and t_old ~= t_new then title = { t_old, t_new } end
+  return file, renames, title
 end
 
 ---------------------------------------------------------------------------

@@ -132,6 +132,20 @@ function M.rename_in_line(line, file, old, new)
   return out, changed
 end
 
+--- ノートのタイトル（#）が old から new に変わった。ノートそのものへのリンク（# の無いもの）の文字が
+--- 古いタイトルと同じなら新しいタイトルにする（自分で付けた文字は変えない。行き先のファイル名は変わらない）
+function M.retitle_in_line(line, file, old, new)
+  local changed = false
+  local out = line:gsub('%[([^%]]*)%]%(([^%)%s]+)%)', function(text, target)
+    local f, a = M.split_target(target)
+    if f == file and a == nil and text == old then
+      changed = true
+      return '[' .. new .. '](' .. target .. ')'
+    end
+  end)
+  return out, changed
+end
+
 --- グループのパスが変わった時、tag の行の文字を書き換える
 function M.retext_tag_line(line, file, path)
   local r = M.parse_line(line)
