@@ -335,6 +335,8 @@ local function keys()
   map({ 'n', 'i' }, '<C-j>', M.journal_new_block, { desc = '今日の最後に区切り' })
   -- Ctrl+I（移動の履歴を進む）は Tab と別に残す。端末が両者を区別できる場合に効く
   map('n', '<C-i>', '<C-i>', { desc = '次の位置へ' })
+  -- Backspace で前にいた所へ戻る（Ctrl+O と同じ。旧the-note と同じ）
+  map('n', '<BS>', '<C-o>', { desc = '戻る' })
   map('n', 'gt', ops.tag, { desc = 'タグ' })
   map('n', 'gT', ops.edit_tags, { desc = 'タグの編集' })
   map('n', 'gl', ops.link, { desc = 'リンク' })

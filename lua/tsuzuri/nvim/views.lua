@@ -43,7 +43,7 @@ local function show(name, rows, help)
   end
   M.actions[buf] = actions
   api.nvim_set_current_buf(buf)
-  vim.b[buf].tsuzuri_help = { n = help or { 'Enter 開く', 'Tab 次', 'Ctrl+O 戻る', 'gi Index', 'gj 今日' } }
+  vim.b[buf].tsuzuri_help = { n = help or { 'Enter 開く', 'Tab 次', 'BS 戻る', 'gi Index', 'gj 今日' } }
   vim.keymap.set('n', '<CR>', function()
     local a = (M.actions[buf] or {})[api.nvim_win_get_cursor(0)[1]]
     if a then a() end
@@ -133,7 +133,7 @@ function M.open_group(gfile)
         action = open_note(n.file, u.line or u.first), member = m }
     end
   end
-  local help = { 'Enter 開く', 'Tab 次', 'r 改名', 'gC チェック付き⇔普通', 'Ctrl+O 戻る', 'gi Index', 'gj 今日' }
+  local help = { 'Enter 開く', 'Tab 次', 'BS 戻る', 'r 改名', 'gC チェック付き⇔普通', 'gi Index', 'gj 今日' }
   if g.check then table.insert(help, 2, 'Space 済み⇔まだ') end
   local buf = show('group/' .. gfile, rows, help)
   local o = { buffer = buf, nowait = true }
