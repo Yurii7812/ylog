@@ -1,0 +1,115 @@
+-- 画面の試験の小道具。
+-- 裏の Neovim（--headless）の中に端末を開き、その中で本物の bin/tsuzuri を動かす。
+-- 端末に映った文字（仮想の線・隠した行・カーソルの位置を含む）を読んで確かめる。
+-- vault や設定はすべて一時フォルダ（TMPDIR）に作る。本物の ~/notes には触らない。
+local M = {}
+
+local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
+M.root = root
+
+function M.tmpdir()
+  local base = vim.env.TMPDIR or '/tmp'
+  local d = vim.fn.tempname()
+  d = base .. '/tsuzuri-test-' .. vim.fn.fnamemodify(d, ':t'):gsub('[^%w]', '')
+  vim.fn.mkdir(d, 'p')
+  return d
+end
+
+--- 起動する。opts.cols, opts.rows, opts.vault, opts.files = { [名前] = 行の配列 }, opts.args
+function M.start(opts)
+  opts = opts or {}
+  local home = M.tmpdir()
+  local vault = opts.vault or (home .. '/vault')
+  vim.fn.mkdir(vault, 'p')
+  for name, lines in pairs(opts.files or {}) do
+    vim.fn.writefile(lines, vault .. '/' .. name)
+  end
+  -- 裏の Neovim は 80x24 固定なので、決まった大きさの浮かぶ窓の中に端末を作る
+  local cols, rows = opts.cols or 60, opts.rows or 16
+  local tbuf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_open_win(tbuf, true, { relative = 'editor', row = 0, col = 0, width = cols, height = rows })
+  local cmd = { root .. '/bin/tsuzuri' }
+  for _, a in ipairs(opts.args or {}) do cmd[#cmd + 1] = a end
+  local job = vim.fn.jobstart(cmd, {
+    term = true,
+    env = {
+      TSUZURI_VAULT = vault,
+      XDG_CONFIG_HOME = home .. '/config',
+      XDG_DATA_HOME = home .. '/data',
+      XDG_STATE_HOME = home .. '/state',
+      XDG_CACHE_HOME = home .. '/cache',
+      TSUZURI_NVIM = vim.env.TSUZURI_NVIM or (vim.fn.expand('~/.local/share/tsuzuri/nvim/v0.12.7/bin/nvim')),
+      TERM = 'xterm-256color',
+    },
+  })
+  local s = { job = job, buf = tbuf, vault = vault, home = home, rows = rows, cols = cols }
+  setmetatable(s, { __index = M })
+  s:wait_for(function(scr) return scr:match('%S') end, 'tsuzuri が起動しない')
+  vim.wait(300)
+  return s
+end
+
+--- 端末の今の画面（文字列の配列。行末の空白は消える）
+function M:screen()
+  local n = vim.api.nvim_buf_line_count(self.buf)
+  local first = math.max(n - self.rows, 0)
+  return vim.api.nvim_buf_get_lines(self.buf, first, n, false)
+end
+
+function M:text()
+  return table.concat(self:screen(), '\n')
+end
+
+function M:wait_for(pred, what, ms)
+  local ok = vim.wait(ms or 5000, function() return pred(self:text()) and true or false end, 30)
+  if not ok then
+    error((what or '待ち時間切れ') .. '\n--- 画面 ---\n' .. self:text())
+  end
+end
+
+--- キーを送る（Neovim の書き方 <Esc> <C-k> などが使える）
+function M:keys(k, wait)
+  local raw = vim.api.nvim_replace_termcodes(k, true, false, true)
+  vim.fn.chansend(self.job, raw)
+  vim.wait(wait or 250)
+end
+
+--- 文字をそのまま送る（日本語の入力と同じく、確定した文字が届く）
+function M:type(s, wait)
+  vim.fn.chansend(self.job, s)
+  vim.wait(wait or 250)
+end
+
+function M:file(name)
+  return vim.fn.readfile(self.vault .. '/' .. name)
+end
+
+function M:files()
+  local out = {}
+  for name in vim.fs.dir(self.vault) do
+    if name:match('%.md$') then out[#out + 1] = name end
+  end
+  table.sort(out)
+  return out
+end
+
+--- 中の Neovim で Lua の式を評価して、結果（文字列）を返す
+function M:eval(expr)
+  local out = self.home .. '/eval.txt'
+  vim.fn.delete(out)
+  local cmd = string.format(
+    [[<Esc>:lua vim.fn.writefile({ vim.inspect(%s) }, %q)<CR>]], expr, out)
+  self:keys(cmd, 50)
+  vim.wait(3000, function() return vim.fn.filereadable(out) == 1 end, 20)
+  local r = vim.fn.filereadable(out) == 1 and table.concat(vim.fn.readfile(out), '\n') or nil
+  return r
+end
+
+function M:stop()
+  pcall(vim.fn.chansend, self.job, vim.api.nvim_replace_termcodes('<Esc>:qa<CR>', true, false, true))
+  vim.wait(500, function() return vim.fn.jobwait({ self.job }, 0)[1] ~= -1 end)
+  pcall(vim.fn.jobstop, self.job)
+  vim.fn.delete(self.home, 'rf')
+end
+
+return M

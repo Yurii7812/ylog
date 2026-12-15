@@ -1,0 +1,297 @@
+-- tsuzuri（Neovim 版）の本体: 設定・キー・自動保存・日記
+local parse = require('tsuzuri.core.parse')
+local journal = require('tsuzuri.core.journal')
+local edit = require('tsuzuri.core.edit')
+local fs = require('tsuzuri.nvim.fs')
+local render = require('tsuzuri.nvim.render')
+local help = require('tsuzuri.nvim.help')
+local colors = require('tsuzuri.nvim.colors')
+
+local M = {}
+local api = vim.api
+
+-- vault の場所: 環境変数 TSUZURI_VAULT ＞ ~/.config/tsuzuri/settings.json の "vault" ＞ ~/tsuzuri-notes
+function M.vault_path()
+  if vim.env.TSUZURI_VAULT and vim.env.TSUZURI_VAULT ~= '' then
+    return vim.fs.normalize(vim.env.TSUZURI_VAULT)
+  end
+  local f = io.open(vim.fn.stdpath('config') .. '/settings.json', 'r')
+  if f then
+    local ok, conf = pcall(vim.json.decode, f:read('*a'))
+    f:close()
+    if ok and type(conf) == 'table' and type(conf.vault) == 'string' then
+      return vim.fs.normalize(conf.vault)
+    end
+  end
+  return vim.fs.normalize('~/tsuzuri-notes')
+end
+
+local function in_vault(buf)
+  local name = api.nvim_buf_get_name(buf)
+  return name ~= '' and vim.startswith(name, M.vault .. '/') and name:match('%.md$') ~= nil
+end
+
+local function today()
+  return os.date('%Y-%m-%d')
+end
+
+---------------------------------------------------------------------------
+-- 保存（自動）
+---------------------------------------------------------------------------
+local save_timer = vim.uv.new_timer()
+
+function M.save(buf)
+  buf = buf or api.nvim_get_current_buf()
+  if not api.nvim_buf_is_valid(buf) or not in_vault(buf) or not vim.bo[buf].modified then return end
+  api.nvim_buf_call(buf, function() vim.cmd('silent! lockmarks noautocmd write') end)
+end
+
+local function save_soon(buf)
+  save_timer:stop()
+  save_timer:start(1000, 0, vim.schedule_wrap(function() M.save(buf) end))
+end
+
+---------------------------------------------------------------------------
+-- 日記
+---------------------------------------------------------------------------
+--- 今日の日記を開いてカーソルを最後の行の末尾へ。開いたバッファを返す
+function M.open_today()
+  local name = journal.ensure(fs, M.vault, today())
+  local path = M.vault .. '/' .. name
+  if api.nvim_buf_get_name(0) ~= path then
+    M.save(api.nvim_get_current_buf())
+    vim.cmd('edit ' .. vim.fn.fnameescape(path))
+  end
+  local last = api.nvim_buf_line_count(0)
+  api.nvim_win_set_cursor(0, { last, #api.nvim_buf_get_lines(0, last - 1, last, false)[1] })
+  return api.nvim_get_current_buf()
+end
+
+-- gj: 今日の日記の最後で書き始める
+function M.journal()
+  M.open_today()
+  vim.cmd('startinsert!')
+end
+
+---------------------------------------------------------------------------
+-- 区切り
+---------------------------------------------------------------------------
+local function lines_of(buf) return api.nvim_buf_get_lines(buf, 0, -1, false) end
+
+local function apply(buf, plan)
+  api.nvim_buf_set_lines(buf, plan.after, plan.after, false, plan.insert)
+  local line = api.nvim_buf_get_lines(buf, plan.cursor - 1, plan.cursor, false)[1] or ''
+  return plan.cursor, line
+end
+
+--- カーソルの下に区切り（level 2 = ##、3 = ###）。insert_after = true ならその後インサートへ
+function M.separator(level, enter_insert)
+  local buf = api.nvim_get_current_buf()
+  local lnum = api.nvim_win_get_cursor(0)[1]
+  local row = apply(buf, edit.sep_after(lines_of(buf), lnum, level))
+  api.nvim_win_set_cursor(0, { row, 0 })
+  if enter_insert then vim.cmd('startinsert') end
+end
+
+-- Ctrl+J: 今日の日記の最後に新しいブロックを作って書き始める（最後のブロックが空ならそこで書く）
+function M.journal_new_block()
+  local was_insert = api.nvim_get_mode().mode:sub(1, 1) == 'i'
+  local buf = M.open_today()
+  local lines = lines_of(buf)
+  local doc = parse.parse(lines)
+  local last = doc.blocks[#doc.blocks]
+  local body_has_text = false
+  for _, l in ipairs(parse.body(lines, last)) do
+    if l:match('%S') then body_has_text = true break end
+  end
+  for _, s in ipairs(last.subs) do
+    if s.name then body_has_text = true end
+    for i = s.line + 1, s.last do if lines[i]:match('%S') then body_has_text = true end end
+  end
+  if body_has_text or (last.kind == 'block' and last.name) then
+    local row = apply(buf, edit.sep_after(lines, #lines, 2))
+    api.nvim_win_set_cursor(0, { row, 0 })
+  end
+  if not was_insert then vim.cmd('startinsert!') end
+end
+
+---------------------------------------------------------------------------
+-- 名前（ga / gA）: 見出しの行の後ろに直接書く
+---------------------------------------------------------------------------
+local function edit_heading_line(buf, lnum, level)
+  local line = api.nvim_buf_get_lines(buf, lnum - 1, lnum, false)[1]
+  if not line:match('[^%s#]') then
+    line = string.rep('#', level) .. ' '
+    api.nvim_buf_set_lines(buf, lnum - 1, lnum, false, { line })
+  end
+  api.nvim_win_set_cursor(0, { lnum, #line })
+  vim.cmd('startinsert!')
+end
+
+function M.name_block()
+  local buf = api.nvim_get_current_buf()
+  local lines = lines_of(buf)
+  local doc = parse.parse(lines)
+  local lnum = api.nvim_win_get_cursor(0)[1]
+  local block = parse.at(doc, lnum)
+  if block and block.kind == 'block' then
+    return edit_heading_line(buf, block.line, 2)
+  end
+  -- 先頭のブロック（タイトルの下）: 本文の最初の行の前に ## を入れる
+  local first = doc.blocks[1]
+  local target
+  for i = first.first, first.last do
+    if lines[i] and lines[i]:match('%S') then target = i break end
+  end
+  local plan
+  if target then
+    plan = edit.heading_before(lines, target, 2)
+  else
+    plan = edit.sep_after(lines, math.max(first.first - 1, 1), 2)
+    plan.insert[#plan.insert] = nil
+    if plan.insert[#plan.insert] == '##' then plan.insert[#plan.insert] = '## ' end
+    plan.cursor = plan.after + #plan.insert
+  end
+  local row = apply(buf, plan)
+  edit_heading_line(buf, row, 2)
+end
+
+function M.name_sub()
+  local buf = api.nvim_get_current_buf()
+  local lines = lines_of(buf)
+  local doc = parse.parse(lines)
+  local lnum = api.nvim_win_get_cursor(0)[1]
+  local _, sub = parse.at(doc, lnum)
+  if sub then return edit_heading_line(buf, sub.line, 3) end
+  local h = doc.headings[lnum]
+  if h and h.level <= 2 then lnum = lnum + 1 end -- ## やタイトルの行で押したら、その下から
+  local plan
+  if lnum > #lines then
+    plan = { after = #lines, insert = { '', '### ' }, cursor = #lines + 2 }
+  else
+    plan = edit.heading_before(lines, lnum, 3)
+  end
+  local row = apply(buf, plan)
+  edit_heading_line(buf, row, 3)
+end
+
+---------------------------------------------------------------------------
+-- バッファごとの準備
+---------------------------------------------------------------------------
+local function setup_buffer(buf)
+  if vim.b[buf].tsuzuri then return end
+  vim.b[buf].tsuzuri = true
+  vim.bo[buf].filetype = 'tsuzuri'
+  vim.bo[buf].swapfile = false
+  vim.bo[buf].textwidth = 0
+  local g = api.nvim_create_augroup('tsuzuri.buf.' .. buf, { clear = true })
+  api.nvim_create_autocmd({ 'TextChanged', 'TextChangedI' }, {
+    group = g, buffer = buf,
+    callback = function(ev)
+      render.render(buf)
+      if ev.event == 'TextChanged' then M.save(buf) else save_soon(buf) end
+    end,
+  })
+  local last_line = -1
+  api.nvim_create_autocmd({ 'CursorMoved', 'CursorMovedI' }, {
+    group = g, buffer = buf,
+    callback = function()
+      local lnum = api.nvim_win_get_cursor(0)[1]
+      if lnum == last_line then return end
+      local doc = render.doc(buf)
+      -- 隠した YAML の中には入らない（タイトルの行へ）
+      if doc.frontmatter and lnum <= doc.frontmatter.last then
+        local to = math.min(doc.frontmatter.last + 1, api.nvim_buf_line_count(buf))
+        api.nvim_win_set_cursor(0, { to, 0 })
+        lnum = to
+      end
+      if render.is_heading(buf, lnum) or render.is_heading(buf, last_line) then
+        last_line = lnum
+        render.render(buf)
+      end
+      last_line = lnum
+    end,
+  })
+  api.nvim_create_autocmd({ 'InsertLeave', 'BufLeave', 'FocusLost' }, {
+    group = g, buffer = buf,
+    callback = function() M.save(buf) end,
+  })
+  render.render(buf)
+end
+
+---------------------------------------------------------------------------
+-- 設定とキー
+---------------------------------------------------------------------------
+local function options()
+  local o = vim.o
+  vim.cmd('syntax off')
+  vim.cmd('filetype off')
+  o.termguicolors = true
+  o.number = false
+  o.relativenumber = false
+  o.signcolumn = 'no'
+  o.foldcolumn = '0'
+  o.wrap = true
+  o.linebreak = true
+  o.breakindent = true
+  o.showmode = false
+  o.ruler = false
+  o.showcmd = false
+  o.cmdheight = 1
+  o.conceallevel = 2
+  o.concealcursor = ''
+  o.fillchars = 'eob: '
+  o.shortmess = o.shortmess .. 'IFW'
+  o.swapfile = false
+  o.undofile = true
+  o.scrolloff = 3
+  o.cursorline = false
+  o.list = false
+  o.hidden = true
+  o.autoread = true
+  o.clipboard = 'unnamedplus'
+end
+
+local function keys()
+  local map = vim.keymap.set
+  -- j/k は画面の行で動く（折り返した日本語の行の中を動けるように）
+  map({ 'n', 'x' }, 'j', 'gj', { desc = '下（画面の行）' })
+  map({ 'n', 'x' }, 'k', 'gk', { desc = '上（画面の行）' })
+  map({ 'n', 'x' }, '<Down>', 'gj')
+  map({ 'n', 'x' }, '<Up>', 'gk')
+  map('n', 'gj', M.journal, { desc = '今日の日記' })
+  map('n', 'gk', function() M.separator(2, true) end, { desc = '区切り' })
+  map('n', 'gK', function() M.separator(3, true) end, { desc = '小区切り' })
+  map('n', 'ga', M.name_block, { desc = 'ブロックの名前' })
+  map('n', 'gA', M.name_sub, { desc = '小ブロックの名前' })
+  map('i', '<C-k>', function() M.separator(2, false) end, { desc = '区切り' })
+  map('i', '<C-l>', function() M.separator(3, false) end, { desc = '小区切り' })
+  map({ 'n', 'i' }, '<C-j>', M.journal_new_block, { desc = '今日の最後に区切り' })
+end
+
+function M.start(opts)
+  M.root = opts.root
+  M.vault = M.vault_path()
+  vim.fn.mkdir(M.vault, 'p')
+  options()
+  colors.apply()
+  keys()
+  local g = api.nvim_create_augroup('tsuzuri', { clear = true })
+  api.nvim_create_autocmd({ 'BufReadPost', 'BufNewFile', 'BufEnter' }, {
+    group = g,
+    callback = function(ev) if in_vault(ev.buf) then setup_buffer(ev.buf) end end,
+  })
+  api.nvim_create_autocmd('VimLeavePre', {
+    group = g,
+    callback = function()
+      for _, b in ipairs(api.nvim_list_bufs()) do M.save(b) end
+    end,
+  })
+  api.nvim_create_autocmd('ColorScheme', { group = g, callback = colors.apply })
+  help.setup()
+  if #opts.args == 0 then
+    vim.schedule(M.journal)
+  end
+end
+
+return M

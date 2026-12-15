@@ -1,0 +1,16 @@
+#!/bin/sh
+# tsuzuri を起動する。普段の Neovim とその設定・プラグインとは混ざらない専用の環境で動かす。
+set -e
+self=$(readlink -f "$0")
+root=$(dirname "$(dirname "$self")")
+NVIM_VERSION=v0.12.7
+nvim=${TSUZURI_NVIM:-${XDG_DATA_HOME:-$HOME/.local/share}/tsuzuri/nvim/$NVIM_VERSION/bin/nvim}
+if [ ! -x "$nvim" ]; then
+  echo "tsuzuri: Neovim ($NVIM_VERSION) が見つかりません: $nvim" >&2
+  echo "インストールをやり直してください。" >&2
+  exit 1
+fi
+# NVIM_APPNAME で設定・状態・データの置き場を tsuzuri 専用にする（~/.config/tsuzuri など）
+export NVIM_APPNAME=tsuzuri
+export TSUZURI_ROOT="$root"
+exec "$nvim" -u "$root/init.lua" "$@"

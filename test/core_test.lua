@@ -1,0 +1,168 @@
+-- データ管理（純粋な Lua）の試験。nvim -l test/core_test.lua
+local root = arg[0]:match('(.*)/test/') or '.'
+package.path = root .. '/lua/?.lua;' .. root .. '/lua/?/init.lua;' .. root .. '/test/?.lua;' .. package.path
+local t = require('lib')
+
+-- 純粋な Lua であることを確かめる: vim の見えない環境で読み込む（触れたら失敗）
+local pure_env = setmetatable({}, { __index = function(_, k)
+  if k == 'vim' then error('データ管理の部分で vim.* を使っている', 2) end
+  return _G[k]
+end })
+local function load_pure(mod)
+  local chunk = assert(loadfile(root .. '/lua/' .. mod:gsub('%.', '/') .. '.lua'))
+  setfenv(chunk, pure_env)
+  local m = chunk()
+  package.loaded[mod] = m
+  return m
+end
+local text = load_pure('tsuzuri.core.text')
+local parse = load_pure('tsuzuri.core.parse')
+local journal = load_pure('tsuzuri.core.journal')
+local edit = load_pure('tsuzuri.core.edit')
+
+local function split(s)
+  local out = {}
+  for l in (s .. '\n'):gmatch('(.-)\n') do out[#out + 1] = l end
+  return out
+end
+
+-- 見出しの判定
+t.eq({ parse.heading('## 読書について') }, { 2, '読書について' }, '名前つき ##')
+t.eq({ parse.heading('##') }, { 2, nil }, '## だけ')
+t.eq({ parse.heading('##   ') }, { 2, nil }, '## と空白だけ')
+t.eq({ parse.heading('### 実践') }, { 3, '実践' }, '###')
+t.eq({ parse.heading('# 2026-12-15') }, { 1, '2026-12-15' }, '#')
+t.eq({ parse.heading('##名前') }, {}, '空白の無い ##名前 は見出しではない（Markdown と同じ）')
+t.eq({ parse.heading('#タグ') }, {}, '#タグ は見出しではない')
+t.eq({ parse.heading('## C# の話') }, { 2, 'C# の話' }, '途中の # は名前の一部')
+t.eq({ parse.heading('## 名前 ##') }, { 2, '名前' }, '閉じの ## は取る')
+t.eq({ parse.heading('#### 小見出し') }, { 4, '小見出し' }, '#### はレベル4')
+t.eq({ parse.heading('    ## 字下げ') }, {}, '4つ字下げはコード')
+
+-- 仕様書 3.1 の例
+local ex = split([[---
+diary: 2026-12-15
+---
+# 2026-12-15
+
+今日は朝から読書をしていた。
+
+##
+
+理解することと覚えることは違う。
+
+###
+
+自分の言葉で説明することによって、
+理解が深まるのではないか。
+
+### 実践について
+
+実際に試してみたい。
+
+## 哲学について
+
+信仰について考えた。]])
+local d = parse.parse(ex)
+t.eq(d.frontmatter.fields.diary, '2026-12-15', 'YAML の diary')
+t.eq({ d.frontmatter.first, d.frontmatter.last }, { 1, 3 }, 'YAML の範囲')
+t.eq(d.title, { line = 4, text = '2026-12-15' }, 'タイトル')
+t.eq(#d.blocks, 3, 'ブロックは 先頭・名前なし・哲学 の3つ')
+t.eq({ d.blocks[1].kind, d.blocks[1].first, d.blocks[1].last }, { 'intro', 5, 7 }, '先頭のブロック')
+t.eq({ d.blocks[2].line, d.blocks[2].name, d.blocks[2].last }, { 8, nil, 20 }, '名前なしのブロック')
+t.eq(#d.blocks[2].subs, 2, '小ブロックは2つ')
+t.eq({ d.blocks[2].subs[1].line, d.blocks[2].subs[1].name, d.blocks[2].subs[1].last }, { 12, nil, 16 }, '名前なしの小ブロック')
+t.eq({ d.blocks[2].subs[2].line, d.blocks[2].subs[2].name, d.blocks[2].subs[2].last }, { 17, '実践について', 20 }, '名前つきの小ブロック')
+t.eq({ d.blocks[3].line, d.blocks[3].name, d.blocks[3].last }, { 21, '哲学について', 23 }, '名前つきのブロック')
+t.eq(parse.body(ex, d.blocks[2]), { '', '理解することと覚えることは違う。', '' }, 'ブロックの本文は ### の前まで')
+
+local b, s = parse.at(d, 14)
+t.eq({ b.line, s.line }, { 8, 12 }, '14行目は 名前なしのブロック > 名前なしの小ブロック')
+b, s = parse.at(d, 10)
+t.eq({ b.line, s }, { 8, nil }, '10行目はブロックの本体')
+b = parse.at(d, 6)
+t.eq(b.kind, 'intro', '6行目は先頭のブロック')
+
+-- コードブロックの中の ## は区切りではない
+local code = split([[# ノート
+
+```markdown
+## これは区切りではない
+```
+
+~~~
+### これも
+~~~
+
+## 本当の区切り]])
+d = parse.parse(code)
+t.eq(#d.blocks, 2, 'コードの中の見出しを数えない')
+t.eq(d.blocks[2].name, '本当の区切り', 'コードの後の ## は区切り')
+t.eq(#d.blocks[1].subs, 0, 'コードの中の ### を数えない')
+
+-- 閉じていないコードブロックは最後まで続く
+d = parse.parse(split("# a\n```\n## x\n## y"))
+t.eq(#d.blocks, 1, '閉じていないコードは最後まで')
+
+-- 先頭以外の --- は YAML ではない（区切りでもない）
+d = parse.parse(split("# a\n\n---\n\nb"))
+t.eq(d.frontmatter, nil, '途中の --- は YAML ではない')
+t.eq(#d.blocks, 1, '--- は区切りではない')
+
+-- 閉じていない YAML は YAML ではない
+d = parse.parse(split("---\ndiary: x\n# a"))
+t.eq(d.frontmatter, nil, '閉じていない YAML')
+
+-- 2つ目の # はタイトルではなく本文
+d = parse.parse(split("# 題\n\n## a\n\n# 本文の中の見出し"))
+t.eq(d.title.text, '題', 'タイトルは最初の #')
+t.eq(d.headings[5], nil, '2つ目の # は区切りとして記録しない')
+
+-- タイトルが無いノート
+d = parse.parse(split("本文だけ\n\n## a"))
+t.eq(d.title, nil, 'タイトル無し')
+t.eq({ d.blocks[1].first, d.blocks[1].last }, { 1, 2 }, 'タイトル無しの先頭ブロック')
+
+-- 空のノート
+d = parse.parse({})
+t.eq(#d.blocks, 1, '空のノートにも先頭のブロック')
+
+-- 冒頭の文
+t.eq(text.excerpt({ '', '短い。', '続き' }), '短い。 続き', '短すぎる文では切らない')
+t.eq(text.excerpt({ '自分の言葉で説明することによって理解が深まるのではないか。そして次へ' }),
+  '自分の言葉で説明することによって理解が深まるのではないか。', '40字以内の。で切る')
+t.eq(text.excerpt({ string.rep('あ', 50) }), string.rep('あ', 40) .. '…', '40字で切る')
+t.eq(text.excerpt({ '', '  ' }), '', '本文なし')
+
+-- 日記
+local files = {}
+local fs = {
+  list = function() local o = {} for k in pairs(files) do o[#o + 1] = k:match('[^/]+$') end return o end,
+  head = function(p, n) local l = files[p]; if not l then return nil end local o = {} for i = 1, math.min(n, #l) do o[i] = l[i] end return o end,
+  write = function(p, lines) files[p] = lines end,
+  exists = function(p) return files[p] ~= nil end,
+}
+files['/v/20261214080000.md'] = { '---', 'diary: 2026-12-14', '---', '# 昨日の題を変えた' }
+files['/v/20261214090000.md'] = { '# 普通のノート' }
+t.eq(journal.find(fs, '/v', '2026-12-14'), '20261214080000.md', '題を変えても diary: で見つかる')
+t.eq(journal.find(fs, '/v', '2026-12-15'), nil, '無い日')
+local now = os.time({ year = 2026, month = 12, day = 15, hour = 7, min = 30, sec = 0 })
+local name, created = journal.ensure(fs, '/v', '2026-12-15', now)
+t.eq({ name, created }, { '20261215073000.md', true }, '無ければ作る（14桁の名前）')
+t.eq(files['/v/20261215073000.md'], { '---', 'diary: 2026-12-15', '---', '# 2026-12-15', '', '' }, '新しい日記の中身')
+name, created = journal.ensure(fs, '/v', '2026-12-15', now)
+t.eq({ name, created }, { '20261215073000.md', false }, '2回目は同じものを開く（1日1つ）')
+files['/v/20261216073000.md'] = { 'x' }
+name = journal.ensure(fs, '/v', '2026-12-16', os.time({ year = 2026, month = 12, day = 16, hour = 7, min = 30, sec = 0 }))
+t.eq(name, '20261216073001.md', '名前がぶつかったら1秒ずらす')
+
+-- 区切りを入れる位置
+t.eq(edit.sep_after({ 'a' }, 1, 2), { after = 1, insert = { '', '##', '', '' }, cursor = 5 }, '最後の行の下に ##（下に空行・その下で書く）')
+t.eq(edit.sep_after({ 'a', '' }, 1, 2), { after = 1, insert = { '', '##', '' }, cursor = 5 }, '下の空行で書き始める')
+t.eq(edit.sep_after({ '', 'b' }, 1, 3), { after = 1, insert = { '###', '' }, cursor = 4 }, '空行の上なら前の空行を入れない')
+t.eq(edit.sep_after({ 'a', 'b' }, 1, 2), { after = 1, insert = { '', '##', '' }, cursor = 5 }, '途中で分けるとカーソルは続きの本文')
+t.eq(edit.heading_before({ 'x', 'a' }, 2, 3), { after = 1, insert = { '', '### ', '' }, cursor = 3 }, '本文の前に ### ')
+t.eq(edit.heading_before({ 'a' }, 1, 3), { after = 0, insert = { '### ', '' }, cursor = 1 }, '最初の行の前')
+t.eq(edit.heading_before({ 'x', '', 'a' }, 2, 2), { after = 2, insert = { '## ', '' }, cursor = 3 }, '空行の上で押した')
+
+t.finish('core')
