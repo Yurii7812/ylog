@@ -24,6 +24,10 @@ function M.start(opts)
   for name, lines in pairs(opts.files or {}) do
     vim.fn.writefile(lines, vault .. '/' .. name)
   end
+  -- 設定: 試験では起動画面・チュートリアルを飛ばして今日の日記から（opts.settings で変えられる）
+  local conf = vim.tbl_extend('force', { start_screen = false, tutorial_done = true }, opts.settings or {})
+  vim.fn.mkdir(home .. '/config/tsuzuri', 'p')
+  vim.fn.writefile({ vim.json.encode(conf) }, home .. '/config/tsuzuri/settings.json')
   -- 裏の Neovim は 80x24 固定なので、決まった大きさの浮かぶ窓の中に端末を作る
   local cols, rows = opts.cols or 60, opts.rows or 16
   local tbuf = vim.api.nvim_create_buf(true, false)
@@ -40,6 +44,8 @@ function M.start(opts)
       XDG_CACHE_HOME = home .. '/cache',
       TSUZURI_NVIM = vim.env.TSUZURI_NVIM or (vim.fn.expand('~/.local/share/tsuzuri/nvim/v0.12.7/bin/nvim')),
       TERM = 'xterm-256color',
+      -- 本物の Konsole（試験を動かしている端末）に触らないように
+      KONSOLE_DBUS_SERVICE = '', KONSOLE_DBUS_SESSION = '', KONSOLE_DBUS_WINDOW = '',
     },
   })
   local s = { job = job, buf = tbuf, vault = vault, home = home, rows = rows, cols = cols }

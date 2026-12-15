@@ -15,23 +15,16 @@ local nav = require('tsuzuri.nvim.nav')
 local M = {}
 local api = vim.api
 
--- vault の場所: 環境変数 TSUZURI_VAULT ＞ ~/.config/tsuzuri/settings.json の "vault" ＞ ~/tsuzuri-notes
+-- vault の場所: 環境変数 TSUZURI_VAULT ＞ 設定（~/.config/tsuzuri/settings.json の "vault"）＞ ~/tsuzuri-notes
 function M.vault_path()
   if vim.env.TSUZURI_VAULT and vim.env.TSUZURI_VAULT ~= '' then
     return vim.fs.normalize(vim.env.TSUZURI_VAULT)
   end
-  local f = io.open(vim.fn.stdpath('config') .. '/settings.json', 'r')
-  if f then
-    local ok, conf = pcall(vim.json.decode, f:read('*a'))
-    f:close()
-    if ok and type(conf) == 'table' and type(conf.vault) == 'string' then
-      return vim.fs.normalize(conf.vault)
-    end
-  end
-  return vim.fs.normalize('~/tsuzuri-notes')
+  return vim.fs.normalize(require('tsuzuri.nvim.settings').get('vault'))
 end
 
 local function in_vault(buf)
+  if not M.vault then return false end
   local name = api.nvim_buf_get_name(buf)
   return name ~= '' and vim.startswith(name, M.vault .. '/') and name:match('%.md$') ~= nil
 end
@@ -218,6 +211,20 @@ end
 ---------------------------------------------------------------------------
 -- バッファごとの準備
 ---------------------------------------------------------------------------
+-- 折りたたみの段: ## の行から ##、### の行から ###（コードの中の # は数えない・簡易）
+function M.foldexpr(lnum)
+  local l = vim.fn.getline(lnum)
+  if l:match('^##%s') or l == '##' then return '>1' end
+  if l:match('^###%s') or l == '###' then return '>2' end
+  return '='
+end
+
+function M.foldtext()
+  local l = vim.fn.getline(vim.v.foldstart)
+  local n = vim.v.foldend - vim.v.foldstart
+  return l .. '  … ' .. n
+end
+
 local function setup_buffer(buf)
   if vim.b[buf].tsuzuri then return end
   vim.b[buf].tsuzuri = true
@@ -275,6 +282,12 @@ local function setup_buffer(buf)
   })
   ops.track(buf)
   render.render(buf)
+  local win = api.nvim_get_current_win()
+  if api.nvim_win_get_buf(win) == buf then
+    vim.wo[win][0].foldmethod = 'expr'
+    vim.wo[win][0].foldexpr = "v:lua.require'tsuzuri.nvim.app'.foldexpr(v:lnum)"
+    vim.wo[win][0].foldtext = "v:lua.require'tsuzuri.nvim.app'.foldtext()"
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -320,7 +333,9 @@ local function options()
   o.conceallevel = 2
   o.concealcursor = 'nc'
   o.showtabline = 0 -- gs は裏でタブを使う。見出しは出さない
-  o.fillchars = 'eob: '
+  o.fillchars = 'eob: ,fold: '
+  -- 折りたたみ（仕様書 6.4）: 最初は全部開く。za で開け閉め。印（アイコン）は出さない
+  o.foldlevelstart = 99
   o.shortmess = o.shortmess .. 'IFW'
   o.swapfile = false
   o.undofile = true
@@ -386,12 +401,50 @@ local function keys()
   end, { desc = 'チェックボックス' })
 end
 
-function M.start(opts)
-  M.root = opts.root
-  M.vault = M.vault_path()
-  vim.fn.mkdir(M.vault, 'p')
+--- 使う vault を変える（設定・チュートリアル）。ロックも移す。戻り値: true か false, 理由
+function M.use_vault(path, opts)
+  opts = opts or {}
+  path = vim.fs.normalize(path)
+  vim.fn.mkdir(path, 'p')
+  local lock = require('tsuzuri.nvim.lock')
+  if not opts.nolock then
+    local ok = lock.acquire(path)
+    if not ok then return false, require('tsuzuri.nvim.i18n').t('ほかの tsuzuri がこのノートを開いています') end
+  end
+  -- 前の vault のバッファを保存して閉じる
+  if M.vault and M.vault ~= path then
+    for _, b in ipairs(api.nvim_list_bufs()) do
+      if in_vault(b) then
+        M.save(b)
+        pcall(api.nvim_buf_delete, b, { force = true })
+      end
+    end
+  end
+  if opts.nolock then lock.release() end
+  M.vault = path
   store.setup(M.vault)
   store.index:refresh()
+  return true
+end
+
+--- 設定からノートの置き場を変える
+function M.switch_vault(path)
+  local old = M.vault
+  local lock = require('tsuzuri.nvim.lock')
+  lock.release()
+  local ok, err = M.use_vault(path)
+  if not ok then
+    lock.acquire(old)
+    return false, err
+  end
+  require('tsuzuri.nvim.settings').set('vault', vim.fn.fnamemodify(path, ':~'))
+  return true
+end
+
+function M.start(opts)
+  M.root = opts.root
+  local settings = require('tsuzuri.nvim.settings')
+  settings.load()
   store.changed = function() vim.schedule(function() M.rerender_others(nil) end) end
   options()
   colors.apply()
@@ -409,8 +462,31 @@ function M.start(opts)
     end,
   })
   api.nvim_create_autocmd('ColorScheme', { group = g, callback = function() colors.apply(); icons.apply() end })
+  api.nvim_create_autocmd('VimLeavePre', {
+    group = g,
+    callback = function()
+      require('tsuzuri.nvim.lock').release()
+      require('tsuzuri.nvim.font').restore()
+    end,
+  })
   help.setup()
-  if #opts.args == 0 then
+  local ok, err = M.use_vault(M.vault_path())
+  if not ok then
+    -- 二重起動: 何も開かず、知らせて終わる
+    M.vault = nil
+    return require('tsuzuri.nvim.start').blocked(err)
+  end
+  if settings.get('font_size') > 0 then
+    vim.schedule(function() require('tsuzuri.nvim.start').apply_font(settings.get('font_size')) end)
+  end
+  if #opts.args > 0 then return end
+  if not settings.get('tutorial_done') then
+    -- 初めての起動: チュートリアル（途中でやめても、次からは起動画面）
+    settings.set('tutorial_done', true)
+    vim.schedule(function() require('tsuzuri.nvim.tutorial').start() end)
+  elseif settings.get('start_screen') then
+    vim.schedule(function() require('tsuzuri.nvim.start').open() end)
+  else
     vim.schedule(M.journal)
   end
 end
