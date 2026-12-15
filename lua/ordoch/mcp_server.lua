@@ -204,51 +204,45 @@ local function run_http()
     save_state(st)
   end
   -- Tailscale Funnel（ORDOCH が起動している間だけ、foreground で動かす。止めれば入口も閉じる）
+  local ts_daemon
   if c.mode == 'remote' and tunnel == 'funnel' then
-    local exe = vim.fn.exepath('tailscale')
-    if exe == '' then
-      st.error = 'tailscale がありません（gh → 設定マニュアル）'
+    local ts = require('ordoch.tailscale')
+    local base, own = ts.cmd()
+    if not base then
+      st.error = 'Tailscale がありません（gh → MCP →「Tailscale を入れる」）'
     else
-      local function dns_name()
-        local r = vim.system({ exe, 'status', '--json' }, { text = true }):wait()
-        local okj, j = pcall(vim.json.decode, r.stdout or '')
-        if okj and type(j) == 'table' and j.Self and j.Self.DNSName then return (j.Self.DNSName:gsub('%.$', '')) end
-      end
-      local out = ''
-      ng = vim.system({ exe, 'funnel', tostring(port) }, { text = true,
-        stdout = function(_, data)
-          if not data then return end
-          out = out .. data
-          local host = out:match('https://([%w%.%-]+%.ts%.net)')
-          if host and st.public == vim.NIL then
-            st.public = 'https://' .. host .. '/mcp/' .. tok
-            st.error = vim.NIL
+      if own then ts_daemon = ts.start_daemon(); vim.wait(1500) end
+      local stt = ts.status()
+      if not stt.ok then
+        st.error = 'Tailscale にログインしていません（gh → MCP →「Tailscale にログイン」）'
+      else
+        local out = ''
+        local cmd = vim.list_extend(vim.deepcopy(base), { 'funnel', tostring(port) })
+        ng = vim.system(cmd, { text = true,
+          stdout = function(_, data)
+            if not data then return end
+            out = out .. data
+            local url = out:match('(https://login%.tailscale%.com/%S+)')
+            if url and st.public == vim.NIL then
+              st.error = 'Funnel の許可が要ります。この URL を開いてください: ' .. url
+              vim.schedule(function() save_state(st) end)
+            end
+          end,
+          stderr = function(_, data)
+            if data and data:match('%S') and st.public == vim.NIL then
+              st.error = vim.trim(data):match('[^\n]*'):sub(1, 200)
+              vim.schedule(function() save_state(st) end)
+            end
+          end }, function()
+            st.public = vim.NIL
+            st.error = st.error ~= vim.NIL and st.error or 'Funnel が止まりました'
             vim.schedule(function() save_state(st) end)
-          end
-          -- 許可が足りない時は、案内の URL が出る
-          local url = out:match('(https://login%.tailscale%.com/%S+)')
-          if url and st.public == vim.NIL then
-            st.error = 'Funnel の許可が要ります: ' .. url
-            vim.schedule(function() save_state(st) end)
-          end
-        end,
-        stderr = function(_, data)
-          if data and data:match('%S') and st.public == vim.NIL then
-            st.error = vim.trim(data):match('[^\n]*'):sub(1, 200)
-            vim.schedule(function() save_state(st) end)
-          end
-        end }, function()
-          st.public = vim.NIL
-          st.error = st.error ~= vim.NIL and st.error or 'Funnel が止まりました'
-          vim.schedule(function() save_state(st) end)
-        end)
-      -- 出力に URL が出なかった時は、自分の名前から作る
-      vim.defer_fn(function()
-        if st.public == vim.NIL and st.error == vim.NIL then
-          local host = dns_name()
-          if host then st.public = 'https://' .. host .. '/mcp/' .. tok; save_state(st) end
+          end)
+        if stt.dns then
+          st.public = 'https://' .. stt.dns .. '/mcp/' .. tok
+          st.error = vim.NIL
         end
-      end, 3000)
+      end
     end
     save_state(st)
   end
@@ -259,6 +253,7 @@ local function run_http()
     if parent and uv.kill(parent, 0) ~= 0 then break end
   end
   if ng then pcall(function() ng:kill(15) end) end
+  if ts_daemon then pcall(function() ts_daemon:kill(15) end) end
   os.remove(state_file)
   os.exit(0)
 end

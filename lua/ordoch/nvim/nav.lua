@@ -178,17 +178,12 @@ function M.heading(d)
   api.nvim_win_set_cursor(0, { target, 0 })
   -- 中身が見えるよう、見出しをなるべく画面の上に置く
   if api.nvim_get_mode().mode:match('^[vV\22]') == nil then pcall(vim.cmd, 'normal! zt') end
-  -- どこへ来たか分かるように、見出しの行を一瞬光らせ、何番目かを出す
+  -- どこへ来たか分かるように、何番目かを出す
   local n = 0
   for i, l in ipairs(rows) do if l == target then n = i end end
   local text = (api.nvim_buf_get_lines(0, target - 1, target, false)[1] or ''):gsub('^%s*#+%s*', '')
   if text == '' then text = '（名前なし）' end
   api.nvim_echo({ { ('見出し %d/%d  %s'):format(n, #rows, text), 'OrdochHelp' } }, false, {})
-  local fl = api.nvim_create_namespace('ordoch.headflash')
-  api.nvim_buf_clear_namespace(0, fl, 0, -1)
-  pcall(api.nvim_buf_set_extmark, 0, fl, target - 1, 0, { line_hl_group = 'OrdochFocus', priority = 250 })
-  local b0 = api.nvim_get_current_buf()
-  vim.defer_fn(function() if api.nvim_buf_is_valid(b0) then api.nvim_buf_clear_namespace(b0, fl, 0, -1) end end, 600)
 end
 
 function M.focused_virtual(buf)

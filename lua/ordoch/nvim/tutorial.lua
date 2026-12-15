@@ -211,8 +211,8 @@ local steps = {
   { ch = 4, kind = 'do', ja = '話の中の小さなまとまりは Ctrl+L（または gK）で小さく区切ります（小ブロック）。区切って書いて Esc。',
     en = 'For a smaller part inside a topic, use Ctrl+L (or gK): a sub-block. Split, write, Esc.',
     done = function() return normal_mode() and has_after((today_lines()), '^###%s*', true) end },
-  { ch = 4, kind = 'do', ja = 'ブロックに名前を付けます。名前を付けたいブロックの中で ga を押し、## の後ろに名前を書いて Esc。（小ブロックは gA。名前は後で ## の行を書き換えるだけで変えられます）',
-    en = 'Name a block: press ga inside it, type a name after ##, then Esc. (gA for sub-blocks. Rename later by just editing the ## line.)',
+  { ch = 4, kind = 'do', ja = 'ブロックに名前を付けます。名前を付けたいブロック（小ブロックでも）の中で ga を押し、見出しの後ろに名前を書いて Esc。（大きい方のブロックの名前は gA。名前は後で ## の行を書き換えるだけで変えられます）',
+    en = 'Name a block: press ga inside it, type a name after ##, then Esc. (gA names the outer block even from inside a sub-block. Rename later by just editing the ## line.)',
     done = function()
       if not normal_mode() then return false end
       for _, l in ipairs((today_lines())) do if l:match('^##%s+%S') then return true end end

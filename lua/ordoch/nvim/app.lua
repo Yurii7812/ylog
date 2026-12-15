@@ -243,7 +243,17 @@ local function edit_heading_line(buf, lnum, level)
   vim.cmd('startinsert!')
 end
 
+--- ga: いるところのブロックの名前（大小は問わない）。小ブロックの中なら ###、そうでなければ ##
 function M.name_block()
+  local buf = api.nvim_get_current_buf()
+  local doc = parse.parse(lines_of(buf))
+  local _, sub = parse.at(doc, api.nvim_win_get_cursor(0)[1])
+  if sub then return edit_heading_line(buf, sub.line, 3) end
+  return M.name_top()
+end
+
+--- gA: 大きいほうの（親の）ブロックの名前。小ブロックの中にいても ## の方
+function M.name_top()
   local buf = api.nvim_get_current_buf()
   local lines = lines_of(buf)
   local doc = parse.parse(lines)
@@ -271,24 +281,6 @@ function M.name_block()
   edit_heading_line(buf, row, 2)
 end
 
-function M.name_sub()
-  local buf = api.nvim_get_current_buf()
-  local lines = lines_of(buf)
-  local doc = parse.parse(lines)
-  local lnum = api.nvim_win_get_cursor(0)[1]
-  local _, sub = parse.at(doc, lnum)
-  if sub then return edit_heading_line(buf, sub.line, 3) end
-  local h = doc.headings[lnum]
-  if h and h.level <= 2 then lnum = lnum + 1 end -- ## やタイトルの行で押したら、その下から
-  local plan
-  if lnum > #lines then
-    plan = { after = #lines, insert = { '', '### ' }, cursor = #lines + 2 }
-  else
-    plan = edit.heading_before(lines, lnum, 3)
-  end
-  local row = apply(buf, plan)
-  edit_heading_line(buf, row, 3)
-end
 
 ---------------------------------------------------------------------------
 -- バッファごとの準備
@@ -461,8 +453,8 @@ local function keys()
   map('n', 'gj', M.journal, { desc = '今日の日記' })
   map('n', 'gk', function() M.separator(2, true) end, { desc = '区切り' })
   map('n', 'gK', function() M.separator(3, true) end, { desc = '小区切り' })
-  map('n', 'ga', M.name_block, { desc = 'ブロックの名前' })
-  map('n', 'gA', M.name_sub, { desc = '小ブロックの名前' })
+  map('n', 'ga', M.name_block, { desc = 'ブロックの名前（大小は問わない）' })
+  map('n', 'gA', M.name_top, { desc = '大きいブロックの名前' })
   -- Ctrl+K / Ctrl+L はノーマルでもインサートでも。押した時のモードのまま（2026-12-15 利用者）
   map({ 'n', 'i' }, '<C-k>', function() M.separator(2, false) end, { desc = '区切り' })
   map({ 'n', 'i' }, '<C-l>', function() M.separator(3, false) end, { desc = '小区切り' })

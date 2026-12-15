@@ -219,6 +219,32 @@ function M.screen_items(reopen)
     action = function() set_conf('tunnel', c.tunnel == 'ngrok' and 'funnel' or 'ngrok'); M.start(); reopen(tun_i) end,
     rightkey = function() set_conf('tunnel', c.tunnel == 'ngrok' and 'funnel' or 'ngrok'); M.start(); reopen(tun_i) end,
     left = function() set_conf('tunnel', c.tunnel == 'ngrok' and 'funnel' or 'ngrok'); M.start(); reopen(tun_i) end })
+  if c.tunnel ~= 'ngrok' then
+    local ts = require('ordoch.tailscale')
+    if not ts.available() then
+      add({ text = L('Tailscale を入れる', 'Install Tailscale'), right = L('まだ入っていません', 'not installed'),
+        desc = L('Tailscale の公式の配布物を、ORDOCH の置き場に入れます。パソコン全体には入れず、sudo も要りません。ORDOCH が起動している間だけ動かします。入れたあと「Tailscale にログイン」を選びます。',
+          'Downloads the official Tailscale build into ORDOCH\'s own folder. Not system-wide, no sudo. It only runs while ORDOCH runs. Then choose "Sign in to Tailscale".'),
+        action = function()
+          vim.notify(L('Tailscale を取ってきています…', 'Downloading Tailscale…'))
+          ts.install(function(ok, msg)
+            vim.notify(ok and L('Tailscale を入れました。次は「Tailscale にログイン」', 'Tailscale installed. Next: sign in') or tostring(msg), ok and vim.log.levels.INFO or vim.log.levels.WARN)
+            reopen()
+          end)
+        end })
+    else
+      local stt = ts.status()
+      add({ text = L('Tailscale にログイン', 'Sign in to Tailscale'), right = stt.ok and L('ログイン済み', 'signed in') or L('まだ', 'not yet'),
+        desc = L('ブラウザが開くので、Tailscale にログインして許可します（アカウントは無料。1回だけ）。終わると、ここに戻ります。', 'A browser opens; sign in to Tailscale and approve (free account, once). You come back here when done.'),
+        action = function()
+          vim.notify(L('ブラウザでログインしてください（開かなければ、出てくる URL を開く）', 'Sign in in the browser (open the URL if it does not open)'))
+          ts.login(function(url) pcall(vim.ui.open, url); vim.notify(url) end, function(ok)
+            vim.notify(ok and L('ログインしました。「Web の AI からも」を選んでください', 'Signed in. Now choose "Web AI too"') or L('ログインできませんでした', 'Sign-in did not finish'), ok and vim.log.levels.INFO or vim.log.levels.WARN)
+            M.start(); reopen()
+          end)
+        end })
+    end
+  end
   if c.tunnel == 'ngrok' then
   if not M.ngrok_path() then
     add({ text = L('ngrok を入れる', 'Install ngrok'), right = L('まだ入っていません', 'not installed'),
