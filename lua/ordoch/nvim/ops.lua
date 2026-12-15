@@ -128,7 +128,7 @@ function M.pick_group(on_choose, opts)
   local idx = store.refresh()
   picker.open({
     prompt = opts.prompt or 'タグ: ',
-    help = { 'Enter 付ける（無ければ作る）', '↑↓ 選ぶ', 'Esc やめる', '親/子 で階層' },
+    help = { 'Enter 付ける（無ければ作る）', '↑↓ 選ぶ', 'Tab 候補を入れる', 'Esc やめる', '親/子 で階層' },
     items = function(q)
       local out = {}
       for _, h in ipairs(idx:candidates(q, { groups = true })) do

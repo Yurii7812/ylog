@@ -318,7 +318,8 @@ local function setup_buffer(buf)
     group = g, buffer = buf,
     callback = function(ev)
       render.render(buf)
-      if ev.event == 'TextChanged' then M.save(buf) else save_soon(buf) end
+      -- u / Ctrl+R で保存した形に戻ると Neovim は「変更なし」と見なす。そのままだとファイルが古いまま残り、読み直しで取り消しが無かったことになる
+      if ev.event == 'TextChanged' then vim.bo[buf].modified = true; M.save(buf) else save_soon(buf) end
     end,
   })
   local last_line = -1
@@ -434,7 +435,9 @@ local function options()
   o.cursorline = false
   o.list = false
   o.hidden = true
-  o.autoread = true
+  -- autoread を切る: 有効だと「変更なし」のバッファは FileChangedShell を通さず勝手に読み直され、
+  -- 自分で保存するたびに読み直し（undo の履歴に積まれる）が起きて u が効かなかった。読み直すかは FileChangedShell で決める
+  o.autoread = false
   o.clipboard = 'unnamedplus'
 end
 

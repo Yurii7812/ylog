@@ -17,7 +17,7 @@ local ns = api.nvim_create_namespace('ordoch.picker')
 ---   no_input = true なら入力欄なし（gT）
 function M.open(opts)
   local t = require('ordoch.nvim.i18n').t
-  opts.prompt = opts.prompt and t(opts.prompt)
+  opts.prompt = nil -- 入力欄の前の文字は出さない（消せてしまうため）
   opts.empty = opts.empty and t(opts.empty)
   local origin_win = api.nvim_get_current_win()
   local origin_mode = api.nvim_get_mode().mode
@@ -123,6 +123,16 @@ function M.open(opts)
   map({ 'i', 'n' }, '<Up>', function() move(-1) end)
   map({ 'i', 'n' }, '<C-n>', function() move(1) end)
   map({ 'i', 'n' }, '<C-p>', function() move(-1) end)
+  -- Tab: 選んでいる候補をそのまま入力欄に入れる（そこから続けて絞れる・Enter で決める）
+  if not opts.no_input then
+    map({ 'i', 'n' }, '<Tab>', function()
+      local item = current()
+      if not item or not item.text or item.new then return end
+      api.nvim_buf_set_lines(buf, 0, 1, false, { item.text })
+      api.nvim_win_set_cursor(win, { 1, #item.text })
+      vim.cmd('startinsert!')
+    end)
+  end
   map('n', 'j', function() move(1) end)
   map('n', 'k', function() move(-1) end)
   if opts.multi then
@@ -164,7 +174,7 @@ function M.open(opts)
   end
   api.nvim_create_autocmd('WinLeave', { buffer = buf, once = true, callback = function() vim.schedule(self.close) end })
 
-  help.push(opts.help or { 'Enter 決める', '↑↓ 選ぶ', 'Esc やめる' })
+  help.push(opts.help or { 'Enter 決める', '↑↓ 選ぶ', 'Tab 候補を入れる', 'Esc やめる' })
   if not opts.no_input then
     api.nvim_buf_set_lines(buf, 0, -1, false, { opts.prompt or '' })
   end
