@@ -1357,4 +1357,15 @@ case('設定マニュアル: 手順を読み、サイトを開く項目がある
   s:stop()
 end)
 
+case('設定: 選んだあとも、選んでいる項目が飛ばない', function()
+  local s = S.start({ cols = 100, rows = 30 })
+  s:keys('<Esc>gh', 400)
+  s:keys('jj', 200)                        -- 文字の大きさ（3つ目の項目＝操作説明）
+  s:keys('<Right>', 400)                   -- 操作説明を切り替える（画面を開き直す）
+  local sel = s:eval('vim.api.nvim_win_get_cursor(0)[1]')
+  s:keys('<Right>', 400)
+  t.eq(s:eval('vim.api.nvim_win_get_cursor(0)[1]'), sel, '切り替えても選んでいる行が変わらない')
+  s:stop()
+end)
+
 t.finish('ui')

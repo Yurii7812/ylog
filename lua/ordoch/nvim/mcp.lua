@@ -138,6 +138,36 @@ function M.check(cb)
   end)
 end
 
+--- ngrok を ORDOCH の置き場に入れる（公式の配布物。パソコン全体には入れない）
+function M.ngrok_path()
+  for _, p in ipairs({ vim.fn.stdpath('data') .. '/ngrok/ngrok', vim.fn.expand('~/.local/bin/ngrok'), '/usr/local/bin/ngrok', '/usr/bin/ngrok' }) do
+    if vim.fn.executable(p) == 1 then return p end
+  end
+end
+
+local function install_ngrok(done)
+  local arch = (uv.os_uname().machine or ''):match('aarch64') and 'arm64' or 'amd64'
+  local dir = vim.fn.stdpath('data') .. '/ngrok'
+  vim.fn.mkdir(dir, 'p')
+  local tgz = dir .. '/ngrok.tgz'
+  local url = 'https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-' .. arch .. '.tgz'
+  vim.notify(L('ngrok を取ってきています…', 'Downloading ngrok…'))
+  vim.system({ 'curl', '-fsSL', '-o', tgz, url }, {}, function(r)
+    if r.code ~= 0 then
+      vim.schedule(function() vim.notify(L('取ってこられませんでした（ネットにつながっていますか）', 'Download failed (are you online?)'), vim.log.levels.WARN); done() end)
+      return
+    end
+    vim.system({ 'tar', '-xzf', tgz, '-C', dir }, {}, function(u)
+      vim.schedule(function()
+        os.remove(tgz)
+        if u.code ~= 0 then vim.notify(L('展開できませんでした', 'Could not unpack'), vim.log.levels.WARN)
+        else uv.fs_chmod(dir .. '/ngrok', 493); vim.notify(L('ngrok を入れました', 'ngrok installed')); M.start() end
+        done()
+      end)
+    end)
+  end)
+end
+
 function M.screen_items(reopen)
   local c = M.conf()
   local function mark(m) return c.mode == m and '● ' or '○ ' end
@@ -190,6 +220,11 @@ function M.screen_items(reopen)
     rightkey = function() set_conf('tunnel', c.tunnel == 'ngrok' and 'funnel' or 'ngrok'); M.start(); reopen(tun_i) end,
     left = function() set_conf('tunnel', c.tunnel == 'ngrok' and 'funnel' or 'ngrok'); M.start(); reopen(tun_i) end })
   if c.tunnel == 'ngrok' then
+  if not M.ngrok_path() then
+    add({ text = L('ngrok を入れる', 'Install ngrok'), right = L('まだ入っていません', 'not installed'),
+      desc = L('ngrok の公式の配布物を、ORDOCH の置き場に入れます。パソコン全体には入れません。入れたあと、ドメインと authtoken を入れると外への入口が開きます。', 'Downloads the official ngrok build into ORDOCH\'s own folder (not system-wide). After that, enter your domain and authtoken to open the entry.'),
+      action = function() install_ngrok(function() reopen() end) end })
+  end
   add({ text = L('ngrok のドメイン', 'ngrok domain'), right = c.domain ~= '' and c.domain or L('未設定', 'not set'),
     desc = L('ngrok のダッシュボード（dashboard.ngrok.com）の Domains にある、自分のドメイン（例 xxxx.ngrok-free.app）。', 'Your domain from the ngrok dashboard (Domains), e.g. xxxx.ngrok-free.app.'),
     action = function()

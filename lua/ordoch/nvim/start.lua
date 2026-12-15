@@ -57,9 +57,13 @@ local function wrap_text(s, width)
 end
 M.wrap_text = wrap_text
 
+local last_idx = {} -- 画面ごとに、最後に選んでいた項目（開き直しても選んだ所に居続けるため）
+
 local function menu(name, header, items, opts)
   opts = opts or {}
   local buf = vim.fn.bufnr('ordoch://' .. name)
+  -- 同じ画面を開き直す時（設定を変えた・実行した直後）は、選んでいた項目のまま。別の所から来た時だけ opts.select
+  local refresh_same = buf ~= -1 and api.nvim_get_current_buf() == buf and last_idx[name] ~= nil
   if buf == -1 then
     buf = api.nvim_create_buf(false, true)
     api.nvim_buf_set_name(buf, 'ordoch://' .. name)
@@ -69,7 +73,7 @@ local function menu(name, header, items, opts)
   vim.bo[buf].swapfile = false
   api.nvim_set_current_buf(buf)
   vim.wo.wrap = false
-  local idx = math.max(1, math.min(opts.select or 1, #items))
+  local idx = math.max(1, math.min(refresh_same and last_idx[name] or opts.select or 1, #items))
   local rows -- 行番号 → 項目の番号
   local desc_page, desc_chunks = 0, 1
   local function build()
@@ -141,6 +145,7 @@ local function menu(name, header, items, opts)
   end
   local function go(d)
     idx = math.max(1, math.min(#items, idx + d))
+    last_idx[name] = idx
     desc_page = 0
     build()
   end
@@ -159,8 +164,8 @@ local function menu(name, header, items, opts)
   vim.keymap.set('n', '?', function()
     if desc_chunks > 1 then desc_page = (desc_page + 1) % desc_chunks; build() end
   end, o)
-  vim.keymap.set('n', 'G', function() idx = #items; build() end, o)
-  vim.keymap.set('n', 'gg', function() idx = 1; build() end, o)
+  vim.keymap.set('n', 'G', function() idx = #items; last_idx[name] = idx; build() end, o)
+  vim.keymap.set('n', 'gg', function() idx = 1; last_idx[name] = idx; build() end, o)
   vim.keymap.set('n', '<CR>', function() local it = cur_item(); if it.action then it.action() end end, o)
   vim.keymap.set('n', '<Right>', right, o)
   vim.keymap.set('n', 'l', right, o)
@@ -176,9 +181,10 @@ local function menu(name, header, items, opts)
   api.nvim_create_autocmd('CursorMoved', { group = g, buffer = buf, callback = function()
     -- マウスなどで項目の行に動いたら、その項目を選ぶ
     local r = api.nvim_win_get_cursor(0)[1]
-    if rows and rows[r] and rows[r] ~= idx then idx = rows[r]; build() end
+    if rows and rows[r] and rows[r] ~= idx then idx = rows[r]; last_idx[name] = idx; build() end
   end })
   nav.hide_cursor()
+  last_idx[name] = idx
   build()
   help.update()
   return buf, function() return idx end

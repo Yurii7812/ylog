@@ -19,6 +19,8 @@ local function show(name, rows, help, vopts)
   if not (vopts.preview or vopts.nomark) then vim.cmd("normal! m'") end
   local bufname = 'ordoch://' .. name
   local buf = vim.fn.bufnr(bufname)
+  -- 同じ画面を描き直す時（選んだ・付けた・外した直後）は、カーソルの行をそのままにする
+  local keep_cursor = buf ~= -1 and api.nvim_get_current_buf() == buf and api.nvim_win_get_cursor(0) or nil
   if buf == -1 then
     buf = api.nvim_create_buf(true, true)
     api.nvim_buf_set_name(buf, bufname)
@@ -82,9 +84,13 @@ local function show(name, rows, help, vopts)
   end })
   api.nvim_create_autocmd({ 'BufLeave', 'WinLeave' }, { group = g, buffer = buf, callback = function() nav.show_cursor() end })
   require('ordoch.nvim.help').update()
-  -- 最初の開ける行へ
-  for i = 1, #rows do
-    if actions[i] then api.nvim_win_set_cursor(0, { i, 0 }); break end
+  -- 最初の開ける行へ（描き直しの時は、元のカーソルの行）
+  if keep_cursor then
+    pcall(api.nvim_win_set_cursor, 0, { math.min(keep_cursor[1], math.max(#rows, 1)), keep_cursor[2] })
+  else
+    for i = 1, #rows do
+      if actions[i] then api.nvim_win_set_cursor(0, { i, 0 }); break end
+    end
   end
   M.icon_len[buf] = {}
   for i, r in ipairs(rows) do M.icon_len[buf][i] = r.icon and (#icons.char(r.icon) + 1) or 0 end
