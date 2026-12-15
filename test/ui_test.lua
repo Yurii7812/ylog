@@ -17,6 +17,12 @@ end
 
 local today = os.date('%Y-%m-%d')
 
+-- 0始まりの行 row に付いた色（開始の列・終わりの列・色の名前）
+local MARKS = [[vim.tbl_map(function(m) return { m[2], m[3], m[4].end_col, m[4].hl_group } end, ]]
+  .. [[vim.tbl_filter(function(m) return m[4].hl_group ~= nil end, ]]
+  .. [[vim.api.nvim_buf_get_extmarks(0, require('tsuzuri.nvim.render').ns, { %d, 0 }, { %d, -1 }, { details = true })))]]
+local function marks(row) return MARKS:format(row, row) end
+
 local function row_of(s, pat)
   for i, l in ipairs(s:screen()) do
     if l:find(pat, 1, true) then return i, l end
@@ -49,17 +55,18 @@ case('書く → Ctrl+K → Ctrl+L で区切り、ファイルは仕様の形', 
   t.eq(f, { '---', 'diary: ' .. today, '---', '# ' .. today, '',
     '今日は朝から読書をしていた。', '', '##', '', '理解することと覚えることは違う。',
     '', '###', '', '自分の言葉で説明すると理解が深まる。' }, 'Esc で保存され、区切りの前後に空行')
-  -- 画面: ## と ### は線になっている（カーソルは最後の行なので見出しの行ではない）
-  local r2, l2 = row_of(s, '────────')
-  t.ok(r2 and not l2:find('#', 1, true), '## は線として見える（# は見えない）')
-  local r3, l3 = row_of(s, '─ ─ ─')
-  t.ok(r3 and l3:match('^  ─ ─'), '### は字下げした点線として見える')
-  t.ok(not s:text():find('##', 1, true), '画面に ## の記号は出ていない')
+  -- 画面: ## と ### はそのまま見える。色は記号だけ
+  t.ok(row_of(s, '##'), '## はそのまま見える')
+  t.ok(row_of(s, '###'), '### はそのまま見える')
+  t.ok(not s:text():find('─', 1, true), '線にはしない')
   t.ok(not s:text():find('diary:', 1, true), 'YAML は隠れている')
+  t.eq(s:eval(marks(7)), '{ { 7, 0, 2, "TsuzuriMark2" } }', '## の記号だけに色（8行目）')
+  t.eq(s:eval(marks(11)), '{ { 11, 0, 3, "TsuzuriMark3" } }', '### の記号だけに色（12行目）')
+  t.eq(s:eval(marks(3)), '{ { 3, 0, 1, "TsuzuriMark1" } }', '# の記号だけに色（タイトル）')
   s:stop()
 end)
 
-case('ga で名前を付けると線の上に名前が出る・カーソルの行だけ元の形', function()
+case('ga で名前を付ける', function()
   local s = S.start({ cols = 70, rows = 16 })
   s:type('一つ目')
   s:keys('<C-k>')
@@ -67,12 +74,10 @@ case('ga で名前を付けると線の上に名前が出る・カーソルの�
   s:keys('<Esc>')
   s:keys('ga')
   s:type('読書について')
-  -- 名前を打っている間（カーソルの行）は ## が見える
-  t.ok(row_of(s, '## 読書について'), '打っている行は ## 名前 の形')
   s:keys('<Esc>')
   s:keys('G')
-  local _, l = row_of(s, '読書について')
-  t.ok(l and l:match('^──── 読書について ─'), '離れると「──── 名前 ────」の線: ' .. tostring(l))
+  t.ok(row_of(s, '## 読書について'), '画面は ## 名前 のまま')
+  t.eq(s:eval(marks(7)), '{ { 7, 0, 2, "TsuzuriMark2" } }', '色は ## だけ（名前には付けない）')
   local f = s:file(s:files()[1])
   t.eq(f[8], '## 読書について', 'ファイルは ## 名前')
   s:stop()
@@ -137,7 +142,10 @@ case('コードブロックの中の ## は線にしない・#### は線にし�
   s:keys('<Esc>:e $TSUZURI_VAULT/c.md<CR>', 400)
   t.ok(row_of(s, '## 中'), 'コードの中の ## はそのまま')
   t.ok(row_of(s, '#### 小見出し'), '#### はそのまま')
-  t.ok(row_of(s, '──── 外 ─'), 'コードの外の ## は線')
+  t.ok(row_of(s, '## 外'), 'コードの外の ## もそのまま')
+  t.eq(s:eval(marks(3)), '{}', 'コードの中の ## には色を付けない')
+  t.eq(s:eval(marks(6)), '{}', '#### には色を付けない')
+  t.eq(s:eval(marks(8)), '{ { 8, 0, 2, "TsuzuriMark2" } }', 'コードの外の ## には色')
   s:stop()
 end)
 

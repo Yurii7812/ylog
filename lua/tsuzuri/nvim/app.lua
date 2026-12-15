@@ -205,10 +205,6 @@ local function setup_buffer(buf)
         api.nvim_win_set_cursor(0, { to, 0 })
         lnum = to
       end
-      if render.is_heading(buf, lnum) or render.is_heading(buf, last_line) then
-        last_line = lnum
-        render.render(buf)
-      end
       last_line = lnum
     end,
   })

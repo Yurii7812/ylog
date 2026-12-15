@@ -4,8 +4,8 @@ local M = {}
 
 M.palette = {
   mark1 = '#e0a458', -- # （ノートのタイトルの記号）
-  rule2 = '#6f8fd8', -- ## の線（ブロック）
-  rule3 = '#5fa87a', -- ### の線（小ブロック）
+  mark2 = '#6f8fd8', -- ## の記号（ブロック）
+  mark3 = '#5fa87a', -- ### の記号（小ブロック）
   help = '#7c7c7c', -- 下の操作説明
 }
 
@@ -15,8 +15,8 @@ function M.apply()
   hl('Normal', { bg = 'NONE' })
   hl('NonText', { fg = '#444444' })
   hl('TsuzuriMark1', { fg = p.mark1, bold = true })
-  hl('TsuzuriRule2', { fg = p.rule2 })
-  hl('TsuzuriRule3', { fg = p.rule3 })
+  hl('TsuzuriMark2', { fg = p.mark2, bold = true })
+  hl('TsuzuriMark3', { fg = p.mark3, bold = true })
   hl('TsuzuriHelp', { fg = p.help, bg = 'NONE' })
   -- 下の行（ステータスライン）は空のまま普通の背景にする。操作説明はその上に重ねる窓で出す。
   hl('StatusLine', { bg = 'NONE', fg = p.help })
