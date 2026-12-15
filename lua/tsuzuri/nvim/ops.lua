@@ -47,7 +47,9 @@ function M.ensure_name(file, unit_line)
   local note = Index.summarize(file, lines)
   local u
   for _, x in ipairs(note.units) do if x.line == unit_line then u = x end end
-  local base = (u and u.excerpt ~= '' and u.excerpt or '名前なし'):gsub('…$', '')
+  -- 表示用のタイトルと同じ決まり（text.title）。リンクの書式を壊す記号は除く
+  local base = (u and u.excerpt ~= '' and u.excerpt or '名前なし'):gsub('^→ ', ''):gsub('[%[%]%(%)#]', ''):gsub('%s+$', '')
+  if base == '' then base = '名前なし' end
   local taken = {}
   for _, x in ipairs(note.units) do if x.name then taken[x.name] = true end end
   local name, n = base, 2

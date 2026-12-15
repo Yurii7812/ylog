@@ -130,16 +130,24 @@ d = parse.parse({})
 t.eq(#d.blocks, 1, '空のノートにも先頭のブロック')
 
 -- 冒頭の文
-t.eq(text.excerpt({ '', '短い。', '続き' }), '短い。 続き', '短すぎる文では切らない')
-t.eq(text.excerpt({ '自分の言葉で説明することによって理解が深まるのではないか。そして次へ' }),
-  '自分の言葉で説明することによって理解が深まるのではないか。', '40字以内の。で切る')
-t.eq(text.excerpt({ string.rep('あ', 50) }), string.rep('あ', 40) .. '…', '40字で切る')
-t.eq(text.excerpt({ '', '  ' }), '', '本文なし')
-t.eq(text.excerpt({ '[ああってかいた](a.md#ああってかいた)', 'aaa' }), 'aaa', 'リンクだけの行は飛ばす')
-t.eq(text.excerpt({ 'これは[本](b.md)の話' }), 'これは本の話', '文の中のリンクは名前だけ')
-t.eq(text.excerpt({ '[本](b.md)' }), '→ 本', 'リンクしか無い')
-t.eq(text.auto_name({ 'AI の答え。とても長い説明が続く', '二行目' }), 'AI の答え。', '自動の名前は最後の「。」まで')
-t.eq(text.auto_name({ '前置き、' .. string.rep('あ', 50) }), '前置き、', '「。」が無ければ「、」まで')
+t.eq(text.title({ '', '短い。', '続き' }), '短い。 続き', '短い本文はあるだけ')
+do
+  local src = '自分の言葉で説明すると理解が深まる。そして次の話へ進む。さらに別の話もある。最後にもう一つ書いておく。'
+  t.eq(text.title({ src }), table.concat(text.chars(src), '', 1, 40), '句読点では切らず 40 字')
+  t.ok(#text.chars(src) > 40, '（試験の文は 40 字より長い）')
+end
+t.eq(text.title({ string.rep('あ', 50) }), string.rep('あ', 40), '40 字（バイトではなく文字）')
+t.eq(#text.chars(text.title({ string.rep('漢', 100) })), 40, '日本語も 40 文字')
+t.eq(text.title({ 'abc' }), 'abc', '30 字未満はあるだけ')
+t.eq(text.title({ '', '  ' }), '', '本文なし')
+t.eq(text.title({ '[ああってかいた](a.md#ああってかいた)', 'aaa' }), 'aaa', 'リンクだけの行は飛ばす')
+t.eq(text.title({ 'これは[本](20261214080000.md#とても長い見出しの名前です)の話' }), 'これは本の話', 'リンクの行き先は数えない')
+t.eq(text.title({ string.rep('い', 35) .. '[リンク](20261214080000.md#長い長い名前)' .. string.rep('う', 10) }),
+  string.rep('い', 35) .. 'リンクうう', 'リンクの行き先を除いて 40 字')
+t.eq(text.title({ '[本](b.md)' }), '→ 本', 'リンクしか無い')
+t.eq(text.title({ '- [ ] 牛乳を買う' }), '牛乳を買う', 'チェックボックスの印は数えない')
+t.eq(text.title({ '<img src="attachments/a.png" width="50%">', '写真の話' }), '写真の話', '画像は数えない')
+t.eq(text.auto_name({ 'AI の答え。とても長い説明が続く', '二行目' }), 'AI の答え。とても長い説明が続く 二行目', 'gn の名前の初期値も同じ決まり')
 t.eq(text.auto_name({ 'https://x.org/a 見た [本](b.md) の話。' }), '見た 本 の話。', 'URL とリンクの行き先は数えない')
 
 -- 日記

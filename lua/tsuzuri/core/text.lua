@@ -14,60 +14,44 @@ function M.trim(s)
   return (s:gsub('^%s+', ''):gsub('%s+$', ''))
 end
 
--- 本文の冒頭から短い名前（表示用）を作る。
--- 最大 max 文字（既定 40）。その範囲に「。！？」があればそこまで（短すぎる場合は除く）。
-function M.excerpt(lines, max)
+--- 表示用のタイトル（名前の無いブロック・小ブロック）。仕様（2026-12-15 ORDOCH 修正 6）:
+---   本文の冒頭から最大 max 文字（既定 40）。句読点では切らない。文字数は UTF-8 の文字で数える（バイトではない）。
+---   リンクの行き先・URL・画像は数えない（文の中のリンクは見える名前だけ）。リンクだけの行は飛ばす（旧 the-note と同じ）。
+---   本文がリンクしか無ければ「→ リンクの名前」。本文が無ければ ''。
+--- ファイルには書かない（表示のため）。リンク・バックリンク・リプライ・検索・アウトライン・gn の名前の初期値で同じものを使う。
+local function clean(l)
+  local t = M.trim(l)
+  t = t:gsub('<img[^>]*>', ''):gsub('!%[[^%]]*%]%([^%)]*%)', '')
+  t = t:gsub('https?://%S+', '')
+  t = t:gsub('^[-*+] %[[ xX]%] ', ''):gsub('^[-*+] ', ''):gsub('^%d+[.)] ', ''):gsub('^> ?', '')
+  t = t:gsub('%*%*', ''):gsub('__', ''):gsub('`', '')
+  return t
+end
+
+function M.title(lines, max)
   max = max or 40
-  local min = 12
-  -- 旧 the-note と同じ: リンクだけの行は飛ばす。文の中のリンクは名前だけ。リンクしか無ければ「→ リンクの名前」
   local parts, only_link = {}, nil
   for _, l in ipairs(lines) do
-    local t = M.trim(l)
-    local plain = t:gsub('!?%[([^%]]*)%]%([^%)]*%)', '%1')
-    local rest = t:gsub('!?%[[^%]]*%]%([^%)]*%)', ''):gsub('%s', '')
+    local t = clean(l)
+    local names = t:gsub('%[([^%]]*)%]%([^%)]*%)', '%1')
+    local rest = t:gsub('%[[^%]]*%]%([^%)]*%)', ''):gsub('%s', '')
     if t ~= '' and rest == '' then
-      only_link = only_link or M.trim(plain)
+      only_link = only_link or M.trim(names)
     elseif t ~= '' then
-      parts[#parts + 1] = plain
+      parts[#parts + 1] = M.trim(names)
     end
-    if #parts >= 3 then break end
+    if #M.chars(table.concat(parts, ' ')) >= max then break end
   end
   if #parts == 0 and only_link and only_link ~= '' then parts[1] = '→ ' .. only_link end
   local cs = M.chars(table.concat(parts, ' '))
-  if #cs == 0 then return '' end
-  local cut = math.min(#cs, max)
-  for i = 1, cut do
-    local c = cs[i]
-    if (c == '。' or c == '！' or c == '？') and i >= min then
-      cut = i
-      break
-    end
-  end
-  local s = table.concat(cs, '', 1, cut)
-  if cut < #cs and not (cs[cut] == '。' or cs[cut] == '！' or cs[cut] == '？') then
-    s = s .. '…'
-  end
-  return s
+  return M.trim(table.concat(cs, '', 1, math.min(#cs, max)))
 end
 
---- 自動の名前（旧 the-note と同じ決まり）: 本文の先頭から 40 字（改行・URL・リンクの行き先・画像は数えない）。
---- その中の最後の「。」まで（無ければ「、」まで・どちらも無ければ 40 字）
+-- 旧い名前（呼んでいる所のため）。どれも同じ決まり
+M.excerpt = M.title
 function M.auto_name(lines, max)
-  max = max or 40
-  local parts = {}
-  for _, l in ipairs(lines) do
-    local t = M.trim(l)
-    t = t:gsub('<img[^>]*>', ''):gsub('!%[[^%]]*%]%([^%)]*%)', ''):gsub('%[([^%]]*)%]%([^%)]*%)', '%1')
-    t = t:gsub('https?://%S+', ''):gsub('[*_`~]', '')
-    t = M.trim(t)
-    if t ~= '' then parts[#parts + 1] = t end
-  end
-  local cs = M.chars(table.concat(parts, ''))
-  local n = math.min(#cs, max)
-  local cut
-  for i = n, 1, -1 do if cs[i] == '。' then cut = i; break end end
-  if not cut then for i = n, 1, -1 do if cs[i] == '、' then cut = i; break end end end
-  return M.trim(table.concat(cs, '', 1, cut or n))
+  local t = M.title(lines, max)
+  return (t:gsub('^→ ', ''))
 end
 
 return M
