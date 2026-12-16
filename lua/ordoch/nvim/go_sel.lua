@@ -287,19 +287,41 @@ end
 ---------------------------------------------------------------------------
 -- 関係を付ける
 ---------------------------------------------------------------------------
+--- 基準のある画面（自分か、gs を開いた元の go）
+function M.base_buf(buf)
+  local st = st_of(buf)
+  if not st then return nil end
+  if st.base then return buf end
+  local peer = st.peer
+  local pst = peer and st_of(peer)
+  if pst and pst.base and api.nvim_buf_is_valid(peer) then return peer end
+end
+
+--- r / l を待っている状態か
+function M.ready(buf)
+  local st = st_of(buf)
+  if not st or #(st.sel or {}) == 0 then return false end
+  local b = M.base_buf(buf)
+  return b ~= nil and (st.await or b ~= buf)
+end
+
 --- kind = 'reply' | 'link'
 function M.relate(buf, kind)
   local st = st_of(buf)
   local go = require('ordoch.nvim.go')
-  if not (st and st.base and st.await and #st.sel > 0) then return false end
+  local bbuf = M.base_buf(buf)
+  if not (st and bbuf and #(st.sel or {}) > 0) then return false end
+  local bst = st_of(bbuf)
+  if not (st.await or bbuf ~= buf) then return false end
   local ops = require('ordoch.nvim.ops')
   go.save(buf)
-  local base_pos = api.nvim_buf_get_extmark_by_id(buf, BASE, st.base.mark, {})
-  local base_t = st.base.target
+  if bbuf ~= buf then go.save(bbuf) end
+  local base_pos = api.nvim_buf_get_extmark_by_id(bbuf, BASE, bst.base.mark, {})
+  local base_t = bst.base.target
   local sel = st.sel
   st.sel, st.await = {}, false
   -- 基準を先に調べる（選んだ行の分割で行がずれても、名前で追える形にする）
-  local ba = hit_of(base_t.file, st.base.unit_line)
+  local ba = hit_of(base_t.file, bst.base.unit_line)
   local at = ba and ops.resolve_target(ba)
   local tags = ba and ops.inherited_tags(ba) or {}
   -- 選んだものを見出しの単位にする（本文の行は ### にする）。基準の行がずれた時のために基準も同じ分割に通す
@@ -322,31 +344,44 @@ function M.relate(buf, kind)
       if x.file ~= y.file then return x.file < y.file end
       return x.line < y.line
     end)
-    local pos = api.nvim_buf_get_extmark_by_id(buf, BASE, st.base.mark, {})
+    local pos = api.nvim_buf_get_extmark_by_id(bbuf, BASE, bst.base.mark, {})
     local row0, col = (pos[1] or base_pos[1] or 0), (pos[2] or base_pos[2] or 0)
-    local line = api.nvim_buf_get_lines(buf, row0, row0 + 1, false)[1] or ''
+    local line = api.nvim_buf_get_lines(bbuf, row0, row0 + 1, false)[1] or ''
     if #line > 0 and col < #line then col = col + #vim.fn.strcharpart(line:sub(col + 1), 0, 1) end
     for i, u in ipairs(units) do
       local h = hit_of(u.file, u.line)
       if h then
         local t = ops.resolve_target(h)
         if i > 1 then
-          api.nvim_buf_set_text(buf, row0, col, row0, col, { ' ' })
+          api.nvim_buf_set_text(bbuf, row0, col, row0, col, { ' ' })
           col = col + 1
         end
-        local n = links.insert(buf, row0, col, t.text, t.file, t.anchor)
+        local n = links.insert(bbuf, row0, col, t.text, t.file, t.anchor)
         col = col + n
       end
     end
   end
-  go.save(buf)
+  go.save(bbuf)
+  if bbuf ~= buf then go.save(buf) end
   -- 基準の位置へ戻る
-  local pos = api.nvim_buf_get_extmark_by_id(buf, BASE, st.base.mark, {})
-  api.nvim_buf_clear_namespace(buf, BASE, 0, -1)
-  st.base = nil
-  if pos[1] then pcall(api.nvim_win_set_cursor, 0, { pos[1] + 1, pos[2] }) end
-  require('ordoch.nvim.render').render(buf)
-  redraw(buf)
+  local pos = api.nvim_buf_get_extmark_by_id(bbuf, BASE, bst.base.mark, {})
+  api.nvim_buf_clear_namespace(bbuf, BASE, 0, -1)
+  bst.base = nil
+  if bbuf == buf then
+    if pos[1] then pcall(api.nvim_win_set_cursor, 0, { pos[1] + 1, pos[2] }) end
+  else
+    -- gs の右から: 一覧を閉じて、基準の画面へ戻る
+    vim.schedule(function() require('ordoch.nvim.search').close(function()
+      for _, w in ipairs(api.nvim_list_wins()) do
+        if api.nvim_win_get_buf(w) == bbuf then
+          api.nvim_set_current_win(w)
+          if pos[1] then pcall(api.nvim_win_set_cursor, w, { pos[1] + 1, pos[2] }) end
+        end
+      end
+    end) end)
+  end
+  require('ordoch.nvim.render').render(bbuf)
+  redraw(buf); redraw(bbuf)
   return true
 end
 

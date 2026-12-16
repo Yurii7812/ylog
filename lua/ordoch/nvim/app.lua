@@ -518,9 +518,16 @@ local function keys()
   map('n', 'gh', function() require('ordoch.nvim.start').settings() end, { desc = '設定' })
   map('n', '?', function() require('ordoch.nvim.help').next_page() end, { desc = '操作説明を右へ送る' })
   map('n', 'g?', function() require('ordoch.nvim.help').show_all() end, { desc = '操作を全部見る' })
+  map({ 'n', 'i' }, '<C-g>', function()
+    local sr = require('ordoch.nvim.search')
+    if not sr.active() then return vim.cmd('normal! \7') end
+    vim.cmd('stopinsert'); sr.switch_pane()
+  end, { desc = 'gs の左右' })
+  map('n', '<C-x>', function() require('ordoch.nvim.search').exit_right() end, { desc = 'gs を閉じる' })
   map('n', 'gs', function() require('ordoch.nvim.search').open() end, { desc = '検索' })
   map('n', 'go', function()
     local b = api.nvim_get_current_buf()
+    if require('ordoch.nvim.search').right_go() then return end
     if views.organize_available(b) then return views.organize(b) end
     require('ordoch.nvim.go').open()
   end, { desc = '整理' })

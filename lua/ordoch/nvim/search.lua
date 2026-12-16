@@ -21,6 +21,7 @@ local PROMPT = '/ '
 
 -- 今の検索（1つだけ）
 local S
+local detach_right, to_input, to_right
 
 local function valid(w) return w and api.nvim_win_is_valid(w) end
 
@@ -162,6 +163,7 @@ local function preview()
     api.nvim_win_call(S.right, function() vim.fn.clearmatches() end)
     return
   end
+  detach_right()
   api.nvim_win_call(S.right, function()
     if it.kind == 'group' then
       require('ordoch.nvim.views').open_group(it.note.file, { preview = true })
@@ -229,6 +231,7 @@ end
 --- 閉じて、元の窓に戻る。then_fn は元の窓で動かすもの
 function M.close(then_fn)
   if not S then return end
+  detach_right()
   local s = S
   S = nil
   help.pop()
@@ -286,22 +289,44 @@ local function act(kind, h)
   end)
 end
 
---- 右の本文で gl / gr / gR を押したとき: その場所を相手にする。gs の右でなければ false
-function M.intercept(kind)
+--- gs の右の本文で go: 右の普通のノートの上で go（選択・基準・関係付け）。gs の右でなければ false
+function M.right_go()
   if not S or api.nvim_get_current_win() ~= S.right then return false end
-  local h = require('ordoch.nvim.ops').hit_at_cursor()
-  act(kind, h)
+  local buf = api.nvim_get_current_buf()
+  local file = store.file_of_buf(buf)
+  if not file then return true end
+  local go = require('ordoch.nvim.go')
+  if go.state[buf] then return false end
+  local peer = S.origin_buf
+  if not (go.state[peer] and go.state[peer].active) then peer = nil end
+  go.attach_note(buf, file, peer)
   return true
 end
 
-local function to_input()
+detach_right = function()
+  if not S or not valid(S.right) then return end
+  local b = api.nvim_win_get_buf(S.right)
+  require('ordoch.nvim.go').detach_note(b)
+end
+
+--- Ctrl+G: 左右を行き来する
+function M.switch_pane()
+  if api.nvim_get_current_win() == S.right then
+    api.nvim_set_current_win(S.list)
+    api.nvim_win_set_cursor(S.list, { input_line(), 0 })
+  else
+    to_right()
+  end
+end
+
+function to_input()
   api.nvim_set_current_win(S.list)
   local last = input_line()
   api.nvim_win_set_cursor(S.list, { last, #(PROMPT .. S.query) })
   vim.cmd('startinsert!')
 end
 
-local function to_right()
+function to_right()
   if not valid(S.right) then return end
   vim.cmd('stopinsert')
   api.nvim_set_current_win(S.right)
@@ -309,7 +334,7 @@ end
 
 local LIST_HELP = { 'j/k 選ぶ', 'Enter 開く', 'l リンク', 'r リプライ', 'R 今日にリプライ', '→ 本文へ', 'Tab このノート/全部', 'Esc 終わる' }
 local INPUT_HELP = { 'Enter 開く', '↑↓ 選ぶ', 'Tab このノート/全部', 'Esc 一覧へ' }
-local RIGHT_HELP = { 'gl リンク', 'gr リプライ', 'gR 今日にリプライ', 'Esc 一覧へ' }
+local RIGHT_HELP = { 'go 選ぶ・つなぐ', 'Ctrl+G 一覧へ', 'Esc 一覧へ' }
 
 local function set_help(items)
   help.pop()
@@ -398,6 +423,7 @@ function M.open()
   map('n', 'r', function() act('reply', current()) end, o)
   map('n', 'R', function() act('reply_today', current()) end, o)
   map('n', '<Right>', to_right, o)
+  map({ 'n', 'i' }, '<C-x>', function() M.close() end, o)
   map('n', 'i', to_input, o)
   map('n', 'a', to_input, o)
   map('n', '/', to_input, o)
@@ -474,5 +500,12 @@ function M.escape()
 end
 
 function M.active() return S ~= nil end
+
+--- Ctrl+X（右の本文）: go が内側なら go を終え、そうでなければ gs を閉じる
+function M.exit_right()
+  if not S then return false end
+  M.close()
+  return true
+end
 
 return M

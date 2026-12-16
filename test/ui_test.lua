@@ -449,6 +449,22 @@ local G = {
   ['2026-12-14.md'] = { '---', 'diary: 2026-12-14', '---', '# 2026-12-14', '', '## 読書方法について', 'tag: [読書](20261201000000.md)', '', '声に出す。', '', '### 独り言', '', '読書中の独り言。' },
 }
 
+case('gs: 右のノートで go（v で選んで、元の go の基準へ r）・Ctrl+G で左右', function()
+  local s = S.start({ cols = 90, rows = 26, files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 今日', '', '基準の文' },
+    ['20261201000000.md'] = { '---', '---', '# 資料', '', '## 見出しA', '', '資料の本文です。' } } })
+  s:keys('<Esc>go', 500)
+  s:keys('/基準の文<CR>', 200); s:keys('<CR>', 300)
+  s:keys('gs', 500); s:type('資料の本文', 300)
+  s:keys('<C-g>', 300)
+  s:keys('go', 400)
+  s:keys('/資料の本文<CR>', 200); s:keys('v', 200)
+  s:keys('r', 1200)
+  local f = s:file('20261201000000.md')
+  local text = table.concat(f, '\n')
+  t.ok(text:find('reply: ', 1, true), '選んだ側に reply: が付く: ' .. text)
+  s:stop()
+end)
+
 case('gs: 下から積む結果・右にノート・Enter で開く・閉じると元の所', function()
   local s = S.start({ cols = 90, rows = 18, files = G })
   s:type('前置き')

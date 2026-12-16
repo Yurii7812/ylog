@@ -389,6 +389,27 @@ end
 ---------------------------------------------------------------------------
 local function set_help(buf) require('ordoch.nvim.go_sel').set_help(buf) end
 
+--- 普通のノートの上で go（gs の右）。1ファイルだけの「ジャーナル」として扱う
+function M.attach_note(buf, file, peer)
+  if M.state[buf] then return M.state[buf] end
+  local lines = links.reveal(buf)
+  local st = { journal = true, note = true, files = {}, orig = { [file] = { fm = {}, body = lines } },
+    vault = store.vault, active = false, peer = peer }
+  M.state[buf] = st
+  put_mark(buf, 0, file)
+  M.enter(buf)
+  return st
+end
+
+function M.detach_note(buf)
+  local st = M.state[buf]
+  if not st or not st.note then return end
+  M.save(buf)
+  M.leave(buf)
+  if api.nvim_buf_is_valid(buf) then api.nvim_buf_clear_namespace(buf, SEG, 0, -1) end
+  M.state[buf] = nil
+end
+
 --- Enter: 元の日記の同じ所へ
 function M.open_original()
   local buf = api.nvim_get_current_buf()
@@ -473,7 +494,7 @@ function M.enter(buf)
   -- r / l は、基準と選んだものが揃って待っている時だけ関係付け。それ以外は Vim の元の動き
   for _, k in ipairs({ 'r', 'l' }) do
     m('n', k, function()
-      if st.await then
+      if sel.ready(buf) then
         local ok, err = pcall(sel.relate, buf, k == 'r' and 'reply' or 'link')
         if not ok then vim.notify('関係付けでエラー: ' .. tostring(err), vim.log.levels.ERROR) end
         return
