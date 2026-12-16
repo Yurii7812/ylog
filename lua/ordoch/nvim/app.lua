@@ -298,7 +298,7 @@ local tidy_timer
 function M.start_tidy()
   if tidy_timer then return end
   tidy_timer = vim.uv.new_timer()
-  tidy_timer:start(180000, 180000, vim.schedule_wrap(function()
+  tidy_timer:start(10000, 10000, vim.schedule_wrap(function()
     if not require('ordoch.nvim.settings').get('tidy_blank') then return end
     local buf = api.nvim_get_current_buf()
     if not vim.b[buf].ordoch or api.nvim_get_mode().mode ~= 'n' or not vim.bo[buf].modifiable then return end
