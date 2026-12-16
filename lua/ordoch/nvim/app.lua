@@ -32,6 +32,7 @@ local function in_vault(buf)
   return name ~= '' and vim.startswith(name, M.vault .. '/') and name:match('%.md$') ~= nil
 end
 
+function M.today() return os.date('%Y-%m-%d') end
 local function today()
   return os.date('%Y-%m-%d')
 end
@@ -151,15 +152,23 @@ end
 ---------------------------------------------------------------------------
 --- 今日の日記を開いてカーソルを最後の行の末尾へ。開いたバッファを返す
 function M.open_today()
-  local name = journal.ensure(fs, M.vault, today())
-  local path = M.vault .. '/' .. name
-  if api.nvim_buf_get_name(0) ~= path then
-    M.save(api.nvim_get_current_buf())
-    vim.cmd('edit ' .. vim.fn.fnameescape(path))
+  local go = require('ordoch.nvim.go')
+  if not go.continuous() then
+    local name = journal.ensure(fs, M.vault, today())
+    local path = M.vault .. '/' .. name
+    if api.nvim_buf_get_name(0) ~= path then
+      M.save(api.nvim_get_current_buf())
+      vim.cmd('edit ' .. vim.fn.fnameescape(path))
+    end
+    local last = api.nvim_buf_line_count(0)
+    api.nvim_win_set_cursor(0, { last, #api.nvim_buf_get_lines(0, last - 1, last, false)[1] })
+    return api.nvim_get_current_buf()
   end
-  local last = api.nvim_buf_line_count(0)
-  api.nvim_win_set_cursor(0, { last, #api.nvim_buf_get_lines(0, last - 1, last, false)[1] })
-  return api.nvim_get_current_buf()
+  local cur = api.nvim_get_current_buf()
+  if go.state[cur] then go.save(cur) else M.save(cur) end
+  local buf = go.open_journal()
+  go.goto_end(buf, journal.find(fs, M.vault, today()))
+  return buf
 end
 
 -- gj: 今日の日記の最後で書き始める

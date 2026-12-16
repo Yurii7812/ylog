@@ -375,6 +375,7 @@ function M.close()
   local st = M.state[buf]
   if not st then return end
   M.save(buf)
+  if st.journal then return M.leave(buf) end
   local o = st.origin
   if o and api.nvim_buf_is_valid(o.buf) then
     api.nvim_set_current_buf(o.buf)
@@ -384,8 +385,92 @@ function M.close()
   end
 end
 
---- go（ノートの画面から）
-function M.open()
+--- file の日の一番下へカーソルを動かす（その日が読み込まれていなければ何もしない）
+function M.goto_end(buf, file)
+  for _, sg in ipairs(M.segments(buf)) do
+    if sg.file == file then
+      local l = api.nvim_buf_get_lines(buf, sg.last - 1, sg.last, false)[1] or ''
+      api.nvim_win_set_cursor(0, { sg.last, #l })
+    end
+  end
+end
+
+--- go を始める（ジャーナルの画面の中で。表示・カーソル・位置は何も変えない）
+function M.enter(buf)
+  local st = M.state[buf]
+  if not st or st.active then return end
+  st.active = true
+  local ops = require('ordoch.nvim.ops')
+  local o = { buffer = buf, nowait = true }
+  local map = vim.keymap.set
+  st.keys = { 't', 'x', 'm', '<CR>', 'q', '<C-x>' }
+  map({ 'n', 'x' }, 't', M.tag_selected, o)
+  map({ 'n', 'x' }, 'x', M.notag_selected, o)
+  map('n', 'm', function()
+    st.unsorted = not st.unsorted
+    M.apply_filter(buf)
+    set_help(buf)
+  end, o)
+  map('n', '<CR>', function()
+    if require('ordoch.nvim.nav').open_focus() then return end
+    if not ops.follow() then M.open_original() end
+  end, o)
+  -- Esc は進行中の選択を止めるだけで go は終わらない。q と Ctrl+X で終わる
+  map('n', 'q', M.close, o)
+  map('n', '<C-x>', M.close, o)
+  if not st.journal then map('n', '<BS>', M.close, o); st.keys[#st.keys + 1] = '<BS>' end
+  set_help(buf)
+end
+
+--- go を終える（表示はそのまま・絞り込みだけ外す）
+function M.leave(buf)
+  local st = M.state[buf]
+  if not st or not st.active then return end
+  st.active = false
+  for _, k in ipairs(st.keys or {}) do
+    pcall(vim.keymap.del, k == 't' and { 'n', 'x' } or (k == 'x' and { 'n', 'x' } or 'n'), k, { buffer = buf })
+  end
+  st.unsorted = false
+  M.apply_filter(buf)
+  vim.b[buf].ordoch_help = nil
+  help.update()
+end
+
+--- ジャーナルの画面（日付別のファイルを1本につないだ画面）を開く。通常の書く画面。
+--- すでにあればそれを使う。カーソルは今日の日記の最後。戻り値: バッファ
+function M.open_journal()
+  local app = require('ordoch.nvim.app')
+  local name = require('ordoch.core.journal').ensure(require('ordoch.nvim.fs'), app.vault, app.today())
+  store.refresh()
+  local old = vim.fn.bufnr('ordoch://journal')
+  if old ~= -1 and M.state[old] then
+    if api.nvim_get_current_buf() ~= old then
+      app.save(api.nvim_get_current_buf())
+      api.nvim_set_current_buf(old)
+    end
+    return old
+  end
+  return M.open({ journal = true, today = name })
+end
+
+local function continuous()
+  return require('ordoch.nvim.settings').get('continuous_journal') == true
+end
+M.continuous = continuous
+
+--- go（ノートの画面から）。連続表示が入なら、ジャーナルの画面の中でその場で go に入るだけ
+--- 切なら、これまでどおり別の画面（ordoch://go）を開く
+function M.open(opts)
+  opts = opts or {}
+  local cur = api.nvim_get_current_buf()
+  if not opts.journal and not opts.legacy then
+    if continuous() then
+      if M.state[cur] then return M.enter(cur) end
+      return M.enter(M.open_journal())
+    end
+    local b = M.open({ legacy = true })
+    return M.enter(b)
+  end
   local ops = require('ordoch.nvim.ops')
   ops.save_current()
   local idx = store.refresh()
@@ -398,10 +483,10 @@ function M.open()
   local origin_file = store.file_of_buf(origin_buf)
   -- 始める日: 日記を読んでいたらその日、それ以外は最後（今日）
   local ti = #list
-  for i, n in ipairs(list) do if n.file == origin_file then ti = i end end
+  for i, n in ipairs(list) do if n.file == origin_file or n.file == opts.today then ti = i end end
   local first_i, last_i = math.max(1, ti - LOAD), math.min(#list, ti + LOAD)
 
-  local name = 'ordoch://go'
+  local name = opts.journal and 'ordoch://journal' or 'ordoch://go'
   local old = vim.fn.bufnr(name)
   if old ~= -1 then
     if M.state[old] then M.save(old) end
@@ -412,7 +497,7 @@ function M.open()
   vim.bo[buf].buftype = 'acwrite'
   vim.bo[buf].swapfile = false
   vim.bo[buf].bufhidden = 'hide'
-  M.state[buf] = { files = {}, orig = {}, list = list, first_i = first_i, last_i = last_i, origin = origin }
+  M.state[buf] = { files = {}, orig = {}, list = list, first_i = first_i, last_i = last_i, origin = origin, journal = opts.journal == true }
   vim.cmd("normal! m'")
   api.nvim_set_current_buf(buf)
   local files = {}
@@ -440,27 +525,17 @@ function M.open()
       target = math.min(s.last, math.max(s.first, s.first + origin.pos[1] - #fm - 1))
     end
   end
-  api.nvim_win_set_cursor(0, { target, 0 })
-  vim.cmd('normal! zz')
+  if opts.today then
+    for _, sg in ipairs(segs) do if sg.file == opts.today then target = sg.last end end
+    local lastline = api.nvim_buf_get_lines(buf, target - 1, target, false)[1] or ''
+    api.nvim_win_set_cursor(0, { target, #lastline })
+  else
+    api.nvim_win_set_cursor(0, { target, 0 })
+    vim.cmd('normal! zz')
+  end
 
   local o = { buffer = buf, nowait = true }
   local map = vim.keymap.set
-  map({ 'n', 'x' }, 't', M.tag_selected, o)
-  map({ 'n', 'x' }, 'x', M.notag_selected, o)
-  map('n', 'm', function()
-    local st = M.state[buf]
-    st.unsorted = not st.unsorted
-    M.apply_filter(buf)
-    set_help(buf)
-  end, o)
-  map('n', '<CR>', function()
-    if require('ordoch.nvim.nav').open_focus() then return end
-    if not ops.follow() then M.open_original() end
-  end, o)
-  -- Esc は癖で押すので閉じない。q と BS で閉じる
-  map('n', 'q', M.close, o)
-  map('n', '<BS>', M.close, o)
-
   local g = api.nvim_create_augroup('ordoch.go.' .. buf, { clear = true })
   local timer
   api.nvim_create_autocmd('BufWriteCmd', { group = g, buffer = buf, callback = function() M.save(buf) end })
@@ -482,7 +557,7 @@ function M.open()
     reload_changed(buf)
     render.render(buf)
     M.apply_filter(buf)
-    set_help(buf)
+    if M.state[buf] and M.state[buf].active then set_help(buf) end
   end })
   api.nvim_create_autocmd('CursorMoved', { group = g, buffer = buf, callback = function()
     load_more(buf)
@@ -498,7 +573,6 @@ function M.open()
   map({ 'n', 'x' }, '[', function() require('ordoch.nvim.nav').heading(-1) end, o)
 
   render.render(buf)
-  set_help(buf)
   load_more(buf)
   return buf
 end
