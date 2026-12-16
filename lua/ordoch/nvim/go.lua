@@ -318,69 +318,6 @@ function M.hit_at_cursor(buf)
 end
 
 --- 単位の見出しの下に関係を足す（go のバッファを直接書き換えて、保存で元の日記へ）
-local function add_rel_units(buf, units, r)
-  table.sort(units, function(x, y) return x.line > y.line end) -- 下から（行がずれないように）
-  for _, u in ipairs(units) do
-    local lines = links.reveal(buf)
-    local _, at = rel.add(lines, u.line, r)
-    if at then api.nvim_buf_set_lines(buf, at - 1, at - 1, false, { rel.format_line(r) }) end
-  end
-  M.save(buf)
-  M.apply_filter(buf)
-end
-
-local function selected_range()
-  local mode = api.nvim_get_mode().mode
-  if mode:match('^[vV\22]') then
-    local a, b = vim.fn.line('v'), vim.fn.line('.')
-    if a > b then a, b = b, a end
-    api.nvim_feedkeys(api.nvim_replace_termcodes('<Esc>', true, false, true), 'nx', false)
-    return a, b
-  end
-  local l = api.nvim_win_get_cursor(0)[1]
-  return l, l
-end
-
---- t: 選んだ単位をグループに入れる
-function M.tag_selected()
-  local buf = api.nvim_get_current_buf()
-  local a, b = selected_range()
-  local units = units_in(buf, a, b)
-  if #units == 0 then return end
-  M.save(buf)
-  require('ordoch.nvim.ops').pick_group(function(gfile)
-    add_rel_units(buf, units, require('ordoch.nvim.ops').tag_rel(gfile))
-  end, { prompt = '入れる先: ' })
-end
-
---- x: 分類不要（もう一度で外す）
-function M.notag_selected()
-  local buf = api.nvim_get_current_buf()
-  local a, b = selected_range()
-  local units = units_in(buf, a, b)
-  table.sort(units, function(x, y) return x.line > y.line end)
-  local all_have = true
-  local lines = links.reveal(buf)
-  for _, u in ipairs(units) do
-    local has = false
-    for _, r in ipairs(rel.rels_at(lines, u.line)) do if r.kind == 'notag' then has = true end end
-    if not has then all_have = false end
-  end
-  for _, u in ipairs(units) do
-    lines = links.reveal(buf)
-    if all_have then
-      for _, r in ipairs(rel.rels_at(lines, u.line)) do
-        if r.kind == 'notag' then api.nvim_buf_set_lines(buf, r.line - 1, r.line, false, {}) end
-      end
-    else
-      local _, at = rel.add(lines, u.line, { kind = 'notag' })
-      if at then api.nvim_buf_set_lines(buf, at - 1, at - 1, false, { 'tag: -' }) end
-    end
-  end
-  M.save(buf)
-  M.apply_filter(buf)
-end
-
 ---------------------------------------------------------------------------
 -- 未分類だけ表示（m）: 分類済みの単位の行を隠す
 ---------------------------------------------------------------------------
@@ -388,6 +325,16 @@ local function classified(rels)
   for _, r in ipairs(rels) do
     if r.kind == 'tag' or r.kind == 'notag' then return true end
   end
+  return false
+end
+
+local function has_notag(rels)
+  for _, r in ipairs(rels) do if r.kind == 'notag' then return true end end
+  return false
+end
+
+local function has_notag(rels)
+  for _, r in ipairs(rels) do if r.kind == 'notag' then return true end end
   return false
 end
 
@@ -399,7 +346,8 @@ function M.apply_filter(buf)
   for i, sg in ipairs(M.segments(buf)) do
     if i > 1 then pcall(api.nvim_buf_set_extmark, buf, FILTER, sg.first - 1, 0, { virt_lines = { { { '', '' } } }, virt_lines_above = true }) end
   end
-  if not st.unsorted then return end
+  if not st.mode then return end
+  local excluded = st.mode == 'excluded'
   local lines = links.reveal(buf)
   local function hide(a, b) -- バッファの行 a..b（1始まり）
     if b >= a then pcall(api.nvim_buf_set_extmark, buf, FILTER, a - 1, 0, { end_row = b - 1, conceal_lines = '' }) end
@@ -409,25 +357,27 @@ function M.apply_filter(buf)
     for i = s.first, s.last do part[#part + 1] = lines[i] end
     local doc = parse.parse(part)
     local base = s.first - 1
-    local note_tagged = doc.title and classified(rel.rels_at(part, doc.title.line))
+    -- 未整理だけ: 分類済み・除外済みを隠す。除外だけ: 除外されていないものを隠す
+    local function own(rels) if excluded then return has_notag(rels) end return classified(rels) end
+    local function hid(o, inh) if excluded then return not (o or inh) end return o or inh end
+    local note_o = doc.title and own(rel.rels_at(part, doc.title.line)) or false
     for bi, b in ipairs(doc.blocks) do
-      local tagged
+      local o
       if b.kind == 'intro' then
-        tagged = note_tagged
+        o = note_o
         -- タイトルの行（日付）は区切りとして残す。中身だけ隠す
         local from = (doc.title and doc.title.line or 0) + 1
         local to = b.subs[1] and b.subs[1].line - 1 or b.last
         local empty = true
         for i = from, to do if part[i] and part[i]:match('%S') and not rel.parse_line(part[i]) then empty = false end end
-        if tagged or empty then hide(base + from, base + to) end
+        if hid(o, false) or empty then hide(base + from, base + to) end
       else
-        tagged = note_tagged or classified(rel.rels_at(part, b.line))
+        o = note_o or own(rel.rels_at(part, b.line))
         local to = b.subs[1] and b.subs[1].line - 1 or b.last
-        if tagged then hide(base + b.line, base + to) end
+        if hid(o, false) then hide(base + b.line, base + to) end
       end
       for _, sb in ipairs(b.subs) do
-        -- 親にタグがあれば、タグの無い小ブロックは未分類として扱わない
-        if tagged or classified(rel.rels_at(part, sb.line)) then hide(base + sb.line, base + sb.last) end
+        if hid(own(rel.rels_at(part, sb.line)), o) then hide(base + sb.line, base + sb.last) end
       end
       local _ = bi
     end
@@ -437,14 +387,7 @@ end
 ---------------------------------------------------------------------------
 -- 開く・閉じる
 ---------------------------------------------------------------------------
-local HELP = { 't 入れる', 'm 未分類', 'x 分類不要', 'Enter 開く', 'gc 連なり', 'q 終わる' }
-local HELP_UNSORTED = { 't 入れる', 'm 全部', 'x 分類不要', 'Enter 開く', 'gc 連なり', 'q 終わる' }
-
-local function set_help(buf)
-  local st = M.state[buf]
-  vim.b[buf].ordoch_help = { n = st.unsorted and HELP_UNSORTED or HELP, v = { 't 入れる', 'x 分類不要', 'Esc 戻る' } }
-  help.update()
-end
+local function set_help(buf) require('ordoch.nvim.go_sel').set_help(buf) end
 
 --- Enter: 元の日記の同じ所へ
 function M.open_original()
@@ -508,25 +451,55 @@ function M.enter(buf)
   local st = M.state[buf]
   if not st or st.active then return end
   st.active = true
-  local ops = require('ordoch.nvim.ops')
+  st.sel = {}
+  local sel = require('ordoch.nvim.go_sel')
   local o = { buffer = buf, nowait = true }
   local map = vim.keymap.set
-  st.keys = { 't', 'x', 'm', '<CR>', 'q', '<C-x>' }
-  map({ 'n', 'x' }, 't', M.tag_selected, o)
-  map({ 'n', 'x' }, 'x', M.notag_selected, o)
-  map('n', 'm', function()
-    st.unsorted = not st.unsorted
-    M.apply_filter(buf)
-    set_help(buf)
-  end, o)
-  map('n', '<CR>', function()
+  st.keys = {}
+  local function m(modes, lhs, fn)
+    map(modes, lhs, function()
+      local ok, err = pcall(fn)
+      if not ok then vim.notify('go: ' .. tostring(err), vim.log.levels.ERROR) end
+    end, o)
+    st.keys[#st.keys + 1] = { modes, lhs }
+  end
+  m('n', 'v', function() sel.toggle_line(buf) end)
+  m('n', 'V', function() sel.toggle_range(buf) end)
+  m('n', '<CR>', function()
     if require('ordoch.nvim.nav').open_focus() then return end
-    if not ops.follow() then M.open_original() end
-  end, o)
-  -- Esc は進行中の選択を止めるだけで go は終わらない。q と Ctrl+X で終わる
-  map('n', 'q', M.close, o)
-  map('n', '<C-x>', M.close, o)
-  set_help(buf)
+    if ops_follow() then return end
+    sel.enter(buf)
+  end)
+  -- r / l は、基準と選んだものが揃って待っている時だけ関係付け。それ以外は Vim の元の動き
+  for _, k in ipairs({ 'r', 'l' }) do
+    m('n', k, function()
+      if st.await then
+        local ok, err = pcall(sel.relate, buf, k == 'r' and 'reply' or 'link')
+        if not ok then vim.notify('関係付けでエラー: ' .. tostring(err), vim.log.levels.ERROR) end
+        return
+      end
+      api.nvim_feedkeys(k, 'n', false)
+    end)
+  end
+  m('n', '<Esc>', function()
+    if not sel.escape(buf) then vim.cmd('nohlsearch') end
+  end)
+  m('n', 'm', function()
+    st.mode = st.mode ~= 'unsorted' and 'unsorted' or nil
+    M.apply_filter(buf)
+    sel.set_help(buf)
+  end)
+  m('n', 'M', function()
+    st.mode = st.mode ~= 'excluded' and 'excluded' or nil
+    M.apply_filter(buf)
+    sel.set_help(buf)
+  end)
+  m('n', 'x', function() sel.exclude(buf) end)
+  m('n', 'y', function() sel.copy(buf) end)
+  m('n', 'gt', function() sel.tag(buf) end)
+  m('n', 'q', M.close)
+  m('n', '<C-x>', M.close)
+  sel.set_help(buf)
 end
 
 --- go を終える（表示はそのまま・絞り込みだけ外す）
@@ -534,10 +507,9 @@ function M.leave(buf)
   local st = M.state[buf]
   if not st or not st.active then return end
   st.active = false
-  for _, k in ipairs(st.keys or {}) do
-    pcall(vim.keymap.del, k == 't' and { 'n', 'x' } or (k == 'x' and { 'n', 'x' } or 'n'), k, { buffer = buf })
-  end
-  st.unsorted = false
+  for _, k in ipairs(st.keys or {}) do pcall(vim.keymap.del, k[1], k[2], { buffer = buf }) end
+  require('ordoch.nvim.go_sel').clear(buf)
+  st.mode = nil
   vim.keymap.set('n', '<CR>', function()
     if require('ordoch.nvim.nav').open_focus() then return end
     ops_follow()

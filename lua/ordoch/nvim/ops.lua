@@ -317,6 +317,15 @@ local function end_of_current_block(buf)
   return last
 end
 
+M.inherited_tags = inherited_tags
+
+--- ファイル file の見出しの行 line の名前
+function M.name_at(file, line)
+  local doc = parse.parse(store.read(file) or {})
+  local h = doc.headings[line]
+  return h and h.name
+end
+
 --- 今のブロックの後ろに、h へのリプライを書き始める
 function M.reply_here(buf, h)
   make_reply(buf, end_of_current_block(buf), resolve_target(h), inherited_tags(h))

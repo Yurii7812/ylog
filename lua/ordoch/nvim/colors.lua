@@ -20,6 +20,9 @@ function M.apply()
   hl('OrdochHelp', { fg = p.help, bg = 'NONE' })
   -- カーソルの乗ったリンクは「文字を選んだ」見た目（範囲選択と同じ色）
   hl('OrdochFocus', { link = 'Visual' })
+  -- go で選んだ行・基準
+  hl('OrdochSelected', { link = 'Visual' })
+  hl('OrdochBase', { fg = p.mark1, bold = true })
   -- 選んでいる間はカーソルを消す（blend=100 の色を guicursor に使うと端末のカーソルが消える）
   hl('OrdochHiddenCursor', { blend = 100, nocombine = true })
   -- 下の行（ステータスライン）は空のまま普通の背景にする。操作説明はその上に重ねる窓で出す。
