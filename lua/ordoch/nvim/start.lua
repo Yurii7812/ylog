@@ -90,7 +90,9 @@ local function menu(name, header, items, opts)
     for _, it in ipairs(items) do label_w = math.max(label_w, vim.fn.strdisplaywidth(it.text)) end
     local marks = {}
     for i, it in ipairs(items) do
-      local text = '  ' .. it.text
+      -- 項目の番号（数字キーでその項目へ動く）
+      local num = string.format('%' .. #tostring(#items) .. 'd ', i)
+      local text = '  ' .. num .. it.text
       local right
       if it.right then
         right = it.right
@@ -98,7 +100,7 @@ local function menu(name, header, items, opts)
       end
       lines[#lines + 1] = text
       rows[#lines] = i
-      marks[#lines] = { s = 2, e = 2 + #it.text, right = right }
+      marks[#lines] = { s = 2 + #num, e = 2 + #num + #it.text, right = right }
     end
     -- 選んでいる項目の説明は1行だけ。全文は ? で右に出す
     local desc = items[idx] and items[idx].desc
@@ -173,6 +175,24 @@ local function menu(name, header, items, opts)
     local key = (it and it.manual) or opts.manual
     require('ordoch.nvim.manual').open_for(key, buf)
   end, o)
+  -- 数字キー: その番号の項目へ（2桁の番号は続けて押す。少し待つと押し直し）
+  local typed, typed_at = '', 0
+  for d = 0, 9 do
+    vim.keymap.set('n', tostring(d), function()
+      local now = vim.uv.now()
+      if now - typed_at > 700 then typed = '' end
+      typed_at = now
+      local cand = typed .. d
+      local n = tonumber(cand)
+      if not n or n < 1 or n > #items then
+        n = tonumber(tostring(d))
+        cand = tostring(d)
+        if not n or n < 1 or n > #items then typed = ''; return end
+      end
+      typed = cand
+      idx = n; last_idx[name] = idx; desc_page = 0; build()
+    end, o)
+  end
   vim.keymap.set('n', '<Right>', right, o)
   vim.keymap.set('n', 'l', right, o)
   vim.keymap.set('n', '<Left>', left, o)
@@ -430,7 +450,7 @@ function M.settings(select)
       it.action = function() M.ret = i; a() end
     end
   end
-  menu('settings', { T('設定'), brand.name .. ' — ' .. brand.motto }, items, {
+  menu('settings', { T('設定') }, items, {
     select = select,
     help = SETTINGS_HELP,
     keys = { q = close_settings, ['<Esc>'] = close_settings, ['<BS>'] = close_settings, gh = close_settings },

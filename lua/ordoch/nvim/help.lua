@@ -117,7 +117,7 @@ local function pages_now()
   local width = math.max(vim.o.columns, 10)
   local list = {}
   for _, it in ipairs(items) do if it ~= '? 操作説明' then list[#list + 1] = it end end
-  local rows = M.wrap(list, width - vim.fn.strdisplaywidth(MORE) - 1)
+  local rows = M.wrap(list, width - vim.fn.strdisplaywidth(MORE) - 8)
   if #rows == 0 then rows = { '' } end
   return rows, table.concat(list, '\n') .. width
 end
@@ -129,7 +129,7 @@ local function lines_now()
   if sig ~= page_sig then page_sig = sig; page = 0 end
   local k = (page % #rows) + 1
   local line = rows[k]
-  if #rows > 1 then line = line .. (k < #rows and MORE or BACK) end
+  if #rows > 1 then line = line .. '  ' .. k .. '/' .. #rows .. (k < #rows and MORE or BACK) end
   return { line }
 end
 
@@ -295,6 +295,18 @@ function M.show_all()
     title = ' ' .. tr('操作説明') .. ' ', title_pos = 'center',
     footer = ' ' .. tr(#lines > height and 'j/k・Space 送る  Esc/q/? 閉じる' or 'Esc/q/? 閉じる') .. ' ', footer_pos = 'center',
   })
+  -- 今のページ / 全ページ（1/2 など）。何ページあっても、いつも表示する
+  local total = math.max(math.ceil(#lines / height), 1)
+  local function show_page()
+    if not api.nvim_win_is_valid(w) then return end
+    local top = vim.fn.line('w0', w)
+    local bottom = vim.fn.line('w$', w)
+    local cur = bottom >= #lines and total or math.min(math.floor((top - 1) / height) + 1, total)
+    local foot = tr(#lines > height and 'j/k・Space 送る  Esc/q/? 閉じる' or 'Esc/q/? 閉じる')
+    api.nvim_win_set_config(w, { footer = ' ' .. cur .. '/' .. total .. '  ' .. foot .. ' ', footer_pos = 'center' })
+  end
+  show_page()
+  api.nvim_create_autocmd({ 'WinScrolled', 'CursorMoved' }, { buffer = b, callback = function() vim.schedule(show_page) end })
   vim.wo[w].winhighlight = 'Normal:Normal,FloatBorder:OrdochHelp,FloatTitle:OrdochHelp,FloatFooter:OrdochHelp'
   vim.wo[w].wrap = false
   local hns = api.nvim_create_namespace('ordoch.help.all')

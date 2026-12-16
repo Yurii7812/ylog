@@ -381,7 +381,7 @@ function M.snap_cursor(buf)
   if r >= 1 and r <= last then api.nvim_win_set_cursor(0, { r, 0 }) end
 end
 
-function M.apply_filter(buf)
+local function apply_filter_raw(buf)
   api.nvim_buf_clear_namespace(buf, FILTER, 0, -1)
   local st = M.state[buf]
   if not st then return end
@@ -425,7 +425,27 @@ function M.apply_filter(buf)
       local _ = bi
     end
   end
+end
+
+--- 絞り込み（m / M）を引き直す。前後で同じブロックを保ち、画面の同じ高さにカーソルが居るようにする。
+--- 隠れてしまう時は、近い見えるブロックへ
+function M.apply_filter(buf)
+  local st = M.state[buf]
+  local was = M.filtered and M.filtered[buf]
+  M.filtered = M.filtered or {}
+  M.filtered[buf] = st and st.mode ~= nil or nil
+  -- 絞り込みを使っている時（入る・切り替える・やめる）だけ、位置を保つ。普通の書き込みの邪魔をしない
+  local keep = (was or M.filtered[buf]) and api.nvim_get_current_buf() == buf and api.nvim_get_mode().mode == 'n'
+  local wl = keep and vim.fn.winline() or nil
+  local row_before = keep and api.nvim_win_get_cursor(0)[1] or nil
+  apply_filter_raw(buf)
   M.snap_cursor(buf)
+  if wl and api.nvim_get_current_buf() == buf and api.nvim_win_get_cursor(0)[1] == row_before then
+    pcall(function()
+      vim.cmd('normal! zt')
+      if wl > 1 then vim.cmd(('normal! %d\25'):format(wl - 1)) end
+    end)
+  end
 end
 
 ---------------------------------------------------------------------------

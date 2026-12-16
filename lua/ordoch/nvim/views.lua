@@ -67,11 +67,12 @@ local function show(name, rows, help, vopts)
   end, { buffer = buf, nowait = true })
   -- Tab / Shift+Tab で開ける行から行へ
   local function jump(d)
+    -- 端で止まる（回り込まない）
     local n = #rows
-    local cur = api.nvim_win_get_cursor(0)[1]
-    for k = 1, n do
-      local i = (cur - 1 + d * k) % n + 1
+    local i = api.nvim_win_get_cursor(0)[1] + d
+    while i >= 1 and i <= n do
       if (M.actions[buf] or {})[i] then return api.nvim_win_set_cursor(0, { i, 0 }) end
+      i = i + d
     end
   end
   for _, k in ipairs({ '<Tab>', 'j', '<Down>' }) do
@@ -127,11 +128,26 @@ function M.paint_focus(buf)
   pcall(api.nvim_buf_set_extmark, buf, fns, row - 1, s, { end_col = e, hl_group = 'OrdochFocus', priority = 200 })
 end
 
-local function open_note(file, line)
+--- gfile（グループ）から開いた時は、そのブロックの中の「そのグループへのリンク」の位置にカーソルを置く
+local function open_note(file, line, gfile)
   return function()
     vim.cmd("normal! m'")
     vim.cmd('edit ' .. vim.fn.fnameescape(store.path(file)))
-    if line then pcall(api.nvim_win_set_cursor, 0, { line, 0 }); vim.cmd('normal! zt') end
+    if not line then return end
+    pcall(api.nvim_win_set_cursor, 0, { line, 0 })
+    vim.cmd('normal! zt')
+    if not gfile then return end
+    local buf = api.nvim_get_current_buf()
+    local lines = store.read(file)
+    local last = api.nvim_buf_line_count(buf)
+    for r = line + 1, math.min(last, line + 12) do
+      if (lines[r] or ''):match('^ ? ? ?#') then break end
+      if rel.parse_line(lines[r] or '') or (lines[r] or ''):find(gfile, 1, true) then
+        for _, m in ipairs(require('ordoch.nvim.links').list(buf, r - 1, r - 1)) do
+          if m.d.file == gfile then pcall(api.nvim_win_set_cursor, 0, { r, m.col }); return end
+        end
+      end
+    end
   end
 end
 
@@ -219,7 +235,7 @@ function M.open_group(gfile, vopts)
       local date = n.date and n.date:sub(6):gsub('%-', '/') or nil
       local text = label .. (date and ('  ' .. date) or '')
       rows[#rows + 1] = { icon = icon, text = text, dim = date and ('  ' .. date) or nil,
-        action = open_note(n.file, u.line or u.first), member = m }
+        action = open_note(n.file, u.line or u.first, gfile), member = m }
     end
   end
   local help = { 'Enter 開く', 'Tab 次', 'BS 戻る', 'go 整理', 'ga 名前', 'gC チェック付き⇔普通', 'gi Index', 'gj 今日' }

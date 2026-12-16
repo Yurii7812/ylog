@@ -170,6 +170,33 @@ function M.tag()
   M.pick_group(function(gfile) add_rel(unit.file, unit.line, tag_rel(gfile)) end)
 end
 
+--- 選んだ範囲（v / V）にかかっているブロック・小ブロックの全部にタグを付ける（gt を選択範囲で押した時）
+function M.tag_range()
+  local buf = api.nvim_get_current_buf()
+  local a, b = vim.fn.line('v'), vim.fn.line('.')
+  if a > b then a, b = b, a end
+  vim.cmd('normal! \27')
+  local file = store.file_of_buf(buf)
+  local go = require('ordoch.nvim.go')
+  local items, seen = {}, {}
+  for row = a, b do
+    local f, l = file, row
+    if not f and go.state[buf] then f, l = go.file_pos(buf, row) end
+    if f then
+      local doc = parse.parse(store.read(f))
+      local block, sub = parse.at(doc, l)
+      local u = (sub and { file = f, line = sub.line }) or (block and block.kind == 'block' and { file = f, line = block.line })
+      if u and not seen[f .. ':' .. u.line] then seen[f .. ':' .. u.line] = true; items[#items + 1] = u end
+    end
+  end
+  if #items == 0 then return end
+  M.save_current()
+  M.pick_group(function(gfile)
+    table.sort(items, function(x, y) if x.file ~= y.file then return x.file < y.file end return x.line > y.line end)
+    for _, u in ipairs(items) do add_rel(u.file, u.line, tag_rel(gfile)) end
+  end)
+end
+
 --- gT: タグの編集（一覧・x で外す・Space で複数選ぶ）
 function M.edit_tags()
   local unit = M.unit_at_cursor()

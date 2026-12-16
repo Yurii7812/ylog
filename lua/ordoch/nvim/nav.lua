@@ -172,14 +172,24 @@ local function jump_rows(rows, d, msg)
   api.nvim_win_set_cursor(0, { target, 0 })
 end
 
---- { }: 前後のリプライ付きブロックへ（go の外でも使える）
+--- { }: 前後の「連なりの先頭」のブロックへ（go の外でも使える）。
+--- リプライ（reply:）の付いていないブロックが連なりの先頭。リプライの無い単独のブロックも、1つで連なり。端で止まる
 function M.reply(d)
   local buf = api.nvim_get_current_buf()
+  local lines = require('ordoch.nvim.links').reveal(buf)
+  local doc = require('ordoch.core.parse').parse(lines)
   local rows = {}
-  for _, m in ipairs(require('ordoch.nvim.links').list(buf)) do
-    if m.d.kind == 'reply' and m.d.whole then rows[#rows + 1] = math.max(m.row, 1) end -- 印の行（0始まり）= 見出しの次の行 → 見出しの行（1始まり）
+  for l, h in pairs(doc.headings) do
+    if h.level == 2 then
+      local has_reply, j = false, l + 1
+      while lines[j] and (lines[j]:match('^tag:') or lines[j]:match('^reply:')) do
+        if lines[j]:match('^reply:') then has_reply = true end
+        j = j + 1
+      end
+      if not has_reply then rows[#rows + 1] = l end
+    end
   end
-  jump_rows(rows, d, 'リプライ付きのブロックは')
+  jump_rows(rows, d, '連なりは')
 end
 
 --- { }: 連なりの画面では前後の連なり、グループの go では 題・小グループ・リンク一覧の先頭

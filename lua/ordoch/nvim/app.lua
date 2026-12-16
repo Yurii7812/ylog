@@ -162,8 +162,35 @@ end
 
 -- gj: 今日の日記の最後で書き始める
 function M.journal()
-  M.open_today()
+  local buf = M.open_today()
+  M.blank_gap(buf)
   vim.cmd('startinsert!')
+end
+
+--- 今日の日記の一番下に、最低でも1行は空けて書き始められるようにする（カーソルは、その空いた行の下）
+function M.blank_gap(buf)
+  local go = require('ordoch.nvim.go')
+  local file = journal.find(fs, M.vault, today())
+  for _, sg in ipairs(go.segments(buf)) do
+    if sg.file == file then
+      local lines = api.nvim_buf_get_lines(buf, sg.first - 1, sg.last, false)
+      local trailing = 0
+      for i = #lines, 1, -1 do
+        if lines[i]:match('%S') then break end
+        trailing = trailing + 1
+      end
+      local last = sg.last
+      if trailing < 2 then
+        local add = {}
+        for _ = 1, 2 - trailing do add[#add + 1] = '' end
+        local text = api.nvim_buf_get_lines(buf, last - 1, last, false)[1] or ''
+        api.nvim_buf_set_text(buf, last - 1, #text, last - 1, #text, vim.list_extend({ '' }, add))
+        last = last + #add
+      end
+      pcall(api.nvim_win_set_cursor, 0, { last, 0 })
+      return
+    end
+  end
 end
 
 --- 今日の日記を開くだけ（ノーマルのまま。設定を閉じた時など）
@@ -299,6 +326,27 @@ function M.tidy_blank(buf)
       api.nvim_buf_set_lines(buf, row - 1, row, false, {})
       n = n + 1
     end
+  end
+  -- ## と ### の上下には、空行を必ず1行ずつ置く。見出しの直下の tag: / reply: は見出しと一体なので、その下に置く
+  lines = require('ordoch.nvim.links').reveal(buf) -- tag: / reply: の行は、画面では名前だけなので元の形で見る
+  local function is_head(l) return l:match('^ ? ? ?###?$') or l:match('^ ? ? ?###? ') end
+  local function at_seg(r) return #api.nvim_buf_get_extmarks(buf, seg, { r - 1, 0 }, { r - 1, -1 }, {}) > 0 end
+  local ins, fence2 = {}, false
+  for i, l in ipairs(lines) do
+    if l:match('^%s*```') then fence2 = not fence2 end
+    if not fence2 and is_head(l) then
+      if i > 1 and lines[i - 1]:match('%S') and not at_seg(i) then ins[i] = true end
+      local j = i + 1
+      while lines[j] and (lines[j]:match('^tag:') or lines[j]:match('^reply:')) do j = j + 1 end
+      if lines[j] and lines[j]:match('%S') and not at_seg(j) then ins[j] = true end
+    end
+  end
+  local rows = {}
+  for r in pairs(ins) do rows[#rows + 1] = r end
+  table.sort(rows, function(a, b) return a > b end)
+  for _, r in ipairs(rows) do
+    api.nvim_buf_set_lines(buf, r - 1, r - 1, false, { '' })
+    n = n + 1
   end
   return n
 end
@@ -483,6 +531,8 @@ local function options()
   o.foldlevelstart = 99
   o.shortmess = o.shortmess .. 'IFW'
   o.swapfile = false
+  -- ファイルは必ず UTF-8 として読む。壊れた文字が1つあるだけで、Neovim が全体を Latin-1 と見て文字化けさせ、保存で二重に壊れるのを防ぐ
+  vim.o.fileencodings = "ucs-bom,utf-8"
   o.undofile = true
   o.scrolloff = 3
   o.cursorline = false
@@ -522,6 +572,21 @@ local function keys()
   -- Backspace で前にいた所へ戻る（Ctrl+O と同じ。旧the-note と同じ）
   map('n', '<BS>', '<C-o>', { desc = '戻る' })
   map('n', 'gt', ops.tag, { desc = 'タグ' })
+  map('x', 'gt', ops.tag_range, { desc = '選んだ範囲のブロックにタグ' })
+  -- チェック付きのグループの tag 行で Space: [ ] ⇔ [x]（go の中でも同じ）。それ以外の行では元の Space
+  map('n', '<Space>', function()
+    local buf = api.nvim_get_current_buf()
+    local row = api.nvim_win_get_cursor(0)[1]
+    local lines = require('ordoch.nvim.links').reveal(buf)
+    local r = lines[row] and require('ordoch.core.rel').parse_line(lines[row])
+    if r and r.kind == 'tag' and r.check ~= nil then
+      r.check = not r.check
+      lines[row] = require('ordoch.core.rel').format_line(r)
+      require('ordoch.nvim.links').set(buf, lines)
+    else
+      api.nvim_feedkeys(' ', 'n', false)
+    end
+  end, { desc = 'チェックの切り替え' })
   map('n', 'gT', ops.edit_tags, { desc = 'タグの編集' })
   map('n', 'gi', views.open_index, { desc = 'Index' })
   map('n', 'gh', function() require('ordoch.nvim.start').settings() end, { desc = '設定' })
