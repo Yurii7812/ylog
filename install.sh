@@ -101,6 +101,23 @@ ln -sf "$base/app/bin/ylog-mcp" "$bindir/ylog-mcp"
 if [ -L "$bindir/tsuzuri" ]; then
   ln -sf "$base/app/bin/tsuzuri" "$bindir/tsuzuri"
 fi
+# アプリの一覧・検索（KRunner・GNOME のアクティビティなど）から開けるように（Linux のみ）
+if [ "$(uname -s)" = "Linux" ]; then
+  appdir=${XDG_DATA_HOME:-$HOME/.local/share}/applications
+  mkdir -p "$appdir"
+  cat > "$appdir/yurii-log.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=yurii-log
+GenericName=Structured journaling
+Comment=Neovim で書く構造化ジャーナリング
+Exec="$bindir/ylog"
+Terminal=true
+Categories=Utility;TextEditor;
+Keywords=journal;note;ylog;ordoch;日記;ノート;
+StartupNotify=false
+DESKTOP
+fi
 case ":$PATH:" in
   *":$bindir:"*) path_ok=1 ;;
   *) path_ok=0 ;;
