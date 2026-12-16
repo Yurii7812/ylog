@@ -50,8 +50,6 @@ local function show(name, rows, help, vopts)
   end
   M.actions[buf] = actions
   M.rows[buf] = rows
-  vim.keymap.set('n', '}', function() require('ordoch.nvim.nav').structural(1) end, { buffer = buf, nowait = true })
-  vim.keymap.set('n', '{', function() require('ordoch.nvim.nav').structural(-1) end, { buffer = buf, nowait = true })
   M.kind[buf] = vopts.kind
   -- gC: チェック付きグループ ⇔ 普通のグループ。go に入っていなくても使える
   if vopts.kind and vopts.kind ~= 'index' then

@@ -636,8 +636,6 @@ function M.open(opts)
     if require('ordoch.nvim.nav').open_focus() then return end
     ops_follow()
   end, o)
-  map('n', '}', function() require('ordoch.nvim.nav').reply(1) end, o)
-  map('n', '{', function() require('ordoch.nvim.nav').reply(-1) end, o)
   local g = api.nvim_create_augroup('ordoch.go.' .. buf, { clear = true })
   local timer
   api.nvim_create_autocmd('BufWriteCmd', { group = g, buffer = buf, callback = function() M.save(buf) end })

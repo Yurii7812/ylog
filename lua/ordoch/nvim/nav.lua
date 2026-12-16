@@ -214,8 +214,49 @@ function M.structural(d)
   M.reply(d)
 end
 
+--- グループ・Index・連なりの画面で、[ ] が動く行（開ける項目・見出し）
+local function item_rows(buf)
+  local rows = {}
+  local name = api.nvim_buf_get_name(buf)
+  if name:match('ordoch://chains$') then
+    local kind_links = vim.b[buf].ordoch_chain_kind == 'links'
+    for i, l in ipairs(api.nvim_buf_get_lines(buf, 0, -1, false)) do
+      if kind_links then if l:match('%S') then rows[#rows + 1] = i end
+      elseif l:match('^#+ ') then rows[#rows + 1] = i end
+    end
+    return rows
+  end
+  local vr = require('ordoch.nvim.views').rows[buf]
+  if vr then
+    for row, r in pairs(vr) do if r.group or r.member or r.up or r.action then rows[#rows + 1] = row end end
+    return rows
+  end
+end
+M.item_rows = item_rows
+
+--- [ ] { } を、どの画面（ノート・日記・go・グループ・Index・連なり・gs の左右）でも同じに使えるようにする。
+--- 画面（バッファ）に入るたび、その画面にだけ付ける（nowait のため、Neovim 標準の [x 系を待たない）
+function M.setup_keys()
+  local g = api.nvim_create_augroup('ordoch.navkeys', { clear = true })
+  local function put(buf)
+    if not api.nvim_buf_is_valid(buf) then return end
+    local bt = vim.bo[buf].buftype
+    if bt == 'terminal' or bt == 'prompt' or vim.b[buf].ordoch_navkeys then return end
+    vim.b[buf].ordoch_navkeys = true
+    local o = { buffer = buf, nowait = true }
+    vim.keymap.set({ 'n', 'x' }, ']', function() M.heading(1) end, o)
+    vim.keymap.set({ 'n', 'x' }, '[', function() M.heading(-1) end, o)
+    vim.keymap.set('n', '}', function() M.structural(1) end, o)
+    vim.keymap.set('n', '{', function() M.structural(-1) end, o)
+  end
+  api.nvim_create_autocmd({ 'BufEnter', 'BufWinEnter' }, { group = g, callback = function(a) put(a.buf) end })
+  put(api.nvim_get_current_buf())
+end
+
 function M.heading(d)
   local buf = api.nvim_get_current_buf()
+  local special = item_rows(buf)
+  if special then return jump_rows(special, d, '') end
   if api.nvim_get_mode().mode:match('^[vV\22]') == nil then M.clear(buf) end
   local doc = require('ordoch.core.parse').parse(require('ordoch.nvim.links').reveal(buf))
   local rows = {}

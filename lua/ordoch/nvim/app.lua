@@ -421,8 +421,6 @@ local function setup_buffer(buf)
   vim.keymap.set('n', '<S-Tab>', function() nav.jump(-1) end, { buffer = buf, desc = '前のリンク' })
   vim.keymap.set({ 'n', 'x' }, ']', function() nav.heading(1) end, { buffer = buf, nowait = true, desc = '次の見出し' })
   vim.keymap.set({ 'n', 'x' }, '[', function() nav.heading(-1) end, { buffer = buf, nowait = true, desc = '前の見出し' })
-  vim.keymap.set('n', '}', function() nav.reply(1) end, { buffer = buf, nowait = true, desc = '次のリプライ付き' })
-  vim.keymap.set('n', '{', function() nav.reply(-1) end, { buffer = buf, nowait = true, desc = '前のリプライ付き' })
   api.nvim_create_autocmd({ 'InsertLeave', 'BufLeave', 'FocusLost' }, {
     group = g, buffer = buf,
     callback = function() M.save(buf) end,
@@ -690,6 +688,7 @@ function M.start(opts)
   M.start_tidy()
   require('ordoch.nvim.ime').setup()
   require('ordoch.nvim.linestamps').setup()
+  require('ordoch.nvim.nav').setup_keys()
   require('ordoch.nvim.images').setup()
   local ok, err = M.use_vault(M.vault_path())
   if not ok then

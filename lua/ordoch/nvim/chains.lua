@@ -154,6 +154,7 @@ function M.open(spec)
   if from ~= buf then M.origin = { buf = from, pos = api.nvim_win_get_cursor(0) } end
   local owner = render(buf, spec.chains, spec.kind)
   M.owner = owner
+  vim.b[buf].ordoch_chain_kind = spec.kind
   api.nvim_set_current_buf(buf)
   vim.wo.wrap = true
   vim.b[buf].ordoch_help = { n = spec.help or { spec.status or '連なり', 'Enter 開く', 'gt タグ', 'q 終わる' } }
@@ -179,8 +180,6 @@ function M.open(spec)
       vim.notify(('連なり %d 件にタグを付けました'):format(#picked))
     end)
   end)
-  map('}', function() require('ordoch.nvim.nav').structural(1) end)
-  map('{', function() require('ordoch.nvim.nav').structural(-1) end)
   for k, fn in pairs(spec.keys or {}) do map(k, fn) end
   return buf
 end
