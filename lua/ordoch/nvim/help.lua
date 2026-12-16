@@ -299,10 +299,10 @@ function M.show_all()
   vim.wo[w].wrap = false
   local hns = api.nvim_create_namespace('ordoch.help.all')
   for row, hl in pairs(heads) do
-    for _, h in ipairs(hl) do api.nvim_buf_set_extmark(b, hns, row - 1, h[1], { end_col = h[2], hl_group = 'OrdochMark' .. h[3] }) end
+    for _, h in ipairs(hl) do api.nvim_buf_set_extmark(b, hns, row - 1, h[1], { end_col = h[2], hl_group = 'OrdochMark1' }) end
   end
   for row, sp in pairs(keyspans) do
-    for _, r in ipairs(sp) do api.nvim_buf_set_extmark(b, hns, row - 1, r[1], { end_col = r[2], hl_group = 'OrdochMark' .. (r[3] or 1) }) end
+    for _, r in ipairs(sp) do api.nvim_buf_set_extmark(b, hns, row - 1, r[1], { end_col = r[2], hl_group = 'OrdochKey' }) end
   end
   local o = { buffer = b, nowait = true }
   local function close() if api.nvim_win_is_valid(w) then api.nvim_win_close(w, true) end end
