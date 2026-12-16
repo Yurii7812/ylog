@@ -202,21 +202,52 @@ end
 ---------------------------------------------------------------------------
 -- ?: その画面の操作を全部見る（入りきらなければ j/k・Space でページを送る）
 ---------------------------------------------------------------------------
+-- g? の分け方。項目の最初の語（キー）で、機能ごとに
+local GROUPS = {
+  { '動く', { 'gj', 'Tab', 'S-Tab', ']', '[', '{', '}', '{}', 'BS', 'gg', 'G', 'Enter', 'j/k', '→', '←→' } },
+  { '書く', { 'Ctrl+K', 'Ctrl+L', 'Ctrl+J', 'ga', 'gp', 'gP', 'Ctrl+V', 'za', 'y', 'd', '書いている' } },
+  { '選ぶ・つなぐ（go）', { 'v', 'V', 'r', 'l', 'x', 'm', 'M', 'c', 'C', 't', 'T', 'X', 'Space', '基準あり', '選択' } },
+  { '整理する', { 'go', 'gt', 'gT', 'gi', 'gC' } },
+  { '探す・取り込む', { 'gs', 'gS', 'gn', 'Ctrl+G', 'Ctrl+T' } },
+  { '設定・ヘルプ', { 'gh', '?', 'g?', 'Esc', 'q', 'Ctrl+X' } },
+}
+
+local function group_of(item)
+  local key = item:match('^(%S+)')
+  for gi, g in ipairs(GROUPS) do
+    for _, k in ipairs(g[2]) do if k == key then return gi end end
+  end
+  return #GROUPS + 1
+end
+
 function M.show_all()
   local items = M.items_now('full')
   local width = math.min(vim.o.columns - 4, 70)
   local lines = {}
-  -- 2列に並べる
-  local col_w = 0
-  for _, it in ipairs(items) do col_w = math.max(col_w, vim.fn.strdisplaywidth(tr(it))) end
-  local per_row = math.max(1, math.floor((width - 2) / (col_w + 3)))
-  local cur = {}
+  local buckets = {}
   for _, it in ipairs(items) do
-    local t = tr(it)
-    cur[#cur + 1] = t .. string.rep(' ', col_w - vim.fn.strdisplaywidth(t))
-    if #cur == per_row then lines[#lines + 1] = ' ' .. table.concat(cur, '   '); cur = {} end
+    local gi = group_of(it)
+    buckets[gi] = buckets[gi] or {}
+    table.insert(buckets[gi], it)
   end
-  if #cur > 0 then lines[#lines + 1] = ' ' .. table.concat(cur, '   ') end
+  local heads = {}
+  for gi = 1, #GROUPS + 1 do
+    local list = buckets[gi]
+    if list then
+      lines[#lines + 1] = ' ' .. tr(gi <= #GROUPS and GROUPS[gi][1] or 'そのほか')
+      heads[#lines] = true
+      -- 見出しの下に、1行に収まるだけ並べる
+      local cur, cur_w = {}, 0
+      for _, it in ipairs(list) do
+        local t = tr(it)
+        local w = vim.fn.strdisplaywidth(t)
+        if cur_w > 0 and cur_w + w + 3 > width - 4 then lines[#lines + 1] = '   ' .. table.concat(cur, '   '); cur, cur_w = {}, 0 end
+        cur[#cur + 1] = t
+        cur_w = cur_w + w + 3
+      end
+      if #cur > 0 then lines[#lines + 1] = '   ' .. table.concat(cur, '   ') end
+    end
+  end
   local height = math.min(#lines, math.max(vim.o.lines - 8, 3))
   local b = api.nvim_create_buf(false, true)
   api.nvim_buf_set_lines(b, 0, -1, false, lines)
@@ -231,6 +262,7 @@ function M.show_all()
   })
   vim.wo[w].winhighlight = 'Normal:Normal,FloatBorder:OrdochHelp,FloatTitle:OrdochHelp,FloatFooter:OrdochHelp'
   vim.wo[w].wrap = false
+  for row in pairs(heads) do api.nvim_buf_set_extmark(b, api.nvim_create_namespace('ordoch.help.all'), row - 1, 0, { line_hl_group = 'Title' }) end
   local o = { buffer = b, nowait = true }
   local function close() if api.nvim_win_is_valid(w) then api.nvim_win_close(w, true) end end
   for _, k in ipairs({ '<Esc>', 'q', '?', '<CR>' }) do vim.keymap.set('n', k, close, o) end

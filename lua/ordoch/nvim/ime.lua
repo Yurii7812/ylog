@@ -15,6 +15,8 @@ local function cmd_for()
 end
 
 function M.to_english()
+  -- 試験・自動の実行では、本物の入力方式（fcitx5 など）に触らない。利用者が日本語を打っている最中に英語へ切り替わってしまうため
+  if vim.env.ORDOCH_NO_IME and vim.env.ORDOCH_NO_IME ~= '' then return end
   local c = M.cmd
   if c == nil then c = cmd_for() or false; M.cmd = c end
   if not c then return end

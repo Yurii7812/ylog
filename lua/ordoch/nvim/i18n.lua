@@ -41,7 +41,7 @@ local en = {
   ['このノート'] = 'this note', ['全部'] = 'all', ['分類不要'] = 'no tag needed',
   ['開く'] = 'Open', ['チュートリアル'] = 'Tutorial', ['設定'] = 'Settings', ['戻る'] = 'Back',
   ['ノートの置き場'] = 'Notes folder', ['言葉'] = 'Language', ['文字の大きさ'] = 'Font size',
-  ['起動画面'] = 'Start screen', ['行の時刻'] = 'Line times', ['c 連なり'] = 'c chains', ['c 本文'] = 'c bodies', ['C 連なり'] = 'C chains', ['連なり表示'] = 'chain view', ['余分な空行の整理'] = 'Tidy blank lines', ['する'] = 'on', ['しない'] = 'off', ['出す'] = 'show', ['出さない'] = 'skip', ['端末のまま'] = 'terminal default',
+  ['起動画面'] = 'Start screen', ['行の時刻'] = 'Line times', ['動く'] = 'Move', ['書く'] = 'Write', ['選ぶ・つなぐ（go）'] = 'Select and relate (go)', ['整理する'] = 'Organize', ['探す・取り込む'] = 'Search and import', ['設定・ヘルプ'] = 'Settings and help', ['そのほか'] = 'Other', ['c 連なり'] = 'c chains', ['c 本文'] = 'c bodies', ['C 連なり'] = 'C chains', ['連なり表示'] = 'chain view', ['余分な空行の整理'] = 'Tidy blank lines', ['する'] = 'on', ['しない'] = 'off', ['出す'] = 'show', ['出さない'] = 'skip', ['端末のまま'] = 'terminal default',
   ['日本語'] = '日本語', ['Structured Journaling'] = 'Structured Journaling',
   ['（Konsole だけ）'] = '(Konsole only)',
   ['ほかの %s がこのノートを開いています'] = 'Another %s is already using these notes',

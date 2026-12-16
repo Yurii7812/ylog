@@ -62,6 +62,7 @@ function M.start(opts)
       KONSOLE_DBUS_SERVICE = '', KONSOLE_DBUS_SESSION = '', KONSOLE_DBUS_WINDOW = '',
   }
   if opts.no_vault_env then env.ORDOCH_VAULT = nil end
+  env.ORDOCH_NO_IME = '1' -- 本物の入力方式（fcitx5 など）を切り替えない
   for k, v in pairs(opts.env or {}) do env[k] = v end
   local job = vim.fn.jobstart(cmd, { term = true, env = env })
   local s = { job = job, buf = tbuf, vault = vault, home = home, rows = rows, cols = cols }

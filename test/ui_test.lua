@@ -617,8 +617,9 @@ case('グループの go: c は直下の本文・C はリンクの連なり・gC
   end
   t.ok(a and b and a < b and not row_of(s, '一つ目の本文。'), 'C: リンクだけを、親から子の連なりで: ' .. table.concat(scr, '|'))
   s:keys('C', 500)
+  s:keys('q', 500) -- go を終わっても
   s:keys('gC', 500)
-  t.eq(s:file('20261201000000.md')[2], 'check: true', 'gC でチェック付きグループ')
+  t.eq(s:file('20261201000000.md')[2], 'check: true', 'gC は go に入っていなくてもチェック付きグループに')
   s:stop()
 end)
 
@@ -908,6 +909,7 @@ case('操作説明: 全表示は何行か・簡易表示は1行で珍しいキ�
   t.eq(conf.help, 'off', '選んだものが残る')
   s:keys('g?', 500)
   t.ok(row_of(s, 'Ctrl+L') and row_of(s, 'gT'), 'g? で全部の操作')
+  t.ok(row_of(s, '動く') and row_of(s, '書く') and row_of(s, '整理する'), 'g? は機能ごとの見出しで分かれる')
   s:keys('q', 300)
   t.ok(row_of(s, '# ' .. today), '? の窓を閉じる')
   s:stop()

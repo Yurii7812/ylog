@@ -53,6 +53,12 @@ local function show(name, rows, help, vopts)
   vim.keymap.set('n', '}', function() require('ordoch.nvim.nav').structural(1) end, { buffer = buf, nowait = true })
   vim.keymap.set('n', '{', function() require('ordoch.nvim.nav').structural(-1) end, { buffer = buf, nowait = true })
   M.kind[buf] = vopts.kind
+  -- gC: チェック付きグループ ⇔ 普通のグループ。go に入っていなくても使える
+  if vopts.kind and vopts.kind ~= 'index' then
+    vim.keymap.set('n', 'gC', function()
+      M.toggle_check_group(vopts.kind, function() M.open_group(vopts.kind, { organize = M.organizing[buf], nomark = true }) end)
+    end, { buffer = buf, nowait = true })
+  end
   M.organizing[buf] = vopts.organize
   api.nvim_set_current_buf(buf)
   vim.b[buf].ordoch_help = { n = help or { 'Enter 開く', 'Tab 次', 'BS 戻る', 'gi Index', 'gj 今日' } }
