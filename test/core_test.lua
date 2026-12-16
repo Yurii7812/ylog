@@ -557,7 +557,7 @@ do
     return r.result.content[1].text, r.result.isError
   end
   local init = srv:rpc({ jsonrpc = '2.0', id = 0, method = 'initialize', params = {} }, 'c')
-  t.eq(init.result.serverInfo.name, 'ordoch', 'MCP: 名乗り')
+  t.eq(init.result.serverInfo.name, 'ylog', 'MCP: 名乗り')
   t.eq(srv:rpc({ jsonrpc = '2.0', method = 'notifications/initialized' }, 'c'), nil, 'MCP: 知らせには返事しない')
   local _, err = call('search', { query = '読書' })
   t.eq(err, true, 'MCP: マニュアルを読む前はほかの道具を断る')

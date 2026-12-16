@@ -465,7 +465,7 @@ function M:rpc(msg, client)
   if m == 'initialize' then
     res = { protocolVersion = (msg.params or {}).protocolVersion or '2025-06-18',
       capabilities = { tools = { listChanged = false } },
-      serverInfo = { name = 'ordoch', version = self.version or '1' }, instructions = M.INSTRUCTIONS }
+      serverInfo = { name = 'ylog', version = self.version or '1' }, instructions = M.INSTRUCTIONS }
   elseif m == 'ping' then
     res = self.empty and self.empty() or {}
   elseif m == 'tools/list' then

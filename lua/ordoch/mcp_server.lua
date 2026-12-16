@@ -1,9 +1,9 @@
--- ylog の MCP サーバー（bin/ordoch-mcp が nvim --headless -l で動かす）。中身は core/mcp.lua。
+-- ylog の MCP サーバー（bin/ylog-mcp が nvim --headless -l で動かす）。中身は core/mcp.lua。
 --
---   ordoch-mcp            標準入出力（stdio）。Claude Desktop・Claude Code など、このパソコンの AI アプリが自分で起動する
---   ordoch-mcp --http     http://127.0.0.1:<port>/mcp/<鍵>（このパソコンの中だけ）。ylog が起動している間だけ動かす
+--   ylog-mcp            標準入出力（stdio）。Claude Desktop・Claude Code など、このパソコンの AI アプリが自分で起動する
+--   ylog-mcp --http     http://127.0.0.1:<port>/mcp/<鍵>（このパソコンの中だけ）。ylog が起動している間だけ動かす
 --                         ngrok の設定（ドメインと authtoken）があれば https://<ドメイン>/mcp/<鍵> でも（Web の AI 用）
---   ordoch-mcp --check    自分で自分に1回つないで確かめる（設定画面の「接続を確かめる」）
+--   ylog-mcp --check    自分で自分に1回つないで確かめる（設定画面の「接続を確かめる」）
 -- 鍵なし・認証なしで外に出すことはしない。鍵が URL に入るので、記録（ログ）は書かない。
 local root = vim.env.ORDOCH_ROOT or vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h:h')
 package.path = root .. '/lua/?.lua;' .. root .. '/lua/?/init.lua;' .. package.path
@@ -146,12 +146,12 @@ end
 
 local function run_http()
   local tok = token()
-  if not tok then io.stderr:write('ordoch-mcp: 鍵がありません（ylog の gh → MCP で作ります）\n'); os.exit(1) end
+  if not tok then io.stderr:write('ylog-mcp: 鍵がありません（ylog の gh → MCP で作ります）\n'); os.exit(1) end
   local c = conf()
   local port = tonumber(c.port) or 47830
   local server = uv.new_tcp()
   local okb, berr = server:bind('127.0.0.1', port)
-  if not okb then io.stderr:write('ordoch-mcp: ポート ' .. port .. ' が使えません: ' .. tostring(berr) .. '\n'); os.exit(1) end
+  if not okb then io.stderr:write('ylog-mcp: ポート ' .. port .. ' が使えません: ' .. tostring(berr) .. '\n'); os.exit(1) end
   local st = { ['local'] = 'http://127.0.0.1:' .. port .. '/mcp/' .. tok, public = vim.NIL, error = vim.NIL, pid = uv.os_getpid() }
   save_state(st)
   server:listen(64, function()

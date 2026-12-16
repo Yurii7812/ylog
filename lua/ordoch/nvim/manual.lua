@@ -88,7 +88,7 @@ function M.chapter(ch, select, back)
   local copies = vim.deepcopy(ch.copy or {})
   if ch.key == 'mcp-local' then
     local okm, mcp = pcall(require, 'ordoch.nvim.mcp')
-    if okm then copies[#copies + 1] = { 'コマンドをコピー: Claude Code に登録', 'Copy: register with Claude Code', 'claude mcp add ordoch -- ' .. mcp.command() } end
+    if okm then copies[#copies + 1] = { 'コマンドをコピー: Claude Code に登録', 'Copy: register with Claude Code', 'claude mcp add ylog -- ' .. mcp.command() } end
   end
   for _, c in ipairs(copies) do
     items[#items + 1] = { text = tl({ c[1], c[2] }),

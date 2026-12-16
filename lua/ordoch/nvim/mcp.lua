@@ -1,6 +1,6 @@
 -- MCP の設定と、ylog が起動している間の HTTP の入口（中身は core/mcp.lua・mcp_server.lua）。
 --   off     使わない（はじめ）
---   local   このパソコンの AI アプリ（Claude Desktop・Claude Code など）が、ordoch-mcp を自分で起動してつなぐ（stdio）
+--   local   このパソコンの AI アプリ（Claude Desktop・Claude Code など）が、ylog-mcp を自分で起動してつなぐ（stdio）
 --   remote  Web の AI（claude.ai など）からもつなぐ: ylog が起動している間、鍵付きの HTTP を開き、ngrok で外に出す
 --           （ngrok は利用者のアカウントとドメイン。鍵なし・認証なしでは外に出さない）
 local settings = require('ordoch.nvim.settings')
@@ -77,7 +77,7 @@ function M.ask_watch()
 end
 
 local function root() return require('ordoch.nvim.app').root or vim.env.ORDOCH_ROOT end
-function M.command() return root() .. '/bin/ordoch-mcp' end
+function M.command() return root() .. '/bin/ylog-mcp' end
 
 local function secret_file(name) return vim.fn.stdpath('config') .. '/' .. name end
 
@@ -183,7 +183,7 @@ local function copy(text, what)
 end
 
 function M.client_config()
-  return vim.json.encode({ mcpServers = { ordoch = { command = M.command(), args = {} } } })
+  return vim.json.encode({ mcpServers = { ylog = { command = M.command(), args = {} } } })
 end
 
 function M.check(cb)
@@ -263,8 +263,8 @@ function M.screen_items(reopen)
     desc = M.client_config(),
     action = function() copy(M.client_config(), L('設定', 'Config')) end })
   add({ text = L('Claude Code 用のコマンドをコピー', 'Copy command for Claude Code'),
-    desc = 'claude mcp add ordoch -- ' .. M.command(),
-    action = function() copy('claude mcp add ordoch -- ' .. M.command(), L('コマンド', 'Command')) end })
+    desc = 'claude mcp add ylog -- ' .. M.command(),
+    action = function() copy('claude mcp add ylog -- ' .. M.command(), L('コマンド', 'Command')) end })
   local st = M.state()
   add({ text = L('Web 用の URL をコピー', 'Copy web URL'), right = (st.public and st.public ~= vim.NIL) and L('開いています', 'open') or L('閉じています', 'closed'),
     desc = L('URL には鍵が入っています。人に見せないでください。漏れたら「鍵を作り直す」で古い URL を使えなくできます。', 'The URL contains the key. Keep it private. If it leaks, use "Renew key" to invalidate the old one.'),
