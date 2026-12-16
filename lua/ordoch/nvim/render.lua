@@ -186,6 +186,8 @@ local function decorate(buf, lines, full, base, file, ctx)
         render_rel_hidden(buf, m.row, lines[i], m.d)
       elseif m.d.kind == 'img' then
         set(buf, m.row, 0, { virt_text = { { icons.char('image') .. ' ', icons.hl('image') } }, virt_text_pos = 'inline' })
+      elseif m.d.kind == 'url' then
+        set(buf, m.row, m.col, { virt_text = { { icons.char('web') .. ' ', icons.hl('web') } }, virt_text_pos = 'inline' })
       else
         local icon = link_icon(m.d.file, m.d.anchor)
         set(buf, m.row, m.col, { virt_text = { { icons.char(icon) .. ' ', icons.hl(icon) } }, virt_text_pos = 'inline' })

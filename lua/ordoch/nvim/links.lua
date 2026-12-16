@@ -84,13 +84,22 @@ local function hide_line(buf, row, line)
     mark(buf, row, 0, nil, { kind = r.kind, file = r.file, anchor = r.anchor, check = r.check, whole = true })
     return true
   end
-  local links = rel.links_in(line)
+  -- ノートへのリンクと、外のウェブページ（[名前](https://…)）を、右から順に
+  local items = {}
+  for _, l in ipairs(rel.links_in(line)) do items[#items + 1] = { s = l.s, e = l.e, text = l.text, d = { kind = 'link', file = l.file, anchor = l.anchor } } end
+  local pos = 1
+  while true do
+    local s, e, text, url = line:find('%[([^%]]*)%]%((https?://[^%)%s]+)%)', pos)
+    if not s then break end
+    if line:sub(s - 1, s - 1) ~= '!' then items[#items + 1] = { s = s, e = e, text = text, d = { kind = 'url', url = url } } end
+    pos = e + 1
+  end
+  table.sort(items, function(a, b) return a.s > b.s end)
   local any = false
-  for i = #links, 1, -1 do -- 右から（左の位置がずれないように）
-    local l = links[i]
+  for _, l in ipairs(items) do
     if l.text ~= '' then
       api.nvim_buf_set_text(buf, row, l.s - 1, row, l.e, { l.text })
-      mark(buf, row, l.s - 1, l.s - 1 + #l.text, { kind = 'link', file = l.file, anchor = l.anchor })
+      mark(buf, row, l.s - 1, l.s - 1 + #l.text, l.d)
       any = true
     end
   end
@@ -164,7 +173,8 @@ local function reveal_line(line, ms)
   for _, m in ipairs(ms) do
     if m.end_col <= #line then
       local text = line:sub(m.col + 1, m.end_col)
-      line = line:sub(1, m.col) .. '[' .. text .. '](' .. rel.target(m.d.file, m.d.anchor) .. ')' .. line:sub(m.end_col + 1)
+      local target = m.d.kind == 'url' and m.d.url or rel.target(m.d.file, m.d.anchor)
+      line = line:sub(1, m.col) .. '[' .. text .. '](' .. target .. ')' .. line:sub(m.end_col + 1)
     end
   end
   return line
@@ -196,6 +206,12 @@ function M.at(buf, row, col)
 end
 
 --- 本文の row・col（0始まり）にリンクを入れる。入れた文字の長さを返す
+--- 外のウェブページのリンクを入れる
+function M.insert_url(buf, row, col, text, url)
+  api.nvim_buf_set_text(buf, row, col, row, col, { text })
+  return mark(buf, row, col, col + #text, { kind = 'url', url = url }), #text
+end
+
 function M.insert(buf, row, col, text, file, anchor)
   api.nvim_buf_set_text(buf, row, col, row, col, { text })
   mark(buf, row, col, col + #text, { kind = 'link', file = file, anchor = anchor })

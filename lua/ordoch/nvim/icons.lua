@@ -20,6 +20,7 @@ M.list = {
   search   = { char = '\u{f0349}', color = GRAY },      -- 検索
   settings = { char = '\u{f08bb}', color = GRAY },      -- 設定
   image    = { char = '\u{f0976}', color = GRAY },      -- 画像
+  web      = { char = '\u{f059f}', color = GRAY },      -- 地球儀（外のウェブページ）
 }
 
 function M.hl(kind) return 'OrdochIcon_' .. kind end

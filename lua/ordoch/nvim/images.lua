@@ -277,12 +277,23 @@ local function clipboard_image_type()
   end
 end
 
-function M.paste(above)
-  local t, how = clipboard_image_type()
-  if not t then
-    vim.cmd('normal! "+' .. (above and 'P' or 'p'))
-    return
+--- gp / gP: クリップボードの文字を、そのまま貼る
+function M.paste_raw(above)
+  vim.cmd('normal! "+' .. (above and 'P' or 'p'))
+end
+
+local function insert_text_here(text)
+  if api.nvim_get_mode().mode:sub(1, 1) == 'i' then
+    api.nvim_paste(text, false, -1)
+  else
+    api.nvim_put(vim.split(text, '\n', { plain = true }), 'c', true, true)
   end
+end
+
+--- 画像をクリップボードから取って attachments/ に保存し、本文に参照の行を入れる。入れたら true
+local function paste_image()
+  local t, how = clipboard_image_type()
+  if not t then return false end
   local ext = ({ ['image/png'] = 'png', ['image/jpeg'] = 'jpg', ['image/gif'] = 'gif', ['image/webp'] = 'webp' })[t] or 'png'
   local dir = store().path('attachments')
   vim.fn.mkdir(dir, 'p')
@@ -295,15 +306,78 @@ function M.paste(above)
   local cmd = how == 'wayland' and { 'wl-paste', '--type', t } or { 'xclip', '-selection', 'clipboard', '-t', t, '-o' }
   local r = vim.system(cmd):wait(10000)
   if r.code ~= 0 or not r.stdout or #r.stdout == 0 then
-    return vim.notify(require('ordoch.nvim.i18n').t('画像を取り出せませんでした'), vim.log.levels.WARN)
+    vim.notify(require('ordoch.nvim.i18n').t('画像を取り出せませんでした'), vim.log.levels.WARN)
+    return true
   end
+  -- 保存できてから参照を足す
   local f = assert(io.open(dir .. '/' .. name, 'wb'))
   f:write(r.stdout)
   f:close()
+  local width = require('ordoch.nvim.settings').get('image_width') or 50
   local row = api.nvim_win_get_cursor(0)[1]
-  local at = above and row - 1 or row
-  api.nvim_buf_set_lines(0, at, at, false, { '<img src="attachments/' .. name .. '" width="50%">' })
-  api.nvim_win_set_cursor(0, { at + 1, 0 })
+  api.nvim_buf_set_lines(0, row, row, false, { '<img src="attachments/' .. name .. '" width="' .. width .. '%">' })
+  api.nvim_win_set_cursor(0, { row + 1, 0 })
+  return true
+end
+
+local function links_ns() return require('ordoch.nvim.links').ns end
+
+--- 題を取る。止まらないように別のプロセスで。失敗したら nil
+local function fetch_title(url, cb)
+  if vim.fn.executable('curl') ~= 1 then return cb(nil) end
+  vim.system({ 'curl', '-sL', '--max-time', '8', '--max-filesize', '2000000', '-A', 'Mozilla/5.0', url }, { text = true }, function(r)
+    local title
+    if r.code == 0 and r.stdout then
+      title = r.stdout:match('<[Tt][Ii][Tt][Ll][Ee][^>]*>%s*(.-)%s*</[Tt][Ii][Tt][Ll][Ee]>')
+      if title then
+        title = title:gsub('&amp;', '&'):gsub('&lt;', '<'):gsub('&gt;', '>'):gsub('&quot;', '"'):gsub('&#39;', "'")
+        title = vim.trim(title:gsub('%s+', ' '):gsub('[%[%]]', ''))
+        if title == '' then title = nil end
+      end
+    end
+    vim.schedule(function() cb(title) end)
+  end)
+end
+
+M._fetch_title = fetch_title
+
+--- 外のウェブページのリンクを入れて、題が取れたら名前を差し替える（入力は止めない）
+local function paste_url(url)
+  local buf = api.nvim_get_current_buf()
+  local win = api.nvim_get_current_win()
+  local pos = api.nvim_win_get_cursor(win)
+  local row, col = pos[1] - 1, pos[2]
+  local line = api.nvim_buf_get_lines(buf, row, row + 1, false)[1] or ''
+  if #line > 0 and api.nvim_get_mode().mode:sub(1, 1) ~= 'i' then col = math.min(col + 1, #line) end
+  local ins = require('ordoch.nvim.links')
+  local id, n = ins.insert_url(buf, row, col, url, url)
+  if not require('ordoch.nvim.settings').get('url_title') then return end
+  M._fetch_title(url, function(title)
+    if not title or not api.nvim_buf_is_valid(buf) then return end
+    local m = api.nvim_buf_get_extmark_by_id(buf, links_ns(), id, { details = true })
+    if not m[1] or (m[3] and m[3].invalid) then return end
+    local cur = api.nvim_buf_get_text(buf, m[1], m[2], m[3].end_row or m[1], m[3].end_col, {})[1]
+    if cur ~= url then return end -- もう書き換えられている
+    api.nvim_buf_set_text(buf, m[1], m[2], m[1], m[3].end_col, { title })
+    local d = ins.data[buf][id]
+    ins.data[buf][id] = nil
+    local nid = api.nvim_buf_set_extmark(buf, links_ns(), m[1], m[2], { invalidate = true, undo_restore = true, end_row = m[1], end_col = m[2] + #title })
+    ins.data[buf][nid] = d
+    pcall(function() require('ordoch.nvim.render').render(buf) end)
+  end)
+  pcall(function() require('ordoch.nvim.render').render(buf) end)
+  return n
+end
+
+--- Ctrl+V: クリップボードを見て、画像は保存・URL は題つきのリンク・文章はそのまま
+function M.paste_smart()
+  if paste_image() then return end
+  local ok, clip = pcall(vim.fn.getreg, '+')
+  clip = ok and clip or ''
+  local one = vim.trim(clip)
+  if one:match('^https?://[^%s]+$') then return paste_url(one) end
+  if clip == '' then return end
+  insert_text_here((clip:gsub('\r', '')))
 end
 
 function M.setup()

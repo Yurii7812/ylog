@@ -427,8 +427,10 @@ function M.follow()
   local c = api.nvim_win_get_cursor(0)
   if require('ordoch.nvim.images').open_at(buf, c[1] - 1) then return true end
   local m = links.at(buf, c[1] - 1, c[2])
+  if m and m.d.kind == 'url' then vim.ui.open(m.d.url); return true end
   if m then M.open_target(m.d.file, m.d.anchor); return true end
   local ms = links.list(buf, c[1] - 1, c[1] - 1)
+  if #ms == 1 and ms[1].d.kind == 'url' then vim.ui.open(ms[1].d.url); return true end
   if #ms == 1 then M.open_target(ms[1].d.file, ms[1].d.anchor); return true end
   -- まだ隠していない元の形（入力の直後など）
   local line = api.nvim_get_current_line()
