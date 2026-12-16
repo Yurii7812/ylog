@@ -91,6 +91,37 @@ function M.resolved()
   end
   local heads = {}
   for _, t in ipairs(cand) do if t.kind == 'unit' then heads[t.key] = true end end
+  -- 続いた本文の行（間の空行をはさんでもよい）は、1つのまとまり（line から to まで）にする
+  local merged = {}
+  do
+    local lastl = {}
+    for _, t in ipairs(cand) do
+      if t.kind == 'line' then
+        local prev = lastl[t.file]
+        local c = doc_of(t.file)
+        local gap_ok = false
+        if prev and prev.to < t.line then
+          gap_ok = true
+          for l = prev.to + 1, t.line - 1 do
+            if not (blank(c.lines[l]) and M.S.set[key_of(t.file, l)]) then gap_ok = false end
+          end
+          local ba = parse.at(c.doc, prev.line)
+          local bb = parse.at(c.doc, t.line)
+          local _, sa = parse.at(c.doc, prev.line)
+          local _, sb = parse.at(c.doc, t.line)
+          if ba ~= bb or sa ~= sb then gap_ok = false end
+        end
+        if gap_ok then prev.to = t.line else
+          t.to = t.line
+          lastl[t.file] = t
+          merged[#merged + 1] = t
+        end
+      else
+        merged[#merged + 1] = t
+      end
+    end
+  end
+  cand = merged
   local out = {}
   for _, t in ipairs(cand) do
     local c = doc_of(t.file)
@@ -116,18 +147,6 @@ local function block_keys(buf, row)
   if block.kind == 'intro' and doc.title then from = doc.title.line end
   local out = {}
   for l = from, to do out[#out + 1] = key_of(file, l) end
-  return out
-end
-
---- 画面の上から順の、全部のブロックの { file, first }
-local function all_blocks(buf)
-  local out = {}
-  for _, sg in ipairs(go_mod().segments(buf)) do
-    local doc = parse.parse(store.read(sg.file) or {})
-    for _, b in ipairs(doc.blocks) do
-      if b.kind == 'block' then out[#out + 1] = { file = sg.file, line = b.line, first = b.first, last = b.last } end
-    end
-  end
   return out
 end
 
@@ -207,33 +226,25 @@ function M.toggle_line(buf)
   redraw_all()
 end
 
---- V: 1回目で始め、2回目で終わり（間のブロック全部。上から順に選ぶ）
+--- V: 1回目で始め、2回目で終わり。始めた行から終えた行まで（動いた所）を選ぶ・外す（上から順）
 function M.toggle_range(buf)
   local row = api.nvim_win_get_cursor(0)[1]
-  if not M.pending then
-    M.pending = { buf = buf, row = row, keys = block_keys(buf, row) }
+  if not M.pending or M.pending.buf ~= buf then
+    local file, fline = go_mod().file_pos(buf, row)
+    M.pending = { buf = buf, row = row, keys = file and { key_of(file, fline) } or {} }
     return redraw_all()
   end
   local a = M.pending
   M.pending = nil
-  local from, to = a.keys[1], block_keys(buf, row)[1]
-  if not from or not to then return redraw_all() end
-  local fa, la = split_key(from)
-  local fb, lb = split_key(to)
-  local all = all_blocks(buf)
-  local ia, ib
-  for i, b in ipairs(all) do
-    if b.file == fa and la >= b.first and la <= b.last then ia = i end
-    if b.file == fb and lb >= b.first and lb <= b.last then ib = i end
-  end
+  local r1, r2 = a.row, row
+  if r1 > r2 then r1, r2 = r2, r1 end
+  local hidden = go_mod().hidden_rows(buf)
   local keys = {}
-  if ia and ib then
-    if ia > ib then ia, ib = ib, ia end
-    for i = ia, ib do
-      for l = all[i].line, all[i].last do keys[#keys + 1] = key_of(all[i].file, l) end
+  for r = r1, r2 do
+    if not hidden[r] then
+      local file, fline = go_mod().file_pos(buf, r)
+      if file then keys[#keys + 1] = key_of(file, fline) end
     end
-  else
-    keys = a.keys
   end
   Sel.apply(M.S, keys)
   redraw_all()
@@ -291,7 +302,8 @@ function M.materialize(targets)
         ins_before[#ins_before + 1] = '###'
         ins_before[#ins_before + 1] = ''
         -- 選んだ行の後ろに、次の見出しまでの本文が残るなら、そこから新しい小ブロックにする
-        local j, rest = i + 1, false
+        local iend = i + ((x.orig.to or x.line) - x.line)
+        local j, rest = iend + 1, false
         while lines[j] and not lines[j]:match('^ ? ? ?#') do
           if not blank(lines[j]) then rest = true end
           j = j + 1
@@ -299,7 +311,7 @@ function M.materialize(targets)
         local out = {}
         for k = 1, i - 1 do out[#out + 1] = lines[k] end
         for _, l in ipairs(ins_before) do out[#out + 1] = l end
-        out[#out + 1] = lines[i]
+        for k = i, iend do out[#out + 1] = lines[k] end
         local heading_row = i - 1 + #ins_before - 1 -- ### の行
         local added = #ins_before
         if rest then
@@ -307,12 +319,12 @@ function M.materialize(targets)
           out[#out + 1] = '###'
           out[#out + 1] = ''
           added = added + 3
-          local k = i + 1
+          local k = iend + 1
           while blank(lines[k]) and k < j do k = k + 1 end
           for q = k, #lines do out[#out + 1] = lines[q] end
-          added = added - (k - (i + 1))
+          added = added - (k - (iend + 1))
         else
-          for q = i + 1, #lines do out[#out + 1] = lines[q] end
+          for q = iend + 1, #lines do out[#out + 1] = lines[q] end
         end
         lines = out
         x.line = heading_row

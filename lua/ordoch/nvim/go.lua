@@ -594,6 +594,7 @@ function M.enter(buf)
   m('n', 'q', M.close)
   m('n', '<C-x>', M.close)
   sel.set_help(buf)
+  pcall(function() require('ordoch.nvim.search').refresh_help() end)
 end
 
 --- go を終える（表示はそのまま・絞り込みだけ外す）
@@ -608,6 +609,7 @@ function M.leave(buf)
   M.apply_filter(buf)
   vim.b[buf].ordoch_help = nil
   help.update()
+  pcall(function() require('ordoch.nvim.search').refresh_help() end)
 end
 
 --- ジャーナルの画面（日付別のファイルを1本につないだ画面）を開く。通常の書く画面。

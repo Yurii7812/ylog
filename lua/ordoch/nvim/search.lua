@@ -186,6 +186,21 @@ local function preview()
   api.nvim_win_call(S.right, function()
     if it.kind == 'group' then
       require('ordoch.nvim.views').open_group(it.note.file, { preview = true })
+    elseif it.note.kind == 'diary' then
+      -- 日記は、その日だけでなく、日記の全部が続いた画面（gj と同じ）のその場所を出す
+      local line = it.unit.line or it.unit.first or 1
+      if S.words and #S.words > 0 and not it.title_hit then
+        local lines = store.read(it.note.file) or {}
+        local found
+        for _, w in ipairs(S.words) do
+          for i = it.unit.first, it.unit.stop or it.unit.first do
+            if (lines[i] or ''):lower():find(w, 1, true) then found = math.min(found or math.huge, i); break end
+          end
+        end
+        if found then line = found end
+      end
+      local ok = require('ordoch.nvim.go').show_diary(it.note.file, line, false)
+      if ok then vim.cmd('normal! zz') end
     else
       -- 同じノートなら開き直さない（:edit はファイルを読み直してしまう）
       local path = store.path(it.note.file)
@@ -314,13 +329,14 @@ end
 function M.right_go()
   if not S or api.nvim_get_current_win() ~= S.right then return false end
   local buf = api.nvim_get_current_buf()
+  local go = require('ordoch.nvim.go')
+  if go.state[buf] then return false end -- 日記（続いた画面）はそのまま go に入れる
   local file = store.file_of_buf(buf)
   if not file then return true end
-  local go = require('ordoch.nvim.go')
-  if go.state[buf] then return false end
   local peer = S.origin_buf
   if not (go.state[peer] and go.state[peer].active) then peer = nil end
   go.attach_note(buf, file, peer)
+  M.refresh_help()
   return true
 end
 
@@ -360,12 +376,21 @@ end
 
 local LIST_HELP = { '操作', '1-4 フィルター', 'j/k 選ぶ', 'Enter 開く', 'l リンク', 'r リプライ', 'R 今日にリプライ', '→ 本文へ', 'Tab 入力へ', 'q 終わる' }
 local INPUT_HELP = { '入力', 'Enter 開く', '↑↓ 選ぶ', 'Tab 操作へ' }
+--- 右の窓の操作説明: go に入っていれば go の説明（q で go を終われる）、そうでなければ gs の右の説明
+function M.refresh_help()
+  if not S or api.nvim_get_current_win() ~= S.right then return end
+  local st = require('ordoch.nvim.go').state[api.nvim_get_current_buf()]
+  if st and st.active then help.pop() else M.set_right_help() end
+  vim.schedule(help.update)
+end
+
 local RIGHT_HELP = { 'go 選ぶ・つなぐ', 'Ctrl+G 一覧へ', 'Esc 一覧へ' }
 
 local function set_help(items)
   help.pop()
   help.push(items)
 end
+function M.set_right_help() set_help(RIGHT_HELP) end
 
 --- gs
 function M.open()
@@ -493,7 +518,7 @@ function M.open()
     local w = api.nvim_get_current_win()
     if w == S.right then
       require('ordoch.nvim.nav').show_cursor()
-      set_help(RIGHT_HELP)
+      M.refresh_help()
     elseif w == S.input then
       set_help(api.nvim_get_mode().mode:sub(1, 1) == 'i' and INPUT_HELP or LIST)
     elseif w == S.list or w == S.fwin then
