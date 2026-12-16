@@ -591,6 +591,14 @@ do
   t.ok(table.concat(files['/v/20261214000000.md'], '\n'):find('reply: %[読書の方法%]%(20261213000000.md#読書の方法%)\ntag: %[散歩%]%(20000102000000.md%)'), 'MCP: タグは reply の下に足す')
   local _, e5 = call('add_tag', { file = '20261214000000.md', heading = '続き', group = '新しいグループ' })
   t.eq(e5, true, 'MCP: 新しいグループは作らない')
+  local _, e4b = call('journal', { text = ' tag: [散歩](20000102000000.md)' })
+  t.eq(e4b, true, 'MCP: 行頭に空白があっても、タグの行は書けない')
+  local _, e4c = call('rewrite', { file = '20000102000000.md', heading = '', text = '直す' })
+  t.eq(e4c, true, 'MCP: グループのノートは書き換えられない')
+  pol.basic.organize = false
+  local _, e4d = call('add_tag', { file = '20261214000000.md', heading = '続き', group = '散歩' })
+  t.eq(e4d, true, 'MCP: タグ・グループの操作は、設定でオフなら断る')
+  pol.basic.organize = true
   -- 中身が変わっていたら書かない
   local before = mem.read(today)
   local okw = pcall(srv.cas_write, srv, today:sub(4), { 'ちがう中身' }, { 'x' })
@@ -619,6 +627,10 @@ do
   t.eq((select(2, call('journal', { text = '三つ目' }))), nil, 'MCP: append は通る')
   pol.ops = { journal = 'deny' }
   t.eq((select(2, call('journal', { text = '四つ目' }))), true, 'MCP: 詳細: 道具ごとの禁止が基本より優先')
+  pol.ops = { new_note = 'deny', set_custom_instructions = 'deny', rewrite = 'deny' }
+  t.eq((select(2, call('new_note', { title = 'x', text = 'y' }))), true, 'MCP: 新しいノートの作成も、道具ごとに禁止できる')
+  t.eq((select(2, call('set_custom_instructions', { text = 'z' }))), true, 'MCP: カスタム指示の変更も、道具ごとに禁止できる')
+  t.eq((select(2, call('rewrite', { file = '20261213000000.md', heading = '読書の方法', text = 'w' }))), true, 'MCP: 書き換えも、道具ごとに禁止できる')
   pol.ops = { journal = 'ask' }
   pol.answer = false
   local _, e9 = call('journal', { text = '五つ目' })

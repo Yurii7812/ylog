@@ -26,7 +26,7 @@ M.__index = M
 M.CATS = { 'read', 'append', 'rewrite', 'relate', 'organize' }
 M.CAT_NAMES = {
   read = '読み取り（探す・読む・つながりをたどる）',
-  append = '書き足し（今日の日記の最後に足す）',
+  append = '書き足し（今日の日記の最後に足す・新しいノートを作る）',
   rewrite = '書き換え（今ある文章を直す）',
   relate = 'リンク・リプライ関係の操作',
   organize = 'タグ・グループの操作',
@@ -133,7 +133,7 @@ M.MANUAL = [[# ylog の AI向けマニュアル（組み込み）
 
 ## AI の決まり（Write yourself）
 - AI は「探す・読む・たどる」を手伝う。利用者の代わりに考えをまとめ直したり、ノートを作り替えたりしない。
-- 頼まれていないのに、分類・タグ付けをしない。
+- 頼まれていないのに、分類・タグ付けをしない。タグ・グループの操作（add_tag）は、利用者が設定で許していない限りできない（初期はオフ）。許していても、頼まれた時だけ。
 - **AI は、自分の判断で利用者の文章を書き換えてはならない。**
   - 書き換えの権限が有効でも、自動的な修正・要約・添削はしない。
   - 利用者が明示的に書き換えを頼んだ時だけ、頼まれた範囲（rewrite）を書き換える。AI が作ったノートに限らず、利用者のノートも同じ（書き換えの権限が許されている時）。改行だけの直しも頼まれればできる。
@@ -330,7 +330,7 @@ T.thread = { ro = true, desc = 'リプライでつながった文章の連なり
 local function check_text(text)
   if not text or not text:match('%S') then error('text が空です') end
   for l in (text .. '\n'):gmatch('(.-)\n') do
-    if rel.parse_line(l) or l:match('^tag:') or l:match('^reply:') then error('関係の行（reply: / tag:）は書けません') end
+    if rel.parse_line(l) or l:match('^%s*tag%s*:') or l:match('^%s*reply%s*:') then error('関係の行（reply: / tag:）は書けません') end
     if l:match('^%-%-%-%s*$') then error('--- の行は書けません（YAML と区別がつかなくなるため）') end
     if l:match('^#%s') then error('# の題の行は書けません') end
   end
@@ -461,6 +461,7 @@ T.rewrite = { cat = 'rewrite', desc = 'ある見出しの下の文章（その�
       if l:match('^#+%s*$') or l:match('^#+%s') then error('見出しの行は書けません（見出しは変えない）') end
     end
     local _, n, u = find(self, a.file, a.heading)
+    if n.kind == 'group' then error('グループのノートは AI には書き換えられません（利用者がします）') end
     if not u.line then error('見出しの無い所は書き換えられません') end
     local path = self.vault .. '/' .. n.file
     local before = self.fs.read(path) or {}
