@@ -1,5 +1,5 @@
--- 初期設定とチュートリアル（2026-12-15 yurii-log 修正 13）。
---   ・Vim を知らない人でも、yurii-log だけで操作を覚えられる。読むだけでなく、実際に操作してできたら次へ進む
+-- 初期設定とチュートリアル（2026-12-15 ylog 修正 13）。
+--   ・Vim を知らない人でも、ylog だけで操作を覚えられる。読むだけでなく、実際に操作してできたら次へ進む
 --   ・初期設定（言語・文字の大きさ・ノートの置き場・同期・MCP）もこの中で実際に済ませる（後からでも gh で変えられる）
 --   ・構造化ジャーナリングという方法そのものも説明する（書くことと整理することを分ける）
 --   ・途中でやめられる（gq）。アプリを閉じても、次に起動した時に続きから。終わっていないのに終わった扱いにしない
@@ -148,7 +148,7 @@ end
 local function setup_later(open_screen, what)
   return {
     { text = L('あとで（今は使わない）', 'Later (not now)'),
-      desc = L('使わなくても yurii-log はふつうに使えます。gh の設定からいつでも始められます。', 'yurii-log works fine without it. You can set it up any time from gh (settings).'),
+      desc = L('使わなくても ylog はふつうに使えます。gh の設定からいつでも始められます。', 'ylog works fine without it. You can set it up any time from gh (settings).'),
       action = function() M.next() end },
     { text = L('今、設定する', 'Set it up now'),
       desc = L('設定の画面を開きます。終わったら q で閉じると、ここに戻ります。', 'Opens the settings screen. Close it with q to come back here.'),
@@ -176,12 +176,12 @@ local steps = {
     en = 'MCP is a doorway that lets AIs such as Claude use your notes. Ask "find what I wrote about reading" or "put this in my journal". AIs never rewrite or classify on their own; you decide what is allowed.' },
   -- 構造化ジャーナリング -------------------------------------------------------
   { ch = 2, kind = 'page', title = { '構造化ジャーナリング', 'Structured journaling' },
-    ja = 'yurii-log は「構造化ジャーナリング」のための道具です。\n\n・最初は分類を考えずに、思ったことを自由に書きます。\n・話題が変わったら区切ります（ブロック）。話の中の小さなまとまりは小ブロックにします。\n・名前は、必要になったら付ければ十分です。\n・ある程度書き終わってから、分類（タグ・グループ）をします。分類は細かくしすぎません。\n・Index から過去の文章を読み返し、リプライで考えを続けます。\n・読み返しながら、知識や理解を深めていきます。\n\n書くことと整理することを分ける — これが一番大事な考え方です。最初からすべてを整理する必要はありません。',
-    en = 'yurii-log is a tool for structured journaling.\n\n- First, write freely without thinking about categories.\n- When the topic changes, split (a block). Smaller parts become sub-blocks.\n- Give names only when you need them.\n- Classify (tags, groups) after writing for a while. Do not over-classify.\n- Re-read old writing from the Index, and continue thoughts with replies.\n- Deepen your understanding as you re-read.\n\nSeparate writing from organizing — that is the core idea. You never have to organize everything up front.' },
+    ja = 'ylog は「構造化ジャーナリング」のための道具です。\n\n・最初は分類を考えずに、思ったことを自由に書きます。\n・話題が変わったら区切ります（ブロック）。話の中の小さなまとまりは小ブロックにします。\n・名前は、必要になったら付ければ十分です。\n・ある程度書き終わってから、分類（タグ・グループ）をします。分類は細かくしすぎません。\n・Index から過去の文章を読み返し、リプライで考えを続けます。\n・読み返しながら、知識や理解を深めていきます。\n\n書くことと整理することを分ける — これが一番大事な考え方です。最初からすべてを整理する必要はありません。',
+    en = 'ylog is a tool for structured journaling.\n\n- First, write freely without thinking about categories.\n- When the topic changes, split (a block). Smaller parts become sub-blocks.\n- Give names only when you need them.\n- Classify (tags, groups) after writing for a while. Do not over-classify.\n- Re-read old writing from the Index, and continue thoughts with replies.\n- Deepen your understanding as you re-read.\n\nSeparate writing from organizing — that is the core idea. You never have to organize everything up front.' },
   -- Vim の基本 --------------------------------------------------------------
   { ch = 3, kind = 'page', title = { 'モード', 'Modes' },
-    ja = 'yurii-log の文字の打ち方は Vim という道具と同じで、「モード」が2つあります。\n\n・ノーマルモード: キーが「操作」になります（動く・消す・開く）。\n・インサートモード: キーがそのまま「文字」になります（書く）。\n\nなぜ分けるのか: 書いていない時に、1つのキーでいろいろな操作ができるからです。マウスを使わずに速く動けます。\n\n今どちらかは、画面の一番下の説明で分かります。「書いている」と出ていればインサートモードです。\n・i で書き始める（インサートへ）\n・Esc で書き終える（ノーマルへ）',
-    en = 'Typing in yurii-log works like Vim: there are two modes.\n\n- Normal mode: keys are actions (move, delete, open).\n- Insert mode: keys type text (write).\n\nWhy: when you are not writing, single keys do many things, fast and without a mouse.\n\nThe bottom line tells you the mode: "WRITING" means insert mode.\n- i starts writing (insert)\n- Esc stops writing (normal)' },
+    ja = 'ylog の文字の打ち方は Vim という道具と同じで、「モード」が2つあります。\n\n・ノーマルモード: キーが「操作」になります（動く・消す・開く）。\n・インサートモード: キーがそのまま「文字」になります（書く）。\n\nなぜ分けるのか: 書いていない時に、1つのキーでいろいろな操作ができるからです。マウスを使わずに速く動けます。\n\n今どちらかは、画面の一番下の説明で分かります。「書いている」と出ていればインサートモードです。\n・i で書き始める（インサートへ）\n・Esc で書き終える（ノーマルへ）',
+    en = 'Typing in ylog works like Vim: there are two modes.\n\n- Normal mode: keys are actions (move, delete, open).\n- Insert mode: keys type text (write).\n\nWhy: when you are not writing, single keys do many things, fast and without a mouse.\n\nThe bottom line tells you the mode: "WRITING" means insert mode.\n- i starts writing (insert)\n- Esc stops writing (normal)' },
   { ch = 3, kind = 'do', ja = 'i を押して、思ったことを1行書いてください。書けたら Esc でノーマルモードに戻ります。',
     en = 'Press i and write one line about anything. Then press Esc to return to normal mode.',
     done = function() return normal_mode() and #body_text((today_lines())) >= 1 end },
@@ -559,8 +559,8 @@ function M.screen_items()
   local total = #steps
   items[#items + 1] = { text = L('チュートリアルとは', 'About the tutorial'),
     short = L(total .. '段階。初期設定→方法→Vim→全操作を、練習しながら覚えます。', total .. ' steps: setup, method, Vim and every action, by practice.'),
-    desc = L('チュートリアル: ' .. total .. '段階です。初期設定、構造化ジャーナリングの方法、Vim の基本、yurii-log の全操作を順に覚え、できたら次へ進みます。途中でやめても続きから再開でき、章ごとに復習できます。練習中は gB で1つ戻れます。',
-      'Tutorial: ' .. total .. ' steps. Setup, the structured-journaling method, Vim basics and every yurii-log action, one by one; you move on when you can do it. Stop any time and continue later; review by lesson. gB goes back one step.') }
+    desc = L('チュートリアル: ' .. total .. '段階です。初期設定、構造化ジャーナリングの方法、Vim の基本、ylog の全操作を順に覚え、できたら次へ進みます。途中でやめても続きから再開でき、章ごとに復習できます。練習中は gB で1つ戻れます。',
+      'Tutorial: ' .. total .. ' steps. Setup, the structured-journaling method, Vim basics and every ylog action, one by one; you move on when you can do it. Stop any time and continue later; review by lesson. gB goes back one step.') }
   if not settings.get('tutorial_done') and n > 0 then
     items[#items + 1] = { text = L('続きから', 'Continue'), right = n .. '/' .. total,
       desc = L('前にやめた所から続けます。', 'Continue where you stopped.'),

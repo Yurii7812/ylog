@@ -1161,7 +1161,7 @@ Neovim標準のジャンプリストだけでは不足する場合は補助的�
 まったく分からない人でも、コピペ1行ですぐにインストールでき、初回起動でチュートリアルが始まり、すぐ使えるようにする。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Yurii7812/yurii-log/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Yurii7812/ylog/main/install.sh | sh
 ```
 
 install.sh が行うこと：

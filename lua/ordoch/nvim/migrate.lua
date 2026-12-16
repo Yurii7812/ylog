@@ -1,4 +1,4 @@
--- 名前を変えた時（tsuzuri → yurii-log）の引き継ぎ。ノート（Markdown）は1文字も書き換えない。
+-- 名前を変えた時（tsuzuri → ylog）の引き継ぎ。ノート（Markdown）は1文字も書き換えない。
 --   ・設定: ~/.config/tsuzuri/settings.json があり、新しい設定がまだ無ければ写す（元は残す）
 --   ・ノートの置き場: 設定に置き場が無く、前の既定の置き場（~/tsuzuri-notes）があれば、そこをそのまま使う（動かさない）
 --   ・vault の管理フォルダ: .tsuzuri があり .ordoch が無ければ、名前を .ordoch に変える（ゴミ箱・キャッシュもそのまま）。

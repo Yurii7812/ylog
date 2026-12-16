@@ -18,7 +18,7 @@ cat > "$tmp/bin/curl" <<'STUB'
 set -eu
 [ "$#" -eq 4 ]
 [ "$1" = -fsSL ]
-[ "$2" = https://raw.githubusercontent.com/Yurii7812/yurii-log/main/install.sh ]
+[ "$2" = https://raw.githubusercontent.com/Yurii7812/ylog/main/install.sh ]
 [ "$3" = -o ]
 printf '%s\n' download >> "$TEST_LOG"
 cat > "$4" <<'INSTALLER'

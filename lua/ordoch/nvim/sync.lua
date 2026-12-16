@@ -1,9 +1,9 @@
 -- 同期（Neovim 版の窓口）。中身の仕組みは core/sync.lua（GUI・APK でも同じもの）。
 --
--- 方法（2026-12-15 yurii-log 修正 10。利用者のサーバーも yurii-log のクラウドも使わない）:
+-- 方法（2026-12-15 ylog 修正 10。利用者のサーバーも ylog のクラウドも使わない）:
 --   folder  共有フォルダ: Dropbox・Google Drive（パソコン版）・OneDrive・Syncthing・USB などで、ほかの端末と共有しているフォルダ
 --   rclone  クラウドに直接: rclone（オープンソース）で Google Drive・Dropbox などへ。ログインはブラウザで1回だけ。
---           認証の情報は rclone の設定ファイル（rclone 自身が持つ。yurii-log は持たない・記録に出さない）
+--           認証の情報は rclone の設定ファイル（rclone 自身が持つ。ylog は持たない・記録に出さない）
 --   off     使わない
 -- 同期の情報は vault/.ordoch/sync/（この端末だけのもの）と、共有先の ordoch-sync/ に置く。Markdown には何も書かない。
 -- いつ: 保存して少し後・一定の間隔・ほかのアプリから戻った時・起動した時・終わる時。書いている手は止めない
@@ -472,7 +472,7 @@ local function rclone_login(kind, reopen)
   end)
 end
 
---- rclone を yurii-log の置き場に入れる（公式の配布物。コマンドを打たずに済むように）
+--- rclone を ylog の置き場に入れる（公式の配布物。コマンドを打たずに済むように）
 local function install_rclone(reopen)
   local arch = (vim.uv.os_uname().machine or ''):match('aarch64') and 'arm64' or 'amd64'
   local dir = vim.fn.stdpath('data') .. '/rclone'
@@ -501,15 +501,15 @@ function M.screen_items(reopen)
   local items = {}
   local function mark(m) return c.mode == m and '● ' or '○ ' end
   items[#items + 1] = { text = mark('off') .. L('使わない', 'Off'),
-    desc = L('同期しません。ノートはこのパソコンの中だけにあります。それでも yurii-log はふつうに使えます。', 'No sync. Notes stay on this computer only. yurii-log works fine.'),
+    desc = L('同期しません。ノートはこのパソコンの中だけにあります。それでも ylog はふつうに使えます。', 'No sync. Notes stay on this computer only. ylog works fine.'),
     action = function() set_conf('mode', 'off'); M.stop(); M.status.state = 'off'; reopen(1) end }
   items[#items + 1] = { text = mark('folder') .. L('共有フォルダ（おすすめ）', 'Shared folder (recommended)'), right = c.folder ~= '' and vim.fn.fnamemodify(c.folder, ':~') or nil,
-    desc = L('Dropbox・Google Drive（パソコン版）・OneDrive・Syncthing などで、ほかの端末と共有しているフォルダを選びます。その中に ordoch-sync というフォルダを作って、変更を受け渡しします。\n・クラウドのアプリが入っていれば、それだけで使えます（yurii-log がクラウドにログインすることはありません）\n・Syncthing なら、クラウドを通さず端末どうしで直接\n・ノートの置き場そのものは共有しないでください（yurii-log が安全に合わせるため）。Enter でフォルダを選ぶ。',
-      'Pick a folder that Dropbox, Google Drive (desktop), OneDrive or Syncthing shares with your other devices. yurii-log keeps an ordoch-sync folder inside it.\n- If the cloud app is installed, nothing else is needed (yurii-log never signs in to your cloud)\n- With Syncthing, devices talk directly, no cloud\n- Do not share the notes folder itself (yurii-log merges safely through ordoch-sync). Enter to choose.'),
+    desc = L('Dropbox・Google Drive（パソコン版）・OneDrive・Syncthing などで、ほかの端末と共有しているフォルダを選びます。その中に ordoch-sync というフォルダを作って、変更を受け渡しします。\n・クラウドのアプリが入っていれば、それだけで使えます（ylog がクラウドにログインすることはありません）\n・Syncthing なら、クラウドを通さず端末どうしで直接\n・ノートの置き場そのものは共有しないでください（ylog が安全に合わせるため）。Enter でフォルダを選ぶ。',
+      'Pick a folder that Dropbox, Google Drive (desktop), OneDrive or Syncthing shares with your other devices. ylog keeps an ordoch-sync folder inside it.\n- If the cloud app is installed, nothing else is needed (ylog never signs in to your cloud)\n- With Syncthing, devices talk directly, no cloud\n- Do not share the notes folder itself (ylog merges safely through ordoch-sync). Enter to choose.'),
     action = function() choose_folder(reopen) end }
   items[#items + 1] = { text = mark('rclone') .. L('クラウドに直接（rclone）', 'Cloud directly (rclone)'), right = c.remote ~= '' and c.remote or nil,
-    desc = L('クラウドのアプリを入れずに、Google Drive や Dropbox へ直接。オープンソースの rclone を使います。下の「Google Drive にログイン」などを選ぶと、ブラウザでログインするだけで設定できます。ログインの情報は rclone の設定に入り、yurii-log は持ちません。',
-      'Sync to Google Drive or Dropbox without their apps, using the open-source rclone. Choose "Sign in to Google Drive" below; you only sign in in the browser. Credentials stay in rclone\'s config; yurii-log never stores them.'),
+    desc = L('クラウドのアプリを入れずに、Google Drive や Dropbox へ直接。オープンソースの rclone を使います。下の「Google Drive にログイン」などを選ぶと、ブラウザでログインするだけで設定できます。ログインの情報は rclone の設定に入り、ylog は持ちません。',
+      'Sync to Google Drive or Dropbox without their apps, using the open-source rclone. Choose "Sign in to Google Drive" below; you only sign in in the browser. Credentials stay in rclone\'s config; ylog never stores them.'),
     action = function()
       if c.remote == '' then vim.notify(L('下の「ログイン」を選んでください', 'Choose a sign-in item below')) return reopen(3) end
       set_conf('mode', 'rclone'); M.start(); M.run(function() reopen(3) end)
@@ -522,7 +522,7 @@ function M.screen_items(reopen)
     action = function() rclone_login('dropbox', function() reopen(5) end) end }
   if not M.rclone_bin() then
     items[#items + 1] = { text = '   ' .. L('rclone を入れる', 'Install rclone'),
-      desc = L('rclone の公式の配布物（downloads.rclone.org）を、yurii-log の置き場に入れます。パソコン全体には入れません。', 'Downloads the official rclone build into yurii-log\'s own folder (not system-wide).'),
+      desc = L('rclone の公式の配布物（downloads.rclone.org）を、ylog の置き場に入れます。パソコン全体には入れません。', 'Downloads the official rclone build into ylog\'s own folder (not system-wide).'),
       action = function() install_rclone(function() reopen(#items) end) end }
   end
   items[#items + 1] = { text = L('今すぐ同期', 'Sync now'), right = M.summary(),

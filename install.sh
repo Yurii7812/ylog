@@ -1,6 +1,6 @@
 #!/bin/sh
 # ORDOCH のインストールと更新（仕様書 19.5）。
-#   curl -fsSL https://raw.githubusercontent.com/Yurii7812/yurii-log/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Yurii7812/ylog/main/install.sh | sh
 #
 # すること:
 #   ・動作確認した版の Neovim を ~/.local/share/ordoch/nvim/ に置く（root・apt 不要。普段の Neovim と設定には混ざらない）
@@ -13,7 +13,7 @@ set -eu
 
 NVIM_VERSION=v0.12.7
 NVIM_SHA256_X86_64=bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12
-REPO=Yurii7812/yurii-log
+REPO=Yurii7812/ylog
 BRANCH=main
 
 say() { printf '%s\n' "$*"; }
@@ -105,16 +105,16 @@ fi
 if [ "$(uname -s)" = "Linux" ]; then
   appdir=${XDG_DATA_HOME:-$HOME/.local/share}/applications
   mkdir -p "$appdir"
-  cat > "$appdir/yurii-log.desktop" <<DESKTOP
+  cat > "$appdir/ylog.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=yurii-log
+Name=ylog
 GenericName=Structured journaling
 Comment=Neovim で書く構造化ジャーナリング
 Exec="$bindir/ylog"
 Terminal=true
 Categories=Utility;TextEditor;
-Keywords=journal;note;ylog;ordoch;日記;ノート;
+Keywords=journal;note;ylog;yurii-log;ordoch;日記;ノート;
 StartupNotify=false
 DESKTOP
 fi

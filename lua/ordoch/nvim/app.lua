@@ -1,4 +1,4 @@
--- yurii-log（Neovim 版）の本体: 設定・キー・自動保存・日記
+-- ylog（Neovim 版）の本体: 設定・キー・自動保存・日記
 local parse = require('ordoch.core.parse')
 local journal = require('ordoch.core.journal')
 local edit = require('ordoch.core.edit')
@@ -706,7 +706,7 @@ function M.start(opts)
   if #opts.args > 0 then return end
   local tutorial = require('ordoch.nvim.tutorial')
   if not settings.get('welcome_done') then
-    -- 初めての起動だけ: yurii-log の大きな文字。Enter で初期設定とチュートリアルへ
+    -- 初めての起動だけ: ylog の大きな文字。Enter で初期設定とチュートリアルへ
     vim.schedule(function()
       require('ordoch.nvim.start').welcome(function()
         settings.set('welcome_done', true)
