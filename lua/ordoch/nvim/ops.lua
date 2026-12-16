@@ -119,10 +119,22 @@ function M.ensure_group(path)
   return parent
 end
 
+--- グループの先頭（YAML）に check: true があるか。索引が古い（gC の直後など）ことがあるので、ファイルを見る
+local function group_is_check(gfile)
+  local lines = store.read(gfile)
+  if lines[1] ~= '---' then return false end
+  for i = 2, #lines do
+    if lines[i] == '---' or lines[i] == '...' then break end
+    if lines[i]:match('^check:%s*true%s*$') then return true end
+  end
+  return false
+end
+
 local function tag_rel(gfile)
   local idx = store.index
-  local g = idx.notes[gfile]
-  return { kind = 'tag', text = idx:path(gfile), file = gfile, check = (g and g.check) and false or nil }
+  local r = { kind = 'tag', text = idx:path(gfile), file = gfile }
+  if group_is_check(gfile) then r.check = false end
+  return r
 end
 
 --- グループを選ぶ（無い名前なら作る）。on_choose(gfile)
@@ -328,7 +340,9 @@ local function inherited_tags(h)
   if h.kind ~= 'unit' then return out end
   for _, r in ipairs(h.unit.rels) do
     if r.kind == 'tag' then
-      out[#out + 1] = { kind = 'tag', text = r.text, file = r.file, check = r.check ~= nil and false or nil }
+      local c
+      if r.check ~= nil then c = false end -- （x and false or nil は、いつも nil になる）
+      out[#out + 1] = { kind = 'tag', text = r.text, file = r.file, check = c }
     end
   end
   return out

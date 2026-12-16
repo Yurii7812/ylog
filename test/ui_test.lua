@@ -1595,4 +1595,36 @@ case('gj: 今日の日記の一番下に、最低でも1行は空けて書き始
   s:stop()
 end)
 
+case('グループの { }: 親グループ・小グループの先頭・所属ブロックのリンクの先頭へ', function()
+  local files = { ['20261201000000.md'] = { '---', 'type: group', '---', '# 親' },
+    ['20261202000000.md'] = { '---', 'type: group', '---', '# 中', 'tag: [親](20261201000000.md)' },
+    ['20261203000000.md'] = { '---', 'type: group', '---', '# 小', 'tag: [中](20261202000000.md)' },
+    ['20261204000000.md'] = { '---', '---', '# 資料', '', '## 一つ目', 'tag: [中](20261202000000.md)', '', 'リンク先の本文。' } }
+  local s = S.start({ cols = 80, rows = 20, files = files })
+  s:eval("require('ordoch.nvim.views').open_group('20261202000000.md')")
+  s:keys('', 400)
+  s:keys('{', 200); s:keys('{', 200); s:keys('{', 200)
+  local top = s:eval('vim.api.nvim_win_get_cursor(0)[1]')
+  s:keys('}', 200)
+  local r2 = s:eval('vim.api.nvim_win_get_cursor(0)[1]')
+  s:keys('}', 200)
+  local r3 = s:eval('vim.api.nvim_win_get_cursor(0)[1]')
+  t.ok(tonumber(top) < tonumber(r2) and tonumber(r2) < tonumber(r3), '} で 親 → 小グループの先頭 → 所属ブロックの先頭と進む: ' .. top .. ',' .. r2 .. ',' .. r3)
+  s:stop()
+end)
+
+case('チェック付きグループに gt で入れると、tag の行にも [ ] が付く（索引が古くても）', function()
+  local d = os.date('%Y-%m-%d')
+  local files = { ['20261201000000.md'] = { '---', 'type: group', 'check: true', '---', '# 読書' },
+    [d .. '.md'] = { '---', 'diary: ' .. d, '---', '# ' .. d, '', '## 話', '', '本文' } }
+  local s = S.start({ cols = 80, rows = 20, files = files })
+  s:keys('<Esc>', 300)
+  s:keys('/本文<CR>', 200)
+  s:keys('gt', 500)
+  s:type('読書')
+  s:keys('<CR>', 800)
+  t.ok(table.concat(s:file(d .. '.md'), '\n'):find('tag: [読書](20261201000000.md) [ ]', 1, true), 'gt で入れた tag の行に [ ] が付く')
+  s:stop()
+end)
+
 t.finish('ui')
