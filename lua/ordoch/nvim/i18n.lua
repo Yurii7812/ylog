@@ -41,7 +41,7 @@ local en = {
   ['このノート'] = 'this note', ['全部'] = 'all', ['分類不要'] = 'no tag needed',
   ['開く'] = 'Open', ['チュートリアル'] = 'Tutorial', ['設定'] = 'Settings', ['戻る'] = 'Back',
   ['ノートの置き場'] = 'Notes folder', ['言葉'] = 'Language', ['文字の大きさ'] = 'Font size',
-  ['起動画面'] = 'Start screen', ['出す'] = 'show', ['出さない'] = 'skip', ['端末のまま'] = 'terminal default',
+  ['起動画面'] = 'Start screen', ['行の時刻'] = 'Line times', ['余分な空行の整理'] = 'Tidy blank lines', ['する'] = 'on', ['しない'] = 'off', ['出す'] = 'show', ['出さない'] = 'skip', ['端末のまま'] = 'terminal default',
   ['日本語'] = '日本語', ['Structured Journaling'] = 'Structured Journaling',
   ['（Konsole だけ）'] = '(Konsole only)',
   ['ほかの %s がこのノートを開いています'] = 'Another %s is already using these notes',

@@ -677,6 +677,7 @@ function M.start(opts)
   help.setup()
   M.start_tidy()
   require('ordoch.nvim.ime').setup()
+  require('ordoch.nvim.linestamps').setup()
   require('ordoch.nvim.images').setup()
   local ok, err = M.use_vault(M.vault_path())
   if not ok then

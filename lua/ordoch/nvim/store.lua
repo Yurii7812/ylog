@@ -56,7 +56,10 @@ function M.lines(buf) return links.reveal(buf) end
 --- バッファをファイルに書く（リンクの行き先を戻した形で）
 function M.write_buf(buf)
   local name = api.nvim_buf_get_name(buf)
-  fs.write(name, links.reveal(buf))
+  local lines = links.reveal(buf)
+  fs.write(name, lines)
+  local f = M.file_of_buf(buf)
+  if f then require('ordoch.nvim.linestamps').record(f, lines) end
   vim.bo[buf].modified = false
 end
 
@@ -82,6 +85,7 @@ function M.write(file, lines)
   else
     fs.write(M.path(file), lines)
   end
+  require('ordoch.nvim.linestamps').record(file, lines)
   local before = M.index.snaps[file]
   M.index:update(file, lines)
   if before and not applying then
@@ -94,6 +98,7 @@ end
 --- 新しいノートを作る
 function M.create(file, lines)
   fs.write(M.path(file), lines)
+  require('ordoch.nvim.linestamps').record(file, lines)
   M.index:update(file, lines)
 end
 

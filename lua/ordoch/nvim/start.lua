@@ -370,6 +370,18 @@ function M.settings(select)
       action = function() cycle_help(1); reopen(3) end,
       rightkey = function() cycle_help(1); reopen(3) end,
       left = function() cycle_help(-1); reopen(3) end },
+    { text = T('行の時刻'), right = v.line_times and T('出す') or T('出さない'),
+      desc = L('各行に書いた時刻（初回に書いた時刻）を、行の右端に薄く出します。時刻の記録はこの設定に関係なく取っていて、ノートの本文には混ざりません。←→ か Enter で切り替えます。',
+        'Shows when each line was first written, faintly at the right edge. The times are recorded either way and never mixed into the note text. ←→ or Enter toggles.'),
+      action = function() settings.set('line_times', not v.line_times); reopen(4) end,
+      left = function() settings.set('line_times', not v.line_times); reopen(4) end,
+      rightkey = function() settings.set('line_times', not v.line_times); reopen(4) end },
+    { text = T('余分な空行の整理'), right = v.tidy_blank and T('する') or T('しない'),
+      desc = L('数分に一度、続けて2つ以上並んだ空行を1つにまとめます（コードの中は除く）。わざと空けた行も1つになるので、気になる時は「しない」にします。←→ か Enter で切り替えます。',
+        'Every few minutes, runs of 2+ blank lines collapse to one (code blocks excluded). Turn off if you leave blank lines on purpose. ←→ or Enter toggles.'),
+      action = function() settings.set('tidy_blank', not v.tidy_blank); reopen(5) end,
+      left = function() settings.set('tidy_blank', not v.tidy_blank); reopen(5) end,
+      rightkey = function() settings.set('tidy_blank', not v.tidy_blank); reopen(5) end },
     { text = T('ノートの置き場'), right = vim.fn.fnamemodify(require('ordoch.nvim.app').vault or '', ':~'),
       desc = L('ノート（Markdown のファイル）を置くフォルダです。Enter で変えられます。ふつうは1つのままで大丈夫です。中のファイルはほかのエディタでもそのまま読み書きできます。',
         'The folder that holds your notes (Markdown files). Enter to change it. One folder is usually enough. Other editors can read and write the files as they are.'),
@@ -378,7 +390,7 @@ function M.settings(select)
           if not p or vim.trim(p) == '' then return end
           local ok, err = require('ordoch.nvim.app').switch_vault(vim.trim(p))
           if not ok then vim.notify(err, vim.log.levels.WARN) end
-          reopen(4)
+          reopen(6)
         end)
       end },
     { text = T('同期'), right = sync_state,

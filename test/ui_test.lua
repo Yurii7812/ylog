@@ -524,6 +524,27 @@ local function diaries(n)
   return files
 end
 
+case('行ごとの時刻: 本文は汚さず、別の記録に初回の時刻を持つ・書き換えても初回は変わらない・設定で右端に出る', function()
+  local s = S.start({ cols = 70, rows = 20, files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 話', '', '最初の文。' } },
+    settings = { line_times = true } })
+  local function rec()
+    return s:eval([[(function() local st = require('ordoch.nvim.store'); local f = st.vault .. '/.ordoch/lines/2026-11-01.md.json'; if vim.fn.filereadable(f) == 0 then return 'none' end return table.concat(vim.fn.readfile(f), '') end)()]])
+  end
+  s:keys('<Esc>go', 500)
+  s:keys('/最初の文<CR>', 200); s:keys('A（追記）<Esc>', 400)
+  s:keys('o新しい行<Esc>', 400)
+  vim.wait(1800)
+  local r = rec()
+  t.ok(r:find('新しい行', 1, true) and r:find('最初の文。（追記）', 1, true), '行ごとの記録ができる: ' .. r)
+  t.eq(s:file('2026-11-01.md')[8], '最初の文。（追記）', '本文に時刻などは混ざらない')
+  s:keys('<Esc>', 100)
+  vim.wait(1500)
+  local shown = false
+  for _, l in ipairs(s:screen()) do if l:find('最初の文') and l:find('%d%d:%d%d') then shown = true end end
+  t.ok(shown, '設定がオンなら行の右端に時刻が出る: ' .. table.concat(s:screen(), '|'))
+  s:stop()
+end)
+
 case('go: 日記を1本につなぐ・書き直しは元の日記へ・日をまたぐ', function()
   local s = S.start({ cols = 70, rows = 22, files = diaries(3) })
   s:keys('<Esc>go', 600)
@@ -777,7 +798,7 @@ case('gh: 設定を開き、q で元の画面とカーソルの所へ戻る・�
   t.ok(row_of(s, 'Language') and row_of(s, 'Settings'), 'English に変わる')
   local conf = vim.json.decode(table.concat(vim.fn.readfile(s.home .. '/config/ordoch/settings.json'), ''))
   t.eq(conf.lang, 'en', '設定のファイルに残る')
-  s:keys('jjjj<CR>', 500)
+  s:keys('jjjjjj<CR>', 500)
   t.ok(row_of(s, 'Shared folder'), '同期の詳しい画面')
   s:keys('<BS>', 400)
   t.ok(row_of(s, 'Settings'), 'BS で設定へ戻る')
@@ -1020,7 +1041,7 @@ case('バックアップ: 前の版と消したノートを戻せる', function(
   t.ok(#vim.fn.glob(s.vault .. '/.ordoch/history/*/*.md', true, true) >= 1, '保存すると前の版が残る')
   s:eval('require("ordoch.nvim.backup").to_trash("20000101000000.md")')
   t.eq(vim.fn.filereadable(s.vault .. '/20000101000000.md'), 0, 'ゴミ箱へ')
-  s:keys('<Esc>gh', 400); s:keys('jjjjjj<CR>', 500)
+  s:keys('<Esc>gh', 400); s:keys('jjjjjjjj<CR>', 500)
   t.ok(row_of(s, '消したノート') and row_of(s, '前の版') and row_of(s, 'ノート全体の控え'), 'バックアップの画面')
   s:keys('<CR>', 500)
   t.ok(row_of(s, '読書'), '消したノートの一覧')
