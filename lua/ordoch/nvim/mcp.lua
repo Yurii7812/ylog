@@ -119,7 +119,11 @@ end
 -- 起動・停止（remote の時だけ、ylog が HTTP の入口を動かす）
 ---------------------------------------------------------------------------
 function M.stop()
-  if proc then pcall(function() proc:kill(15) end); proc = nil end
+  if proc then
+    local p = proc
+    proc = nil
+    pcall(function() p:kill(15); p:wait(3000) end) -- 入口（ngrok）を閉じ終わるまで待つ。すぐ次を始めると「already online」になる
+  end
 end
 
 function M.start()
@@ -129,7 +133,9 @@ function M.start()
   if c.mode ~= 'remote' or M.paused then return end
   M.token()
   local env = { ORDOCH_PARENT = tostring(uv.os_getpid()), ORDOCH_VAULT = require('ordoch.nvim.store').vault }
-  proc = vim.system({ M.command(), '--http' }, { env = env, stdout = false, stderr = false }, function() proc = nil end)
+  local me
+  me = vim.system({ M.command(), '--http' }, { env = env, stdout = false, stderr = false }, function() if proc == me then proc = nil end end)
+  proc = me
 end
 
 --- MCP（や外のエディタ）がファイルを書いたら、開いている画面に取り込む

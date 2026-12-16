@@ -1122,7 +1122,7 @@ case('二重起動: 同じ置き場は開けない・古いロックは引き継
   local a = S.start({ cols = 60, rows = 12, vault = vault })
   t.ok(row_of(a, '# ' .. today), '古いロックは引き継いで開ける')
   local b = S.start({ cols = 60, rows = 12, vault = vault })
-  t.ok(row_of(b, 'ほかの ylog がこのノートを開いています'), '2つ目は開かない')
+  t.ok(row_of(b, 'ほかの Ylog がこのノートを開いています'), '2つ目は開かない')
   b:keys('x', 500)
   a:stop()
   vim.wait(500)

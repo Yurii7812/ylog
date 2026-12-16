@@ -281,13 +281,20 @@ local function run_http()
     end
     save_state(st)
   end
+  -- 止められた（ylog が作り直す時の SIGTERM）時も、ngrok などの入口を一緒に閉じる。
+  -- 閉じないと、取り残された ngrok がドメインを持ったままで、次の ngrok が「already online」で開けない
+  local stopping = false
+  for _, sig in ipairs({ 'sigterm', 'sigint', 'sighup' }) do
+    local h = uv.new_signal()
+    h:start(sig, function() stopping = true end)
+  end
   -- 親（ylog）がいなくなったら止まる
   local parent = tonumber(vim.env.ORDOCH_PARENT or '')
-  while true do
-    vim.wait(2000)
+  while not stopping do
+    vim.wait(200)
     if parent and uv.kill(parent, 0) ~= 0 then break end
   end
-  if ng then pcall(function() ng:kill(15) end) end
+  if ng then pcall(function() ng:kill(15); ng:wait(2000) end) end
   if ts_daemon then pcall(function() ts_daemon:kill(15) end) end
   os.remove(state_file)
   os.exit(0)
