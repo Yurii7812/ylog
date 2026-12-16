@@ -18,6 +18,7 @@ function M.apply()
   hl('OrdochMark2', { fg = p.mark2, bold = true })
   hl('OrdochMark3', { fg = p.mark3, bold = true })
   hl('OrdochHelp', { fg = p.help, bg = 'NONE' })
+  hl('OrdochKey', { fg = p.mark2, bold = true }) -- g? の、キーの部分
   -- カーソルの乗ったリンクは「文字を選んだ」見た目（範囲選択と同じ色）
   hl('OrdochFocus', { link = 'Visual' })
   -- go で選んだ行・基準
