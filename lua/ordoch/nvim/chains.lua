@@ -250,10 +250,15 @@ function M.journal(buf)
   local st = go.state[buf]
   if not st then return end
   if M.shown == 'journal' and vim.fn.bufnr(NAME) == api.nvim_get_current_buf() then
-    M.back(); go.apply_filter(M.go_buf or buf)
+    M.back()
+    if st.chain_set_mode then st.mode = nil; st.chain_set_mode = false end
+    go.apply_filter(M.go_buf or buf)
     st.display = nil
     return require('ordoch.nvim.go_sel').set_help(buf)
   end
+  -- 全部の日記の連なりは長すぎて読めない。未整理だけ（m）か除外だけ（M）でだけ。何も絞っていなければ c は m にして開く
+  st.chain_set_mode = false
+  if not st.mode then st.mode = 'unsorted'; st.chain_set_mode = true end
   M.go_buf = buf
   M.shown = 'journal'
   st.display = 'chains'
