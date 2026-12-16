@@ -1,6 +1,6 @@
 #!/bin/sh
 # ORDOCH のインストールと更新（仕様書 19.5）。
-#   curl -fsSL https://raw.githubusercontent.com/Yurii7812/Ordoch/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Yurii7812/yurii-log/main/install.sh | sh
 #
 # すること:
 #   ・動作確認した版の Neovim を ~/.local/share/ordoch/nvim/ に置く（root・apt 不要。普段の Neovim と設定には混ざらない）
@@ -13,7 +13,7 @@ set -eu
 
 NVIM_VERSION=v0.12.7
 NVIM_SHA256_X86_64=bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12
-REPO=Yurii7812/Ordoch
+REPO=Yurii7812/yurii-log
 BRANCH=main
 
 say() { printf '%s\n' "$*"; }
@@ -95,6 +95,8 @@ fi
 # 4. 起動コマンド
 ln -sf "$base/app/bin/ordoch" "$bindir/ordoch"
 ln -sf "$base/app/bin/ordoch-mcp" "$bindir/ordoch-mcp"
+ln -sf "$base/app/bin/ylog" "$bindir/ylog"
+ln -sf "$base/app/bin/ylog-mcp" "$bindir/ylog-mcp"
 # 前の名前のコマンドがあれば、ORDOCH を起動するものに置き換える
 if [ -L "$bindir/tsuzuri" ]; then
   ln -sf "$base/app/bin/tsuzuri" "$bindir/tsuzuri"
@@ -115,8 +117,8 @@ fi
 say ""
 say "できました。"
 if [ "$path_ok" = 1 ]; then
-  say "  ordoch と打つと始まります。"
+  say "  ylog と打つと始まります（ordoch でも同じです）。"
 else
-  say "  ターミナルを開き直してから、ordoch と打つと始まります。"
+  say "  ターミナルを開き直してから、ylog と打つと始まります（ordoch でも同じです）。"
 fi
 say "  初めての起動ではチュートリアルが始まります。"

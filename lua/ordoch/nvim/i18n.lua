@@ -55,7 +55,7 @@ local en = {
   ['BS 設定へ'] = 'BS settings', ['gq やめる'] = 'gq stop', ['Enter 次へ'] = 'Enter next', ['Enter 始める'] = 'Enter begin',
   [':q 終わる'] = ':q quit', ['gh 設定'] = 'gh settings', ['? 操作説明'] = '? all keys', ['? 続き'] = '? more',
   ['Ctrl+K 区切り'] = 'Ctrl+K block', ['? 説明'] = '? details', ['Enter 書く・開く'] = 'Enter write/open', ['Tab 候補を入れる'] = 'Tab fill in', ['BS 戻る'] = 'BS back',
-  ['この端末では ORDOCH から文字の大きさを変えられません。端末の設定で変えてください（Ctrl++ / Ctrl+- で変わる端末が多いです）'] = 'This terminal cannot be resized from ORDOCH. Use the terminal\'s settings (Ctrl++ / Ctrl+- in most terminals)',
+  ['この端末では yurii-log から文字の大きさを変えられません。端末の設定で変えてください（Ctrl++ / Ctrl+- で変わる端末が多いです）'] = 'This terminal cannot be resized from yurii-log. Use the terminal\'s settings (Ctrl++ / Ctrl+- in most terminals)',
   ['外でも同じ所が書き換えられていました。書いている方を残し、外の版は gh → バックアップ・復元 → 合わせられなかった文章 にあります'] = 'The same text was also changed outside. Your version is kept; the other is in gh → Backup & restore → Conflicts',
 }
 

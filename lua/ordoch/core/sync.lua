@@ -1,9 +1,9 @@
 -- 同期の本体（純粋な Lua。vim.* を使わない。画面・MCP・将来の GUI / APK で同じものを使う）。
 --
--- 考え方（2026-12-15 ORDOCH 修正 10）:
+-- 考え方（2026-12-15 yurii-log 修正 10）:
 --   ・Markdown には何も書き足さない。同期のための情報は、共有フォルダと、端末ごとの状態ファイルにだけ置く
 --   ・共有フォルダ（クラウドのフォルダ・Syncthing のフォルダ・rclone で写した所）には「足すだけ」のファイルしか置かない:
---       ORDOCH-SYNC                     形式の印
+--       yurii-log-SYNC                     形式の印
 --       objects/ab/abcdef…              ファイルの中身（中身の指紋が名前。同じ中身は同じ名前なので、二重に書いても壊れない）
 --       changes/<端末>/<番号>.tsv       その端末の変更の記録（その端末だけが書く。ほかの端末と同じファイルを書き合わない）
 --       conflicts/<端末>/<番号>.tsv     合わせられなかった時の記録（両方の版は objects に残る）
@@ -348,7 +348,7 @@ function M:cycle(skip)
   self.skip = skip
   self.report = { applied = {}, conflicts = {}, moved = {}, pushed = 0, deferred = 0 }
   self.conflicts = {}
-  if not self.shared.exists('ORDOCH-SYNC') then self.shared.write('ORDOCH-SYNC', 'ordoch-sync 1\n') end
+  if not self.shared.exists('yurii-log-SYNC') then self.shared.write('yurii-log-SYNC', 'ordoch-sync 1\n') end
   self:load_state()
   self:scan()
   self.touched = {}

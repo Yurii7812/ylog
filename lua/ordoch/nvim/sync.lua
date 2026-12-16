@@ -1,9 +1,9 @@
 -- 同期（Neovim 版の窓口）。中身の仕組みは core/sync.lua（GUI・APK でも同じもの）。
 --
--- 方法（2026-12-15 ORDOCH 修正 10。利用者のサーバーも ORDOCH のクラウドも使わない）:
+-- 方法（2026-12-15 yurii-log 修正 10。利用者のサーバーも yurii-log のクラウドも使わない）:
 --   folder  共有フォルダ: Dropbox・Google Drive（パソコン版）・OneDrive・Syncthing・USB などで、ほかの端末と共有しているフォルダ
 --   rclone  クラウドに直接: rclone（オープンソース）で Google Drive・Dropbox などへ。ログインはブラウザで1回だけ。
---           認証の情報は rclone の設定ファイル（rclone 自身が持つ。ORDOCH は持たない・記録に出さない）
+--           認証の情報は rclone の設定ファイル（rclone 自身が持つ。yurii-log は持たない・記録に出さない）
 --   off     使わない
 -- 同期の情報は vault/.ordoch/sync/（この端末だけのもの）と、共有先の ordoch-sync/ に置く。Markdown には何も書かない。
 -- いつ: 保存して少し後・一定の間隔・ほかのアプリから戻った時・起動した時・終わる時。書いている手は止めない
@@ -210,7 +210,7 @@ local function remote_path()
   local r = M.conf().remote
   if r == '' then return nil end
   if not r:find(':', 1, true) then r = r .. ':' end
-  if r:sub(-1) == ':' then r = r .. 'ORDOCH' end
+  if r:sub(-1) == ':' then r = r .. 'yurii-log' end
   return r .. '/ordoch-sync'
 end
 
@@ -228,7 +228,7 @@ local function push(cb)
   -- 自分が書いた所だけ送る（ほかの端末の記録を上書きしない）
   local dev = M.device()
   rclone({ 'copy', root, rp, '--include', 'objects/**', '--include', 'changes/' .. dev .. '/**',
-    '--include', 'conflicts/' .. dev .. '/**', '--include', 'ORDOCH-SYNC', '--exclude', '*.ordoch-tmp' }, cb)
+    '--include', 'conflicts/' .. dev .. '/**', '--include', 'yurii-log-SYNC', '--exclude', '*.ordoch-tmp' }, cb)
 end
 
 ---------------------------------------------------------------------------
@@ -431,7 +431,7 @@ function M.summary()
 end
 
 local function choose_folder(reopen)
-  vim.ui.input({ prompt = L('共有フォルダ: ', 'Shared folder: '), default = M.conf().folder ~= '' and M.conf().folder or vim.fn.expand('~/Dropbox/ORDOCH'), completion = 'dir' }, function(p)
+  vim.ui.input({ prompt = L('共有フォルダ: ', 'Shared folder: '), default = M.conf().folder ~= '' and M.conf().folder or vim.fn.expand('~/Dropbox/yurii-log'), completion = 'dir' }, function(p)
     if not p or vim.trim(p) == '' then return reopen(2) end
     p = vim.fn.expand(vim.trim(p))
     vim.fn.mkdir(p, 'p')
@@ -464,14 +464,14 @@ local function rclone_login(kind, reopen)
       vim.notify(L('ログインできませんでした: ', 'Sign-in failed: ') .. (err or ''), vim.log.levels.WARN)
       return reopen()
     end
-    set_conf('remote', name .. ':ORDOCH')
+    set_conf('remote', name .. ':yurii-log')
     set_conf('mode', 'rclone')
     M.start()
     M.run(function() reopen() end)
   end)
 end
 
---- rclone を ORDOCH の置き場に入れる（公式の配布物。コマンドを打たずに済むように）
+--- rclone を yurii-log の置き場に入れる（公式の配布物。コマンドを打たずに済むように）
 local function install_rclone(reopen)
   local arch = (vim.uv.os_uname().machine or ''):match('aarch64') and 'arm64' or 'amd64'
   local dir = vim.fn.stdpath('data') .. '/rclone'
@@ -500,28 +500,28 @@ function M.screen_items(reopen)
   local items = {}
   local function mark(m) return c.mode == m and '● ' or '○ ' end
   items[#items + 1] = { text = mark('off') .. L('使わない', 'Off'),
-    desc = L('同期しません。ノートはこのパソコンの中だけにあります。それでも ORDOCH はふつうに使えます。', 'No sync. Notes stay on this computer only. ORDOCH works fine.'),
+    desc = L('同期しません。ノートはこのパソコンの中だけにあります。それでも yurii-log はふつうに使えます。', 'No sync. Notes stay on this computer only. yurii-log works fine.'),
     action = function() set_conf('mode', 'off'); M.stop(); M.status.state = 'off'; reopen(1) end }
   items[#items + 1] = { text = mark('folder') .. L('共有フォルダ（おすすめ）', 'Shared folder (recommended)'), right = c.folder ~= '' and vim.fn.fnamemodify(c.folder, ':~') or nil,
-    desc = L('Dropbox・Google Drive（パソコン版）・OneDrive・Syncthing などで、ほかの端末と共有しているフォルダを選びます。その中に ordoch-sync というフォルダを作って、変更を受け渡しします。\n・クラウドのアプリが入っていれば、それだけで使えます（ORDOCH がクラウドにログインすることはありません）\n・Syncthing なら、クラウドを通さず端末どうしで直接\n・ノートの置き場そのものは共有しないでください（ORDOCH が安全に合わせるため）。Enter でフォルダを選ぶ。',
-      'Pick a folder that Dropbox, Google Drive (desktop), OneDrive or Syncthing shares with your other devices. ORDOCH keeps an ordoch-sync folder inside it.\n- If the cloud app is installed, nothing else is needed (ORDOCH never signs in to your cloud)\n- With Syncthing, devices talk directly, no cloud\n- Do not share the notes folder itself (ORDOCH merges safely through ordoch-sync). Enter to choose.'),
+    desc = L('Dropbox・Google Drive（パソコン版）・OneDrive・Syncthing などで、ほかの端末と共有しているフォルダを選びます。その中に ordoch-sync というフォルダを作って、変更を受け渡しします。\n・クラウドのアプリが入っていれば、それだけで使えます（yurii-log がクラウドにログインすることはありません）\n・Syncthing なら、クラウドを通さず端末どうしで直接\n・ノートの置き場そのものは共有しないでください（yurii-log が安全に合わせるため）。Enter でフォルダを選ぶ。',
+      'Pick a folder that Dropbox, Google Drive (desktop), OneDrive or Syncthing shares with your other devices. yurii-log keeps an ordoch-sync folder inside it.\n- If the cloud app is installed, nothing else is needed (yurii-log never signs in to your cloud)\n- With Syncthing, devices talk directly, no cloud\n- Do not share the notes folder itself (yurii-log merges safely through ordoch-sync). Enter to choose.'),
     action = function() choose_folder(reopen) end }
   items[#items + 1] = { text = mark('rclone') .. L('クラウドに直接（rclone）', 'Cloud directly (rclone)'), right = c.remote ~= '' and c.remote or nil,
-    desc = L('クラウドのアプリを入れずに、Google Drive や Dropbox へ直接。オープンソースの rclone を使います。下の「Google Drive にログイン」などを選ぶと、ブラウザでログインするだけで設定できます。ログインの情報は rclone の設定に入り、ORDOCH は持ちません。',
-      'Sync to Google Drive or Dropbox without their apps, using the open-source rclone. Choose "Sign in to Google Drive" below; you only sign in in the browser. Credentials stay in rclone\'s config; ORDOCH never stores them.'),
+    desc = L('クラウドのアプリを入れずに、Google Drive や Dropbox へ直接。オープンソースの rclone を使います。下の「Google Drive にログイン」などを選ぶと、ブラウザでログインするだけで設定できます。ログインの情報は rclone の設定に入り、yurii-log は持ちません。',
+      'Sync to Google Drive or Dropbox without their apps, using the open-source rclone. Choose "Sign in to Google Drive" below; you only sign in in the browser. Credentials stay in rclone\'s config; yurii-log never stores them.'),
     action = function()
       if c.remote == '' then vim.notify(L('下の「ログイン」を選んでください', 'Choose a sign-in item below')) return reopen(3) end
       set_conf('mode', 'rclone'); M.start(); M.run(function() reopen(3) end)
     end }
   items[#items + 1] = { text = '   ' .. L('Google Drive にログイン', 'Sign in to Google Drive'),
-    desc = L('ブラウザが開きます。Google にログインして許可すると、マイドライブの ORDOCH フォルダで同期します。', 'A browser opens. After signing in, ORDOCH syncs through the ORDOCH folder in your Drive.'),
+    desc = L('ブラウザが開きます。Google にログインして許可すると、マイドライブの yurii-log フォルダで同期します。', 'A browser opens. After signing in, yurii-log syncs through the yurii-log folder in your Drive.'),
     action = function() rclone_login('drive', function() reopen(4) end) end }
   items[#items + 1] = { text = '   ' .. L('Dropbox にログイン', 'Sign in to Dropbox'),
-    desc = L('ブラウザが開きます。Dropbox にログインして許可すると、ORDOCH フォルダで同期します。', 'A browser opens. After signing in, ORDOCH syncs through an ORDOCH folder.'),
+    desc = L('ブラウザが開きます。Dropbox にログインして許可すると、yurii-log フォルダで同期します。', 'A browser opens. After signing in, yurii-log syncs through an yurii-log folder.'),
     action = function() rclone_login('dropbox', function() reopen(5) end) end }
   if not M.rclone_bin() then
     items[#items + 1] = { text = '   ' .. L('rclone を入れる', 'Install rclone'),
-      desc = L('rclone の公式の配布物（downloads.rclone.org）を、ORDOCH の置き場に入れます。パソコン全体には入れません。', 'Downloads the official rclone build into ORDOCH\'s own folder (not system-wide).'),
+      desc = L('rclone の公式の配布物（downloads.rclone.org）を、yurii-log の置き場に入れます。パソコン全体には入れません。', 'Downloads the official rclone build into yurii-log\'s own folder (not system-wide).'),
       action = function() install_rclone(function() reopen(#items) end) end }
   end
   items[#items + 1] = { text = L('今すぐ同期', 'Sync now'), right = M.summary(),

@@ -1,7 +1,7 @@
--- ORDOCH の MCP サーバー（bin/ordoch-mcp が nvim --headless -l で動かす）。中身は core/mcp.lua。
+-- yurii-log の MCP サーバー（bin/ordoch-mcp が nvim --headless -l で動かす）。中身は core/mcp.lua。
 --
 --   ordoch-mcp            標準入出力（stdio）。Claude Desktop・Claude Code など、このパソコンの AI アプリが自分で起動する
---   ordoch-mcp --http     http://127.0.0.1:<port>/mcp/<鍵>（このパソコンの中だけ）。ORDOCH が起動している間だけ動かす
+--   ordoch-mcp --http     http://127.0.0.1:<port>/mcp/<鍵>（このパソコンの中だけ）。yurii-log が起動している間だけ動かす
 --                         ngrok の設定（ドメインと authtoken）があれば https://<ドメイン>/mcp/<鍵> でも（Web の AI 用）
 --   ordoch-mcp --check    自分で自分に1回つないで確かめる（設定画面の「接続を確かめる」）
 -- 鍵なし・認証なしで外に出すことはしない。鍵が URL に入るので、記録（ログ）は書かない。
@@ -113,7 +113,7 @@ end
 
 local function run_http()
   local tok = token()
-  if not tok then io.stderr:write('ordoch-mcp: 鍵がありません（ORDOCH の gh → MCP で作ります）\n'); os.exit(1) end
+  if not tok then io.stderr:write('ordoch-mcp: 鍵がありません（yurii-log の gh → MCP で作ります）\n'); os.exit(1) end
   local c = conf()
   local port = tonumber(c.port) or 47830
   local server = uv.new_tcp()
@@ -203,7 +203,7 @@ local function run_http()
     end
     save_state(st)
   end
-  -- Tailscale Funnel（ORDOCH が起動している間だけ、foreground で動かす。止めれば入口も閉じる）
+  -- Tailscale Funnel（yurii-log が起動している間だけ、foreground で動かす。止めれば入口も閉じる）
   local ts_daemon
   if c.mode == 'remote' and tunnel == 'funnel' then
     local ts = require('ordoch.tailscale')
@@ -246,7 +246,7 @@ local function run_http()
     end
     save_state(st)
   end
-  -- 親（ORDOCH）がいなくなったら止まる
+  -- 親（yurii-log）がいなくなったら止まる
   local parent = tonumber(vim.env.ORDOCH_PARENT or '')
   while true do
     vim.wait(2000)

@@ -1,5 +1,5 @@
 -- MCP（AI がノートを使うための入口）の中身（純粋な Lua。JSON の読み書きと通り道は外で）。
--- the-note の MCP・AI向けマニュアル・決まりを引き継ぐ（2026-12-15 ORDOCH 修正 12）。
+-- the-note の MCP・AI向けマニュアル・決まりを引き継ぐ（2026-12-15 yurii-log 修正 12）。
 --
 -- 考え方「Write yourself」: 書くのは利用者。AI は探す・読む・つながりをたどる手伝いをする。
 --   ・何かする前に read_manual を読ませる。マニュアルが変わったら、読み直すまでほかの道具を断る
@@ -25,14 +25,14 @@ M.PERM_NAMES = {
   organize = 'タグを付けるまで（journal に加えて add_tag）',
 }
 
-M.INSTRUCTIONS = [[ORDOCH は利用者の構造化ジャーナリングのノート（Neovim のアプリ。1ファイル1ノート・Markdown）。
+M.INSTRUCTIONS = [[yurii-log は利用者の構造化ジャーナリングのノート（Neovim のアプリ。1ファイル1ノート・Markdown）。
 - 何かする前に、必ず read_manual で「AI向けマニュアル」を読み、その決まりに従う。マニュアルが更新されると、read_manual 以外の道具は断られる（読み直すまで使えない）。
 - 書くのは利用者。AI は、探す・読む・つながり（リンク・リプライ・グループ）をたどる手伝いをする。
 - 勝手に書き換え・分類・タグ付けをしない。日記への書き足し（journal・reply）とタグ（add_tag）は、利用者が頼んだ時だけ、利用者が許している範囲で。
 - 利用者の発言を日記に書く時は、言い換えずにそのまま。
 - 利用者は日本語で書く。新しく書くものも日本語で。]]
 
-M.MANUAL = [[# ORDOCH の AI向けマニュアル（組み込み）
+M.MANUAL = [[# yurii-log の AI向けマニュアル（組み込み）
 
 ## ノートの形
 - 1ファイル1ノートの Markdown。ファイル名は作った時刻の14桁（例 20261215093000.md）。
@@ -134,13 +134,13 @@ end
 
 local T = {}
 
-T.read_manual = { ro = true, desc = '最初に必ず読む「AI向けマニュアル」（ORDOCH のノートの形と AI の決まり）。', props = {}, run = function(self)
+T.read_manual = { ro = true, desc = '最初に必ず読む「AI向けマニュアル」（yurii-log のノートの形と AI の決まり）。', props = {}, run = function(self)
   local text = self:manual_text()
   self.seen[self.client or ''] = self:manual_version(text)
   local p = self.perm()
   return '（マニュアルの版: ' .. self:manual_version(text) .. '。これを読み終えたので、ほかの道具が使えます）\n'
     .. '（利用者が AI に許していること: ' .. M.PERM_NAMES[p] .. '。許されていない道具は断られます。'
-    .. '変えられるのは利用者だけ（ORDOCH の gh → MCP）。頼まれても、設定を変えるよう勧めない）\n\n' .. text
+    .. '変えられるのは利用者だけ（yurii-log の gh → MCP）。頼まれても、設定を変えるよう勧めない）\n\n' .. text
 end }
 
 T.search = { ro = true, desc = 'ノートを探す。空白で区切った語を全部含む文章。グループ名 > グループの中 > 名前 > 本文の順、同じ中は新しい順。',

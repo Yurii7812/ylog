@@ -804,9 +804,9 @@ case('gc: リプライの連なりを日をまたいでつなぐ・分岐・循�
 end)
 
 -- 初回の画面・設定（gh）・操作説明・二重起動・名前の引き継ぎ・チュートリアル -----------------
-case('初回の画面: 初めての起動だけ ORDOCH と Ordo ab Chao・Enter で初期設定へ・次からは出ない', function()
+case('初回の画面: 初めての起動だけ yurii-log と Ordo ab Chao・Enter で初期設定へ・次からは出ない', function()
   local s = S.start({ cols = 80, rows = 24, settings = { welcome_done = false, tutorial_done = false } })
-  t.ok(row_of(s, '██████╗'), '大きな ORDOCH の文字')
+  t.ok(row_of(s, 'y u r i i - l o g') or row_of(s, 'yurii-log'), '名前の文字')
   t.ok(row_of(s, 'Ordo ab Chao'), 'Ordo ab Chao')
   local r, line = row_of(s, 'Ordo ab Chao')
   t.ok(r and line:find('^%s+Ordo') and #line:match('^(%s*)') > 20, '真ん中に: ' .. tostring(line))
@@ -906,7 +906,7 @@ case('二重起動: 同じ置き場は開けない・古いロックは引き継
   local a = S.start({ cols = 60, rows = 12, vault = vault })
   t.ok(row_of(a, '# ' .. today), '古いロックは引き継いで開ける')
   local b = S.start({ cols = 60, rows = 12, vault = vault })
-  t.ok(row_of(b, 'ほかの ORDOCH がこのノートを開いています'), '2つ目は開かない')
+  t.ok(row_of(b, 'ほかの yurii-log がこのノートを開いています'), '2つ目は開かない')
   b:keys('x', 500)
   a:stop()
   vim.wait(500)
@@ -1114,7 +1114,7 @@ case('za でブロックをたたむ・最初は全部開いている', function
   s:stop()
 end)
 
--- 2026-12-15 修正（ORDOCH 仕様） ------------------------------------------
+-- 2026-12-15 修正（yurii-log 仕様） ------------------------------------------
 
 case('] / [ で見出しから見出しへ（アウトライン）・Tab はリンクのまま', function()
   local s = S.start({ cols = 60, rows = 16, files = { ['a.md'] = { '# a', '', '前', '', '## 一', '', '[b](b.md)', '', '### 小', '', '中', '', '## 二', '', '後' },

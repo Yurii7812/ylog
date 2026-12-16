@@ -4,7 +4,7 @@ set -e
 # 更新は Neovim が壊れていても実行できるように、起動処理より先に扱う。
 if [ "${1:-}" = "--update" ]; then
   if [ "$#" -ne 1 ]; then
-    printf '%s\n' '使い方: ordoch --update' >&2
+    printf '%s\n' '使い方: ylog --update' >&2
     exit 2
   fi
   command -v curl >/dev/null 2>&1 || { printf '%s\n' 'ordoch: curl が必要です。' >&2; exit 1; }
@@ -12,7 +12,7 @@ if [ "${1:-}" = "--update" ]; then
   trap 'rm -f "$installer"' EXIT
   trap 'exit 1' HUP INT TERM
   # 完全に取得できてから実行する。通信エラー時に途中までのスクリプトを実行しない。
-  if ! curl -fsSL https://raw.githubusercontent.com/Yurii7812/Ordoch/main/install.sh -o "$installer"; then
+  if ! curl -fsSL https://raw.githubusercontent.com/Yurii7812/yurii-log/main/install.sh -o "$installer"; then
     printf '%s\n' 'ordoch: 更新スクリプトの取得に失敗しました。' >&2
     exit 1
   fi

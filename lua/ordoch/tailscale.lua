@@ -1,6 +1,6 @@
--- Tailscale を ORDOCH の置き場に入れて、sudo なし・常駐なしで使う（2026-12-15）。
+-- Tailscale を yurii-log の置き場に入れて、sudo なし・常駐なしで使う（2026-12-15）。
 --   ・公式の配布物（pkgs.tailscale.com の tgz）を ~/.local/share/ordoch/tailscale/ に入れる。パソコン全体には入れない
---   ・tailscaled は「ユーザー空間モード」（--tun=userspace-networking）で、ORDOCH の MCP が動いている間だけ動かす
+--   ・tailscaled は「ユーザー空間モード」（--tun=userspace-networking）で、yurii-log の MCP が動いている間だけ動かす
 --   ・ログインはブラウザで1回（URL を開く）。Funnel の許可が足りなければ、その案内の URL が出る
 --   ・パソコンにすでに tailscale があれば、それをそのまま使う（こちらは何も入れない）
 local uv = vim.uv
@@ -10,7 +10,7 @@ local function dir() return vim.fn.stdpath('data') .. '/tailscale' end
 function M.dir() return dir() end
 function M.socket() return dir() .. '/tailscaled.sock' end
 
---- ORDOCH が入れた tailscale（無ければ nil）
+--- yurii-log が入れた tailscale（無ければ nil）
 function M.own()
   local t, d = dir() .. '/tailscale', dir() .. '/tailscaled'
   if vim.fn.executable(t) == 1 and vim.fn.executable(d) == 1 then return t, d end
@@ -39,7 +39,7 @@ local function run(args, opts, on_exit)
   return vim.system(cmd, vim.tbl_extend('force', { text = true }, opts or {}), on_exit)
 end
 
---- tailscaled（ORDOCH が入れた方）を動かす。動かしたプロセスを返す（止める時は :kill(15)）
+--- tailscaled（yurii-log が入れた方）を動かす。動かしたプロセスを返す（止める時は :kill(15)）
 function M.start_daemon()
   local _, d = M.own()
   if not d then return nil end

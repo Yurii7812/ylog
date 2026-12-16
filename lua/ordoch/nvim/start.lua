@@ -1,6 +1,6 @@
--- 初回の画面と設定（gh）。2026-12-15 ORDOCH 修正 2・9。
+-- 初回の画面と設定（gh）。2026-12-15 yurii-log 修正 2・9。
 --   ・独立したホーム画面は無い。ふだんの起動はすぐ今日の日記
---   ・初めての起動だけ、真ん中に ORDOCH の大きな文字と「Ordo ab Chao」。Enter で初期設定とチュートリアルへ
+--   ・初めての起動だけ、真ん中に yurii-log の大きな文字と「Ordo ab Chao」。Enter で初期設定とチュートリアルへ
 --   ・gh で設定を直接開く。閉じると、開く前の画面とカーソルの位置に戻る
 --   ・設定の項目ごとに「何のための設定か・どう使うか」を下に出す。同期・MCP・バックアップ・チュートリアルは詳しい画面へ
 local settings = require('ordoch.nvim.settings')
@@ -206,8 +206,8 @@ local ART = {
 --- 画面の大きさに合わせた文字（入らなければ小さな形にする）
 function M.art(width, height)
   local w = vim.fn.strdisplaywidth(ART[1])
-  if width >= w + 2 and height >= #ART + 6 then return ART end
-  local spaced = 'O R D O C H'
+  if false and width >= w + 2 and height >= #ART + 6 then return ART end
+  local spaced = 'y u r i i - l o g'
   if width >= #spaced + 2 then return { spaced } end
   return { brand.name }
 end
@@ -271,7 +271,7 @@ local function apply_font(size)
   if r == 'restart' then
     vim.notify(T('Konsole を開き直すと、この大きさになります'), vim.log.levels.INFO)
   elseif r == 'unsupported' and size ~= 0 then
-    vim.notify(T('この端末では ORDOCH から文字の大きさを変えられません。端末の設定で変えてください（Ctrl++ / Ctrl+- で変わる端末が多いです）'), vim.log.levels.INFO)
+    vim.notify(T('この端末では yurii-log から文字の大きさを変えられません。端末の設定で変えてください（Ctrl++ / Ctrl+- で変わる端末が多いです）'), vim.log.levels.INFO)
   end
   return r
 end
@@ -291,11 +291,11 @@ local function font_desc()
   local s = L('画面の文字の大きさです。←→ で変えると、すぐにこの画面で大きさが変わります。「端末のまま」は端末の設定の大きさを使います。',
     'The size of the text. Press ←→ to change it; this screen changes right away. "Terminal default" keeps your terminal\'s size.')
   if konsole then
-    s = s .. '\n' .. L('今は Konsole で動いているので、ORDOCH から変えられます（初めての大きさは Konsole を開き直すと効きます）。',
-      'You are in Konsole, so ORDOCH can change it (a new size takes effect after reopening Konsole).')
+    s = s .. '\n' .. L('今は Konsole で動いているので、yurii-log から変えられます（初めての大きさは Konsole を開き直すと効きます）。',
+      'You are in Konsole, so yurii-log can change it (a new size takes effect after reopening Konsole).')
   else
-    s = s .. '\n' .. L('この端末では ORDOCH から文字の大きさを変えられません。端末の側で変えてください:\n・多くの端末: Ctrl++（大きく）／Ctrl+-（小さく）／Ctrl+0（元へ）\n・GNOME 端末: 設定 → プロファイル → 文字\n・kitty: ~/.config/kitty/kitty.conf の font_size\n・WezTerm: ~/.wezterm.lua の font_size',
-      'This terminal cannot be resized from ORDOCH. Change it in the terminal:\n- Most terminals: Ctrl++ (bigger) / Ctrl+- (smaller) / Ctrl+0 (reset)\n- GNOME Terminal: Preferences → Profile → Text\n- kitty: font_size in ~/.config/kitty/kitty.conf\n- WezTerm: font_size in ~/.wezterm.lua')
+    s = s .. '\n' .. L('この端末では yurii-log から文字の大きさを変えられません。端末の側で変えてください:\n・多くの端末: Ctrl++（大きく）／Ctrl+-（小さく）／Ctrl+0（元へ）\n・GNOME 端末: 設定 → プロファイル → 文字\n・kitty: ~/.config/kitty/kitty.conf の font_size\n・WezTerm: ~/.wezterm.lua の font_size',
+      'This terminal cannot be resized from yurii-log. Change it in the terminal:\n- Most terminals: Ctrl++ (bigger) / Ctrl+- (smaller) / Ctrl+0 (reset)\n- GNOME Terminal: Preferences → Profile → Text\n- kitty: font_size in ~/.config/kitty/kitty.conf\n- WezTerm: font_size in ~/.wezterm.lua')
   end
   return s
 end
@@ -382,12 +382,12 @@ function M.settings(select)
         end)
       end },
     { text = T('同期'), right = sync_state,
-      desc = L('ほかのパソコンやスマホと、同じノートを使うための設定です。Google Drive・Dropbox などのクラウドや、Syncthing などで共有しているフォルダを使います。自分でサーバーを作る必要はありません。使わなくても ORDOCH はふつうに使えます。Enter で詳しい画面へ。',
-        'Use the same notes on other computers. Uses a cloud (Google Drive, Dropbox, ...) or a folder shared by Syncthing etc. No server to run. ORDOCH works fine without it. Enter for details.'),
+      desc = L('ほかのパソコンやスマホと、同じノートを使うための設定です。Google Drive・Dropbox などのクラウドや、Syncthing などで共有しているフォルダを使います。自分でサーバーを作る必要はありません。使わなくても yurii-log はふつうに使えます。Enter で詳しい画面へ。',
+        'Use the same notes on other computers. Uses a cloud (Google Drive, Dropbox, ...) or a folder shared by Syncthing etc. No server to run. yurii-log works fine without it. Enter for details.'),
       action = function() M.sync_screen() end },
     { text = 'MCP', right = mcp_state,
-      desc = L('Claude などの AI が、あなたのノートを読んだり、頼んだ時だけ日記に書いたりできるようにする入口です。AI が勝手に書き換えたり分類したりはしません。使わなくても ORDOCH はふつうに使えます。Enter で詳しい説明と設定へ。',
-        'A doorway that lets AIs such as Claude read your notes, and write to your journal only when you ask. AIs never rewrite or classify on their own. ORDOCH works fine without it. Enter for details.'),
+      desc = L('Claude などの AI が、あなたのノートを読んだり、頼んだ時だけ日記に書いたりできるようにする入口です。AI が勝手に書き換えたり分類したりはしません。使わなくても yurii-log はふつうに使えます。Enter で詳しい説明と設定へ。',
+        'A doorway that lets AIs such as Claude read your notes, and write to your journal only when you ask. AIs never rewrite or classify on their own. yurii-log works fine without it. Enter for details.'),
       action = function() M.mcp_screen() end },
     { text = T('バックアップ・復元'), right = L('毎日', 'daily'),
       desc = L('ノートを失わないための、同期とは別の控えです。消したノート・前の版・ノート全体の控えから戻せます。同期を使っていなくても動きます。Enter で詳しい画面へ。',
@@ -399,8 +399,8 @@ function M.settings(select)
       action = function() require('ordoch.nvim.manual').screen() end },
     { text = T('チュートリアル'), right = tut.status_text(),
       short = L('練習しながら覚えます。途中でやめても続きから。', 'Learn by practice. Stop and continue any time.'),
-      desc = L('練習用のノートで、ORDOCH と構造化ジャーナリングを実際にやりながら覚えます。本物のノートには触りません。途中でやめても、続きからできます。Enter で始める・続ける・項目を選ぶ。',
-        'Learn ORDOCH and structured journaling by doing it in practice notes. Your real notes are not touched. You can stop and continue later. Enter to start, continue or pick a lesson.'),
+      desc = L('練習用のノートで、yurii-log と構造化ジャーナリングを実際にやりながら覚えます。本物のノートには触りません。途中でやめても、続きからできます。Enter で始める・続ける・項目を選ぶ。',
+        'Learn yurii-log and structured journaling by doing it in practice notes. Your real notes are not touched. You can stop and continue later. Enter to start, continue or pick a lesson.'),
       action = function() M.tutorial_screen() end },
   }
   -- 詳しい画面から BS で戻った時に、元の項目を選んだ所へ

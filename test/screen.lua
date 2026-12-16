@@ -66,7 +66,7 @@ function M.start(opts)
   local job = vim.fn.jobstart(cmd, { term = true, env = env })
   local s = { job = job, buf = tbuf, vault = vault, home = home, rows = rows, cols = cols }
   setmetatable(s, { __index = M })
-  s:wait_for(function(scr) return scr:match('%S') end, 'ORDOCH が起動しない')
+  s:wait_for(function(scr) return scr:match('%S') end, 'yurii-log が起動しない')
   vim.wait(300)
   return s
 end

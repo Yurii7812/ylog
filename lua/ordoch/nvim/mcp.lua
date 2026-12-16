@@ -1,7 +1,7 @@
--- MCP の設定と、ORDOCH が起動している間の HTTP の入口（中身は core/mcp.lua・mcp_server.lua）。
+-- MCP の設定と、yurii-log が起動している間の HTTP の入口（中身は core/mcp.lua・mcp_server.lua）。
 --   off     使わない（はじめ）
 --   local   このパソコンの AI アプリ（Claude Desktop・Claude Code など）が、ordoch-mcp を自分で起動してつなぐ（stdio）
---   remote  Web の AI（claude.ai など）からもつなぐ: ORDOCH が起動している間、鍵付きの HTTP を開き、ngrok で外に出す
+--   remote  Web の AI（claude.ai など）からもつなぐ: yurii-log が起動している間、鍵付きの HTTP を開き、ngrok で外に出す
 --           （ngrok は利用者のアカウントとドメイン。鍵なし・認証なしでは外に出さない）
 local settings = require('ordoch.nvim.settings')
 
@@ -67,7 +67,7 @@ function M.state()
 end
 
 ---------------------------------------------------------------------------
--- 起動・停止（remote の時だけ、ORDOCH が HTTP の入口を動かす）
+-- 起動・停止（remote の時だけ、yurii-log が HTTP の入口を動かす）
 ---------------------------------------------------------------------------
 function M.stop()
   if proc then pcall(function() proc:kill(15) end); proc = nil end
@@ -138,7 +138,7 @@ function M.check(cb)
   end)
 end
 
---- ngrok を ORDOCH の置き場に入れる（公式の配布物。パソコン全体には入れない）
+--- ngrok を yurii-log の置き場に入れる（公式の配布物。パソコン全体には入れない）
 function M.ngrok_path()
   for _, p in ipairs({ vim.fn.stdpath('data') .. '/ngrok/ngrok', vim.fn.expand('~/.local/bin/ngrok'), '/usr/local/bin/ngrok', '/usr/bin/ngrok' }) do
     if vim.fn.executable(p) == 1 then return p end
@@ -175,8 +175,8 @@ function M.screen_items(reopen)
   local items = {}
   local function add(it) items[#items + 1] = it; return #items end
   add({ text = L('MCP とは', 'What is MCP'),
-    desc = L('MCP（Model Context Protocol）は、AI のアプリが外の道具を使うための決まりです。ORDOCH の MCP を使うと、Claude などの AI に\n・「前に読書について書いたことを探して」\n・「この考えの流れ（リプライの連なり）を読んで、まとめて教えて」\n・「今話したことを日記に書いておいて」\nと頼めます。\n\nORDOCH の考え方は「Write yourself（書くのは自分）」です。AI は探す・読む・たどるのを手伝います。AI が勝手に書き換えたり、分類したり、タグを付けたりはしません。書くこと（日記への書き足し・タグ）は、下で許した時だけ、頼んだ時だけです。',
-      'MCP (Model Context Protocol) lets AI apps use outside tools. With ORDOCH\'s MCP you can ask an AI such as Claude to\n- "find what I wrote about reading"\n- "read this chain of replies and summarize it"\n- "put what we just discussed in my journal"\n\nORDOCH\'s idea is "Write yourself". The AI helps you search, read and follow links. It never rewrites, classifies or tags on its own. Writing happens only if you allow it below and ask for it.') })
+    desc = L('MCP（Model Context Protocol）は、AI のアプリが外の道具を使うための決まりです。yurii-log の MCP を使うと、Claude などの AI に\n・「前に読書について書いたことを探して」\n・「この考えの流れ（リプライの連なり）を読んで、まとめて教えて」\n・「今話したことを日記に書いておいて」\nと頼めます。\n\nyurii-log の考え方は「Write yourself（書くのは自分）」です。AI は探す・読む・たどるのを手伝います。AI が勝手に書き換えたり、分類したり、タグを付けたりはしません。書くこと（日記への書き足し・タグ）は、下で許した時だけ、頼んだ時だけです。',
+      'MCP (Model Context Protocol) lets AI apps use outside tools. With yurii-log\'s MCP you can ask an AI such as Claude to\n- "find what I wrote about reading"\n- "read this chain of replies and summarize it"\n- "put what we just discussed in my journal"\n\nyurii-log\'s idea is "Write yourself". The AI helps you search, read and follow links. It never rewrites, classifies or tags on its own. Writing happens only if you allow it below and ask for it.') })
   add({ text = mark('off') .. L('使わない', 'Off'),
     desc = L('AI はノートにつなげません。いつでもここで止められます。', 'No AI can connect. You can turn it off here any time.'),
     action = function() set_conf('mode', 'off'); M.stop(); reopen(2) end })
@@ -185,8 +185,8 @@ function M.screen_items(reopen)
       'Connect from AI apps running on this computer (Claude Desktop, Claude Code, ...). Nothing is opened to the internet.\nHow: choose "Copy config" below and paste it into the app\'s MCP settings (Claude Desktop: Settings → Developer → Edit config), then restart the app.\nFor Claude Code, copy the command and paste it in a terminal.'),
     action = function() set_conf('mode', 'local'); M.stop(); M.token(); reopen(3) end })
   add({ text = mark('remote') .. L('Web の AI からも（claude.ai など）', 'Web AI too (claude.ai, ...)'),
-    desc = L('ブラウザの AI（claude.ai など）からもつなぎます。ORDOCH が起動している間だけ、長い鍵の付いた入口を開きます。鍵を知らない人は入れません。\n外に出すには ngrok（無料のアカウントで使えるトンネル）が要ります。下でドメインと authtoken を入れてください（authtoken はこのパソコンの中に、本人だけが読めるファイルで置きます）。\nつなぎ方: 「Web 用の URL をコピー」を選び、claude.ai の 設定 → コネクタ → カスタムコネクタを追加 に貼ります。',
-      'Also connect from browser AIs (claude.ai, ...). While ORDOCH runs, an entry with a long secret key is opened. Nobody without the key can get in.\nTo reach the internet you need ngrok (free account). Enter your domain and authtoken below (stored on this computer in a file only you can read).\nHow: choose "Copy web URL" and add it in claude.ai under Settings → Connectors → Add custom connector.'),
+    desc = L('ブラウザの AI（claude.ai など）からもつなぎます。yurii-log が起動している間だけ、長い鍵の付いた入口を開きます。鍵を知らない人は入れません。\n外に出すには ngrok（無料のアカウントで使えるトンネル）が要ります。下でドメインと authtoken を入れてください（authtoken はこのパソコンの中に、本人だけが読めるファイルで置きます）。\nつなぎ方: 「Web 用の URL をコピー」を選び、claude.ai の 設定 → コネクタ → カスタムコネクタを追加 に貼ります。',
+      'Also connect from browser AIs (claude.ai, ...). While yurii-log runs, an entry with a long secret key is opened. Nobody without the key can get in.\nTo reach the internet you need ngrok (free account). Enter your domain and authtoken below (stored on this computer in a file only you can read).\nHow: choose "Copy web URL" and add it in claude.ai under Settings → Connectors → Add custom connector.'),
     action = function() set_conf('mode', 'remote'); M.start(); vim.defer_fn(function() reopen(4) end, 1500) end })
   add({ text = L('AI に許すこと', 'What the AI may do'),
     desc = L('どこまで AI にさせるかです。いつでも変えられます。AI からは変えられません。', 'How far the AI may go. Change it any time. The AI cannot change it.') })
@@ -214,8 +214,8 @@ function M.screen_items(reopen)
       else vim.notify(L('外への入口が開いていません。「Web の AI からも」を選び、入口の種類と手順は「設定マニュアル」を見てください。', 'The tunnel is not open. See the Setup manual for the tunnel type and steps.'), vim.log.levels.WARN) end
     end })
   local tun_i = add({ text = L('外への入口の種類', 'Tunnel type'), right = c.tunnel == 'ngrok' and 'ngrok' or 'Tailscale Funnel',
-    desc = L('Web の AI を外から来させる入口です。Tailscale Funnel（おすすめ）は、公開の URL が変わらず、鍵（authtoken）を ORDOCH に預けずに済みます。ngrok は無料アカウントのドメインと authtoken が要ります。←→ か Enter で切り替えます。手順は「設定マニュアル」に。',
-      'How web AIs reach you. Tailscale Funnel (recommended) keeps a stable public URL and needs no token stored in ORDOCH. ngrok needs a free account domain and authtoken. ←→ or Enter switches. Steps are in the Setup manual.'),
+    desc = L('Web の AI を外から来させる入口です。Tailscale Funnel（おすすめ）は、公開の URL が変わらず、鍵（authtoken）を yurii-log に預けずに済みます。ngrok は無料アカウントのドメインと authtoken が要ります。←→ か Enter で切り替えます。手順は「設定マニュアル」に。',
+      'How web AIs reach you. Tailscale Funnel (recommended) keeps a stable public URL and needs no token stored in yurii-log. ngrok needs a free account domain and authtoken. ←→ or Enter switches. Steps are in the Setup manual.'),
     action = function() set_conf('tunnel', c.tunnel == 'ngrok' and 'funnel' or 'ngrok'); M.start(); reopen(tun_i) end,
     rightkey = function() set_conf('tunnel', c.tunnel == 'ngrok' and 'funnel' or 'ngrok'); M.start(); reopen(tun_i) end,
     left = function() set_conf('tunnel', c.tunnel == 'ngrok' and 'funnel' or 'ngrok'); M.start(); reopen(tun_i) end })
@@ -223,8 +223,8 @@ function M.screen_items(reopen)
     local ts = require('ordoch.tailscale')
     if not ts.available() then
       add({ text = L('Tailscale を入れる', 'Install Tailscale'), right = L('まだ入っていません', 'not installed'),
-        desc = L('Tailscale の公式の配布物を、ORDOCH の置き場に入れます。パソコン全体には入れず、sudo も要りません。ORDOCH が起動している間だけ動かします。入れたあと「Tailscale にログイン」を選びます。',
-          'Downloads the official Tailscale build into ORDOCH\'s own folder. Not system-wide, no sudo. It only runs while ORDOCH runs. Then choose "Sign in to Tailscale".'),
+        desc = L('Tailscale の公式の配布物を、yurii-log の置き場に入れます。パソコン全体には入れず、sudo も要りません。yurii-log が起動している間だけ動かします。入れたあと「Tailscale にログイン」を選びます。',
+          'Downloads the official Tailscale build into yurii-log\'s own folder. Not system-wide, no sudo. It only runs while yurii-log runs. Then choose "Sign in to Tailscale".'),
         action = function()
           vim.notify(L('Tailscale を取ってきています…', 'Downloading Tailscale…'))
           ts.install(function(ok, msg)
@@ -248,7 +248,7 @@ function M.screen_items(reopen)
   if c.tunnel == 'ngrok' then
   if not M.ngrok_path() then
     add({ text = L('ngrok を入れる', 'Install ngrok'), right = L('まだ入っていません', 'not installed'),
-      desc = L('ngrok の公式の配布物を、ORDOCH の置き場に入れます。パソコン全体には入れません。入れたあと、ドメインと authtoken を入れると外への入口が開きます。', 'Downloads the official ngrok build into ORDOCH\'s own folder (not system-wide). After that, enter your domain and authtoken to open the entry.'),
+      desc = L('ngrok の公式の配布物を、yurii-log の置き場に入れます。パソコン全体には入れません。入れたあと、ドメインと authtoken を入れると外への入口が開きます。', 'Downloads the official ngrok build into yurii-log\'s own folder (not system-wide). After that, enter your domain and authtoken to open the entry.'),
       action = function() install_ngrok(function() reopen() end) end })
   end
   add({ text = L('ngrok のドメイン', 'ngrok domain'), right = c.domain ~= '' and c.domain or L('未設定', 'not set'),
@@ -270,7 +270,7 @@ function M.screen_items(reopen)
     end })
   end
   add({ text = L('接続を確かめる', 'Test the connection'),
-    desc = L('ORDOCH の MCP を1回起動して、マニュアルを読み、グループの一覧を取れるかを確かめます。AI アプリの側でつながったかは、AI に「ORDOCH の read_manual を読んで」と頼むと分かります。', 'Starts ORDOCH\'s MCP once and checks it can read the manual and list groups. To check the AI side, ask the AI to "read ORDOCH\'s read_manual".'),
+    desc = L('yurii-log の MCP を1回起動して、マニュアルを読み、グループの一覧を取れるかを確かめます。AI アプリの側でつながったかは、AI に「yurii-log の read_manual を読んで」と頼むと分かります。', 'Starts yurii-log\'s MCP once and checks it can read the manual and list groups. To check the AI side, ask the AI to "read yurii-log\'s read_manual".'),
     action = function()
       M.check(function(ok, out)
         vim.notify(ok and (L('つながりました（道具 ', 'Connected (') .. (out:match('OK (%d+)') or '?') .. L(' 個）', ' tools)')) or L('つながりませんでした: ', 'Failed: ') .. out, ok and vim.log.levels.INFO or vim.log.levels.WARN)
