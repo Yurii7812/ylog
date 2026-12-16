@@ -222,7 +222,7 @@ end
 
 function M.show_all()
   local items = M.items_now('full')
-  local width = math.min(vim.o.columns - 4, 96)
+  local width = math.min(vim.o.columns - 4, 120)
   local lines = {}
   local buckets = {}
   local keyspans = {} -- 行 → { {開始, 終わり} } キーの部分
@@ -231,38 +231,56 @@ function M.show_all()
     buckets[gi] = buckets[gi] or {}
     table.insert(buckets[gi], it)
   end
+  -- 項目（機能ごと）を横に並べ、その下にキーを縦に並べる。入りきらない列は次の段へ
   local heads = {}
+  local cols = {}
   for gi = 1, #GROUPS + 1 do
     local list = buckets[gi]
     if list then
-      if #lines > 0 then lines[#lines + 1] = '' end
-      lines[#lines + 1] = ' ' .. tr(gi <= #GROUPS and GROUPS[gi][1] or 'そのほか')
-      heads[#lines] = (gi - 1) % 3 + 1
-      -- 見出しの下に、1行に収まるだけ並べる（キーは色を変える）
-      local cur, spans, cur_w = {}, {}, 0
-      local function flush()
-        if #cur > 0 then
-          lines[#lines + 1] = '   ' .. table.concat(cur, '   ')
-          local off = 3
-          local sp = {}
-          for i, t in ipairs(cur) do
-            local key = t:match('^%S+') or ''
-            sp[#sp + 1] = { off, off + #key }
-            off = off + #t + 3
-          end
-          keyspans[#lines] = sp
-        end
-        cur, cur_w = {}, 0
-      end
+      local w = vim.fn.strdisplaywidth(tr(gi <= #GROUPS and GROUPS[gi][1] or 'そのほか'))
+      local items_t = {}
       for _, it in ipairs(list) do
         local t = tr(it)
-        local w = vim.fn.strdisplaywidth(t)
-        if cur_w > 0 and cur_w + w + 3 > width - 4 then flush() end
-        cur[#cur + 1] = t
-        cur_w = cur_w + w + 3
+        items_t[#items_t + 1] = t
+        w = math.max(w, vim.fn.strdisplaywidth(t))
       end
-      flush()
-      local _ = spans
+      cols[#cols + 1] = { title = tr(gi <= #GROUPS and GROUPS[gi][1] or 'そのほか'), items = items_t, w = w, color = (gi - 1) % 3 + 1 }
+    end
+  end
+  local GAP = 4
+  local function pad(t, w) return t .. string.rep(' ', w - vim.fn.strdisplaywidth(t)) end
+  local i = 1
+  while i <= #cols do
+    local band, used = {}, 1
+    while i <= #cols and (#band == 0 or used + cols[i].w + GAP <= width) do
+      band[#band + 1] = cols[i]
+      used = used + cols[i].w + GAP
+      i = i + 1
+    end
+    if #lines > 0 then lines[#lines + 1] = '' end
+    -- 見出しの行
+    local parts, off, hl = {}, 1, {}
+    for _, c in ipairs(band) do
+      parts[#parts + 1] = pad(c.title, c.w)
+      hl[#hl + 1] = { off, off + #c.title, c.color }
+      off = off + #pad(c.title, c.w) + GAP
+    end
+    lines[#lines + 1] = ' ' .. table.concat(parts, string.rep(' ', GAP))
+    heads[#lines] = hl
+    -- キーの行
+    local rows = 0
+    for _, c in ipairs(band) do rows = math.max(rows, #c.items) end
+    for r = 1, rows do
+      local cells, off2, spans = {}, 1, {}
+      for _, c in ipairs(band) do
+        local t = c.items[r] or ''
+        cells[#cells + 1] = pad(t, c.w)
+        local key = t:match('^%S+') or ''
+        if key ~= '' then spans[#spans + 1] = { off2, off2 + #key } end
+        off2 = off2 + #pad(t, c.w) + GAP
+      end
+      lines[#lines + 1] = ' ' .. table.concat(cells, string.rep(' ', GAP))
+      keyspans[#lines] = spans
     end
   end
   local height = math.min(#lines, math.max(vim.o.lines - 4, 3))
@@ -280,8 +298,8 @@ function M.show_all()
   vim.wo[w].winhighlight = 'Normal:Normal,FloatBorder:OrdochHelp,FloatTitle:OrdochHelp,FloatFooter:OrdochHelp'
   vim.wo[w].wrap = false
   local hns = api.nvim_create_namespace('ordoch.help.all')
-  for row, n in pairs(heads) do
-    api.nvim_buf_set_extmark(b, hns, row - 1, 0, { end_col = #lines[row], hl_group = 'OrdochMark' .. n })
+  for row, hl in pairs(heads) do
+    for _, h in ipairs(hl) do api.nvim_buf_set_extmark(b, hns, row - 1, h[1], { end_col = h[2], hl_group = 'OrdochMark' .. h[3] }) end
   end
   for row, sp in pairs(keyspans) do
     for _, r in ipairs(sp) do api.nvim_buf_set_extmark(b, hns, row - 1, r[1], { end_col = r[2], hl_group = 'OrdochKey' }) end
