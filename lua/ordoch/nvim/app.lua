@@ -462,7 +462,7 @@ local function setup_buffer(buf)
   end })
   vim.keymap.set('n', '<CR>', function()
     if nav.open_focus() then return end
-    ops.follow() -- リンク以外の Enter では何もしない（go の中では基準の指定）
+    ops.follow() -- リンク以外の Enter では何もしない
   end, { buffer = buf, desc = '開く' })
   -- Tab / Shift+Tab はリンクからリンクへ、] / [ はアウトライン（見出しから見出しへ）。別々の機能（2026-12-15 利用者）
   vim.keymap.set('n', '<Tab>', function() nav.jump(1) end, { buffer = buf, desc = '次のリンク' })

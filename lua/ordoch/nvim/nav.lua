@@ -210,14 +210,15 @@ function M.structural(d)
   local views = require('ordoch.nvim.views')
   local vr = views.rows[buf]
   if vr then
-    -- グループの画面: 親グループ → 小グループの先頭 → 所属しているブロックのリンクの先頭
-    local parent, first_group, first_member
+    -- グループの画面: 題 → 親グループ → 小グループの先頭 → 所属しているブロックのリンクの先頭
+    local title, parent, first_group, first_member
     for row, r in pairs(vr) do
+      if r.selfgroup then title = row end
       if r.up and (not parent or row < parent) then parent = row end
       if r.group and not r.up and (not first_group or row < first_group) then first_group = row end
       if r.member and (not first_member or row < first_member) then first_member = row end
     end
-    for _, r in ipairs({ parent, first_group, first_member }) do if r then rows[#rows + 1] = r end end
+    for _, r in ipairs({ title, parent, first_group, first_member }) do if r then rows[#rows + 1] = r end end
     local seen = {}
     local uniq = {}
     for _, r in ipairs(rows) do if not seen[r] then seen[r] = true; uniq[#uniq + 1] = r end end

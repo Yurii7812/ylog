@@ -3,8 +3,9 @@
 --   左: 検索結果（1件1行・下から積む・良いものほど下の入力欄の近く）＋ 一番下に入力欄
 --   右: 選んだ結果のノート（普通のノートの画面そのもの。当たった語に色）
 --
--- 入力欄:  文字を打つと絞り込む / ↑↓ 選ぶ / Enter 開く / Tab このノート⇔全部 / Esc 一覧へ
--- 一覧:    j/k 選ぶ / Enter 開く / l リンク / r リプライ / R 今日にリプライ / → 本文へ / i 入力欄 / Esc 終わる
+-- 入力モード: 文字は検索語 / ↑↓ 選ぶ / Enter 開く / Tab か Esc で操作モードへ
+-- 操作モード: 文字はコマンド・数字はフィルター（1 全部⇔このノート・2 グループ・3 題・4 本文）/ j/k 選ぶ / Tab で入力モードへ
+-- 一覧:    j/k 選ぶ / Enter 開く / l リンク / r リプライ / R 今日にリプライ / → 本文へ / i 入力欄 / q 終わる（Esc では閉じない）
 -- 本文（右）: 普通に動いて、gl / gr / gR でその場所をリンク・リプライの相手にする / Esc 一覧へ
 --
 -- 新しいタブの中に作るので、閉じると gs を開いた元の場所にそのまま戻る（元の窓の移動の履歴も汚さない）。
@@ -17,7 +18,6 @@ local i18n = require('ordoch.nvim.i18n')
 local M = {}
 local api = vim.api
 local ns = api.nvim_create_namespace('ordoch.search')
-local PROMPT = '/ '
 
 -- 今の検索（1つだけ）
 local S
@@ -44,10 +44,6 @@ local function row_text(it)
   return prefix .. label, date, #prefix
 end
 
-local function input_line()
-  return api.nvim_buf_line_count(S.buf)
-end
-
 --- 一覧を描く
 local function draw()
   if not S then return end
@@ -58,7 +54,7 @@ local function draw()
   -- 窓に入らないほど多いときは、選んでいる所が見えるように一部だけ出し、上下に「あと N 件」を出す
   -- （全部の結果は S.items にある。↑↓・PageUp/PageDown で全部見られる）
   local n = #S.items
-  local room_rows = math.max(height - 1, 1)
+  local room_rows = math.max(height, 1)
   local lo, hi = 1, n
   local more_above, more_below = 0, 0
   if n > room_rows then
@@ -100,14 +96,11 @@ local function draw()
     lines[#lines + 1] = i18n.t('↓ あと') .. ' ' .. more_below .. ' ' .. i18n.t('件')
     info[#lines] = true
   end
-  lines[#lines + 1] = PROMPT .. S.query
   S.rows = rows
-  -- 入力欄の行は、打っている途中（日本語入力）を壊さないように書き換えない
-  local cur_n = api.nvim_buf_line_count(S.buf)
-  api.nvim_buf_set_lines(S.buf, 0, cur_n - 1, false, { unpack(lines, 1, #lines - 1) })
-  if api.nvim_buf_line_count(S.buf) < #lines then
-    api.nvim_buf_set_lines(S.buf, -1, -1, false, { lines[#lines] })
-  end
+  -- 結果は結果だけの別のバッファ。入力欄（別のバッファ）には触らない
+  vim.bo[S.buf].modifiable = true
+  api.nvim_buf_set_lines(S.buf, 0, -1, false, lines)
+  vim.bo[S.buf].modifiable = false
   api.nvim_buf_clear_namespace(S.buf, ns, 0, -1)
   for row in pairs(info) do
     api.nvim_buf_set_extmark(S.buf, ns, row - 1, 0, { end_col = #lines[row], hl_group = 'OrdochHelp' })
@@ -143,12 +136,38 @@ local function draw()
       api.nvim_buf_set_extmark(S.buf, ns, r0, 0, { line_hl_group = 'OrdochFocus', priority = 10 })
     end
   end
-  -- 入力欄の右に範囲
-  local scope = i18n.t(S.query == '' and 'アウトライン' or (S.scope == 'note' and 'このノート' or '全部'))
-  local count = n .. ' ' .. i18n.t('件')
-  api.nvim_buf_set_extmark(S.buf, ns, #lines - 1, 0, { virt_text = { { count .. '  ' .. scope, 'OrdochHelp' } }, virt_text_pos = 'right_align' })
   -- 一番下が見えるように
+  api.nvim_win_set_cursor(S.list, { #lines, 0 })
   api.nvim_win_call(S.list, function() vim.cmd('normal! zb') end)
+  M.draw_filters()
+end
+
+--- フィルター（検索欄の上に1行・いつも出す）。操作モードで数字キーを押すと即、切り替わる
+function M.draw_filters()
+  if not S or not S.fbuf or not api.nvim_buf_is_valid(S.fbuf) then return end
+  local f = S.f
+  local function mark(on) return on and '●' or '○' end
+  local t = i18n.t
+  local parts = {
+    '1 ' .. t(f.scope == 'note' and 'このノート' or '全部'),
+    '2 ' .. t('グループ') .. mark(f.groups),
+    '3 ' .. t('題') .. mark(f.titles),
+    '4 ' .. t('本文') .. mark(f.body),
+  }
+  local line = table.concat(parts, '  ')
+  vim.bo[S.fbuf].modifiable = true
+  api.nvim_buf_set_lines(S.fbuf, 0, -1, false, { line })
+  vim.bo[S.fbuf].modifiable = false
+  api.nvim_buf_clear_namespace(S.fbuf, ns, 0, -1)
+  -- 件数は入力欄の右（入力欄のバッファは書き換えず、飾りだけ）
+  api.nvim_buf_clear_namespace(S.ibuf, ns, 0, -1)
+  api.nvim_buf_set_extmark(S.ibuf, ns, 0, 0, { virt_text = { { #S.items .. ' ' .. t('件'), 'OrdochHelp' } }, virt_text_pos = 'right_align' })
+  local col = 0
+  for i, p in ipairs(parts) do
+    local on = (i == 1 and f.scope == 'note') or (i == 2 and f.groups) or (i == 3 and f.titles) or (i == 4 and f.body)
+    api.nvim_buf_set_extmark(S.fbuf, ns, 0, col, { end_col = col + #p, hl_group = on and 'OrdochFocus' or 'OrdochHelp' })
+    col = col + #p + 2
+  end
 end
 
 local function current() return S and S.items[S.sel] end
@@ -185,6 +204,7 @@ local function preview()
         end
         if found then line = it.unit.first + found - 1 end
       end
+      pcall(require('ordoch.nvim.render').render, api.nvim_get_current_buf())
       pcall(api.nvim_win_set_cursor, 0, { line, 0 })
       vim.cmd('normal! zz')
     end
@@ -201,7 +221,8 @@ end
 local function refresh()
   local idx = store.refresh()
   local opts = {}
-  if S.scope == 'note' or S.query:match('^%s*$') then opts.file = S.origin_file end
+  if S.f.scope == 'note' or S.query:match('^%s*$') then opts.file = S.origin_file end
+  opts.groups, opts.titles, opts.body = S.f.groups, S.f.titles, S.f.body
   S.items, S.words = idx:search(S.query, opts)
   S.sel = 1
   S.off = 0
@@ -312,18 +333,23 @@ end
 --- Ctrl+G: 左右を行き来する
 function M.switch_pane()
   if api.nvim_get_current_win() == S.right then
-    api.nvim_set_current_win(S.list)
-    api.nvim_win_set_cursor(S.list, { input_line(), 0 })
+    to_input()
   else
     to_right()
   end
 end
 
+--- 入力欄へ（入力モード）
 function to_input()
-  api.nvim_set_current_win(S.list)
-  local last = input_line()
-  api.nvim_win_set_cursor(S.list, { last, #(PROMPT .. S.query) })
+  api.nvim_set_current_win(S.input)
+  api.nvim_win_set_cursor(S.input, { 1, #S.query })
   vim.cmd('startinsert!')
+end
+
+--- 入力欄のまま、操作モードへ（Neovim のノーマルに当たる。日本語入力は InsertLeave で英語に戻る）
+local function to_ops()
+  api.nvim_set_current_win(S.input)
+  if api.nvim_get_mode().mode:sub(1, 1) == 'i' then vim.cmd('stopinsert') end
 end
 
 function to_right()
@@ -332,8 +358,8 @@ function to_right()
   api.nvim_set_current_win(S.right)
 end
 
-local LIST_HELP = { 'j/k 選ぶ', 'Enter 開く', 'l リンク', 'r リプライ', 'R 今日にリプライ', '→ 本文へ', 'Tab このノート/全部', 'Esc 終わる' }
-local INPUT_HELP = { 'Enter 開く', '↑↓ 選ぶ', 'Tab このノート/全部', 'Esc 一覧へ' }
+local LIST_HELP = { '操作', '1-4 フィルター', 'j/k 選ぶ', 'Enter 開く', 'l リンク', 'r リプライ', 'R 今日にリプライ', '→ 本文へ', 'Tab 入力へ', 'q 終わる' }
+local INPUT_HELP = { '入力', 'Enter 開く', '↑↓ 選ぶ', 'Tab 操作へ' }
 local RIGHT_HELP = { 'go 選ぶ・つなぐ', 'Ctrl+G 一覧へ', 'Esc 一覧へ' }
 
 local function set_help(items)
@@ -354,7 +380,7 @@ function M.open()
     origin_pos = pos,
     origin_file = store.file_of_buf(origin_buf),
     origin_line = pos[1],
-    query = '', scope = 'all', sel = 1, items = {},
+    query = '', f = { scope = 'all', groups = false, titles = false, body = true }, sel = 1, items = {},
     goto_line = function(l)
       if valid(origin_win) then pcall(api.nvim_win_set_cursor, origin_win, { l, 0 }) end
     end,
@@ -378,42 +404,68 @@ function M.open()
   vim.bo[buf].bufhidden = 'wipe'
   S.buf = buf
   local LIST = LIST_HELP
-  local width = math.max(30, math.floor(vim.o.columns * 0.42))
+  local width = math.max(38, math.floor(vim.o.columns * 0.42))
   vim.cmd('topleft vertical ' .. width .. 'split')
   S.list = api.nvim_get_current_win()
   api.nvim_win_set_buf(S.list, buf)
-  local wo = vim.wo[S.list]
-  wo.wrap = false; wo.number = false; wo.relativenumber = false; wo.cursorline = false
-  wo.signcolumn = 'no'; wo.foldcolumn = '0'; wo.list = false; wo.winfixwidth = true
-  api.nvim_buf_set_lines(buf, 0, -1, false, { PROMPT })
+  vim.bo[buf].modifiable = false
+  local function plain(w)
+    local wo = vim.wo[w]
+    wo.wrap = false; wo.number = false; wo.relativenumber = false; wo.cursorline = false
+    wo.signcolumn = 'no'; wo.foldcolumn = '0'; wo.list = false; wo.winfixwidth = true
+  end
+  plain(S.list)
+  local full = api.nvim_win_get_height(S.list)
+  -- 結果（上）・フィルター（1行）・入力欄（1行）は、それぞれ別のバッファ。入力欄は結果の更新で書き換わらない
+  local function small(from)
+    api.nvim_set_current_win(from)
+    vim.cmd('belowright 1split')
+    local w = api.nvim_get_current_win()
+    local b = api.nvim_create_buf(false, true)
+    vim.bo[b].buftype = 'nofile'
+    vim.bo[b].bufhidden = 'wipe'
+    api.nvim_win_set_buf(w, b)
+    plain(w)
+    vim.wo[w].winfixheight = true
+    return w, b
+  end
+  S.fwin, S.fbuf = small(S.list)
+  S.input, S.ibuf = small(S.fwin)
+  api.nvim_win_set_height(S.fwin, 1)
+  api.nvim_win_set_height(S.input, 1)
+  api.nvim_win_set_height(S.list, math.max(full - 2, 1))
+  vim.bo[S.fbuf].modifiable = false
   vim.b[buf].ordoch_help = { n = LIST, i = INPUT_HELP }
+  vim.b[S.ibuf].ordoch_help = { n = LIST, i = INPUT_HELP }
 
-  local o = { buffer = buf, nowait = true }
+  local o = { buffer = S.ibuf, nowait = true }
   local map = vim.keymap.set
-  -- 入力欄
+  -- 入力モード（Neovim のインサート）: 文字は検索語・数字は数字・上下は結果を動く・Tab で操作モードへ
   map('i', '<CR>', open_selected, o)
   map('i', '<Up>', function() move(1) end, o)
   map('i', '<Down>', function() move(-1) end, o)
   map('i', '<C-p>', function() move(1) end, o)
   map('i', '<C-n>', function() move(-1) end, o)
-  map({ 'i', 'n' }, '<Tab>', function()
-    S.scope = S.scope == 'all' and 'note' or 'all'
-    refresh()
-  end, o)
-  map('i', '<Esc>', function()
-    vim.cmd('stopinsert')
-    vim.schedule(function()
-      if S then api.nvim_win_set_cursor(S.list, { input_line(), 0 }) end
-    end)
-  end, o)
+  map('i', '<Tab>', to_ops, o)
+  map('i', '<Esc>', to_ops, o)
   map('i', '<C-c>', function() M.close() end, o)
-  -- 一覧
+  map({ 'n', 'i' }, '<PageUp>', function() page(1) end, o)
+  map({ 'n', 'i' }, '<PageDown>', function() page(-1) end, o)
+  map({ 'n', 'i' }, '<C-x>', function() M.close() end, o)
+  -- 操作モード（Neovim のノーマル）: 文字はコマンド・数字はフィルター・上下は結果を動く・Tab で入力モードへ
+  local function filter(n)
+    local f = S.f
+    if n == 1 then f.scope = f.scope == 'all' and 'note' or 'all'
+    elseif n == 2 then f.groups = not f.groups
+    elseif n == 3 then f.titles = not f.titles
+    else f.body = not f.body end
+    refresh()
+  end
+  for n = 1, 4 do map('n', tostring(n), function() filter(n) end, o) end
   map('n', 'k', function() move(1) end, o)
   map('n', 'j', function() move(-1) end, o)
   map('n', '<Up>', function() move(1) end, o)
   map('n', '<Down>', function() move(-1) end, o)
-  map({ 'n', 'i' }, '<PageUp>', function() page(1) end, o)
-  map({ 'n', 'i' }, '<PageDown>', function() page(-1) end, o)
   map('n', '<C-u>', function() page(1) end, o)
   map('n', '<C-d>', function() page(-1) end, o)
   map('n', 'gg', function() move(#S.items) end, o)
@@ -423,43 +475,18 @@ function M.open()
   map('n', 'r', function() act('reply', current()) end, o)
   map('n', 'R', function() act('reply_today', current()) end, o)
   map('n', '<Right>', to_right, o)
-  map({ 'n', 'i' }, '<C-x>', function() M.close() end, o)
+  map('n', '<Tab>', to_input, o)
   map('n', 'i', to_input, o)
   map('n', 'a', to_input, o)
-  map('n', '/', to_input, o)
-  map('n', '<Esc>', function() M.close() end, o)
+  map('n', '<Esc>', function() end, o)
   map('n', 'q', function() M.close() end, o)
-  map('n', '<BS>', function() M.close() end, o)
 
   local g = api.nvim_create_augroup('ordoch.search', { clear = true })
-  api.nvim_create_autocmd('TextChangedI', { group = g, buffer = buf, callback = function()
-    local last = api.nvim_buf_get_lines(buf, -2, -1, false)[1] or ''
-    if last:sub(1, #PROMPT) ~= PROMPT then
-      -- 入力欄の頭を消されたら戻す
-      last = PROMPT .. last
-      api.nvim_buf_set_lines(buf, -2, -1, false, { last })
-      api.nvim_win_set_cursor(S.list, { input_line(), #last })
-    end
-    local q = last:sub(#PROMPT + 1)
-    if q ~= S.query then S.query = q; refresh() end
-  end })
-  -- 入力中は入力欄から出さない
-  api.nvim_create_autocmd('CursorMovedI', { group = g, buffer = buf, callback = function()
+  -- 入力欄の文字が変わったら検索する（入力欄の文字は、検索の結果の描き直しで変わらない）
+  api.nvim_create_autocmd({ 'TextChangedI', 'TextChanged' }, { group = g, buffer = S.ibuf, callback = function()
     if not S then return end
-    local c = api.nvim_win_get_cursor(S.list)
-    local last = input_line()
-    if c[1] ~= last or c[2] < #PROMPT then
-      api.nvim_win_set_cursor(S.list, { last, math.max(c[2], #PROMPT) })
-    end
-  end })
-  -- 一覧ではカーソルを消して、選んだ行だけ見せる
-  api.nvim_create_autocmd({ 'InsertLeave', 'WinEnter', 'BufEnter' }, { group = g, buffer = buf, callback = function()
-    if S and api.nvim_get_current_win() == S.list and api.nvim_get_mode().mode:sub(1, 1) ~= 'i' then
-      require('ordoch.nvim.nav').hide_cursor()
-    end
-  end })
-  api.nvim_create_autocmd('InsertEnter', { group = g, buffer = buf, callback = function()
-    require('ordoch.nvim.nav').show_cursor()
+    local q = (api.nvim_buf_get_lines(S.ibuf, 0, 1, false)[1] or '')
+    if q ~= S.query then S.query = q; refresh() end
   end })
   api.nvim_create_autocmd('WinEnter', { group = g, callback = function()
     if not S then return true end
@@ -467,12 +494,14 @@ function M.open()
     if w == S.right then
       require('ordoch.nvim.nav').show_cursor()
       set_help(RIGHT_HELP)
-    elseif w == S.list then
+    elseif w == S.input then
       set_help(api.nvim_get_mode().mode:sub(1, 1) == 'i' and INPUT_HELP or LIST)
+    elseif w == S.list or w == S.fwin then
+      to_ops()
     end
   end })
   api.nvim_create_autocmd('ModeChanged', { group = g, callback = function()
-    if S and api.nvim_get_current_win() == S.list then
+    if S and api.nvim_get_current_win() == S.input then
       set_help(api.nvim_get_mode().mode:sub(1, 1) == 'i' and INPUT_HELP or LIST)
     end
   end })
@@ -482,7 +511,7 @@ function M.open()
       local s = S
       S = nil
       help.pop()
-      if valid(s.origin_win) then api.nvim_set_current_win(s.origin_win) end
+          if valid(s.origin_win) then api.nvim_set_current_win(s.origin_win) end
     end
   end })
 
@@ -494,8 +523,7 @@ end
 --- 右の本文で Esc: 一覧へ戻る。gs の右でなければ false
 function M.escape()
   if not S or api.nvim_get_current_win() ~= S.right then return false end
-  api.nvim_set_current_win(S.list)
-  api.nvim_win_set_cursor(S.list, { input_line(), 0 })
+  to_ops()
   return true
 end
 

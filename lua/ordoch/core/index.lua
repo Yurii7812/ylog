@@ -263,6 +263,9 @@ end
 --- 検索（仕様書 13.2）。query は空白で区切った語（全部を含むもの）。
 --- 優先: 1 グループの名前 > 2 名前に当たったグループの中の文章 > 3 名前（タイトル）> 4 本文。同じ中では新しいものが先。
 --- 同じ単位は1回だけ（一番高い優先で）。opts.file があればそのノートだけ（グループは出さない）。
+--- フィルター（gs）: opts.groups = グループ自体を結果に出す（名前に当たったグループの中の文章を先に出す働きは、出さなくても残る）、
+--- opts.titles == false ならノート全体のタイトルへの当たりは出さない（本文への当たりと、ノートの中のブロックは探せる）、opts.body == false なら本文への当たりは出さない。
+--- どれも nil なら、全部出す（MCP など）。
 --- 戻り値は良いものが先: { {kind='group'|'unit', note, unit, rank, title_hit} }
 --- query が空なら、opts.file のアウトライン（ノートの中の順の逆。画面では下から積むので上から順に見える）
 function M:search(query, opts)
@@ -292,7 +295,7 @@ function M:search(query, opts)
     for _, g in ipairs(self:groups()) do
       if all_in(self:path(g.file)) then
         hit_groups[g.file] = true
-        out[#out + 1] = { kind = 'group', note = g, unit = g.units[1], rank = 1, title_hit = true, key = g.created }
+        if opts.groups ~= false then out[#out + 1] = { kind = 'group', note = g, unit = g.units[1], rank = 1, title_hit = true, key = g.created } end
       end
     end
   end
@@ -307,7 +310,8 @@ function M:search(query, opts)
         local rank
         if in_group then rank = 2
         elseif all_in(name) then rank = 3
-        elseif all_in((name or '') .. '\n' .. u.search) then rank = 4 end
+        elseif opts.body ~= false and all_in((name or '') .. '\n' .. u.search) then rank = 4 end
+        if rank and rank < 4 and u.level == 1 and opts.titles == false then rank = nil end
         if rank then
           out[#out + 1] = { kind = 'unit', note = n, unit = u, rank = rank, title_hit = rank == 3,
             key = time_key(n) .. string.format('%06d', u.first or 0) }

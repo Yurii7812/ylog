@@ -647,4 +647,20 @@ do
   t.ok(#hist > 5 and hist[1].tool, 'MCP: 操作の履歴が残る')
 end
 
+do -- 選んだものの集合（Space / v / V が通る規則）
+  local Sel = require('ordoch.core.selection')
+  local sel = Sel.new()
+  t.eq(Sel.apply(sel, { 'a', 'b', 'c' }), 'added', '選ぶ')
+  t.eq(Sel.apply(sel, { 'b' }), 'removed', '選んだ所にすっかり収まる範囲は、その範囲だけ外す')
+  t.eq(table.concat(sel.order, ','), 'a,c', '外した所以外は残る（選んだ順のまま）')
+  t.eq(Sel.apply(sel, { 'c', 'd' }), 'added', '未選択が1つでもあれば、重複部分も含めて全体を選ぶ')
+  t.eq(table.concat(sel.order, ','), 'a,c,d', '部分的な重複で、すでに選んだものは外れない・二重にならない')
+  t.eq(Sel.apply(sel, {}), nil, '空の範囲は何もしない')
+  Sel.clear(sel)
+  t.eq(Sel.count(sel), 0, '全部外す')
+end
+
+t.ok(Mcp.MANUAL:find('自分の判断で利用者の文章を書き換えてはならない', 1, true) and Mcp.MANUAL:find('自動的な修正・要約・添削はしない', 1, true)
+  and Mcp.MANUAL:find('指摘する', 1, true), 'AI向けマニュアルに、書き換えの原則が書いてある')
+
 t.finish('core')

@@ -1,45 +1,64 @@
--- go の選択・基準・関係付け（仕様 6・7）。ジャーナルの画面（go.lua）の上で、その場で行う。
+-- go の選択・関係付け。ジャーナル・gs の右のノート・グループが、同じ「選んだもの」を使う。
 --
---   v       今いる行を選ぶ・外す（離れた行をいくつでも）。本文の行は、関係付けが決まった時に小ブロック（###）にする
---   V       ブロックの範囲選択。1回目で始まり、動いて、2回目で間のブロックを全部選ぶ。Esc で途中でやめる
---   Enter   リンクの上ならリンクを開く。それ以外は「基準」にする。基準と選んだものが揃ったら r / l を待つ
---   r / l   基準 A に対して、選んだ B を リプライ（B → A）・リンク（A の位置に B へのリンク）にする
---   Esc     進んでいる所を1つ戻す（範囲選択 → 関係付け待ち → 選んだもの）。go は終わらない
+--   Space   今のブロック全体を選ぶ・外す（チェック付きの tag 行の上ではチェックの切り替え）
+--   v       今いる行を選ぶ・外す（離れた行をいくつでも）。本文の行は、関係付けの時に小ブロック（###）にする
+--   V       1回目で範囲の始め、2回目で間のブロックを全部選ぶ・外す。Esc でその範囲だけやめる
+--   Esc     選んだものを全部外す。q で go を終える
+--   l/r/R   カーソルの位置の文章 A に、選んだ文章をリンク（A の位置に並べる）・連続リプライ・個別リプライ
 --
--- 選んだものは go.state[buf].sel（選んだ順）、基準は .base（印で位置を覚える）。
+-- 選んだものは、ファイルの行のキー（core/selection.lua の集合）。画面の行ではない。
+-- 新しく選んだ範囲が、選んだ所にすっかり収まっていればその範囲だけ外し、未選択が1つでもあれば全体を選ぶ。
 local parse = require('ordoch.core.parse')
 local rel = require('ordoch.core.rel')
+local Sel = require('ordoch.core.selection')
 local store = require('ordoch.nvim.store')
 local links = require('ordoch.nvim.links')
 
 local M = {}
 local api = vim.api
 local NS = api.nvim_create_namespace('ordoch.go.sel')
-local BASE = api.nvim_create_namespace('ordoch.go.base')
+local PEND = api.nvim_create_namespace('ordoch.go.pend')
 
-local function st_of(buf) return require('ordoch.nvim.go').state[buf] end
+--- 今の選択（ジャーナル・gs・グループで共通）
+M.S = Sel.new()
+--- V の始め { file, keys }（まだ終わっていない範囲）
+M.pending = nil
+
+local function go_mod() return require('ordoch.nvim.go') end
+local function st_of(buf) return go_mod().state[buf] end
 local function blank(s) return s == nil or s:match('^%s*$') ~= nil end
 
+local function key_of(file, line) return file .. '\t' .. line end
+local function split_key(k)
+  local f, l = k:match('^(.*)\t(%d+)$')
+  return f, tonumber(l)
+end
+M.key_of, M.split_key = key_of, split_key
+
 ---------------------------------------------------------------------------
--- 対象
+-- 対象（ファイルの行から、関係付けの単位を求める）
 ---------------------------------------------------------------------------
---- 画面の行 row の対象。{ kind = 'unit'|'line', file, line, key }。空行などは nil
-local function target_at(buf, row)
-  local go = require('ordoch.nvim.go')
-  local file, fline = go.file_pos(buf, row)
-  if not file then return nil end
-  local lines = store.read(file)
+--- ファイルの行 fline の対象。{ kind = 'unit'|'line', file, line, key }。空行などは nil
+local function classify(file, fline, lines, doc)
   if not lines or blank(lines[fline]) then return nil end
-  local doc = parse.parse(lines)
-  if doc.headings[fline] then return { kind = 'unit', file = file, line = fline, key = file .. ':' .. fline } end
+  local function unit(l) return { kind = 'unit', file = file, line = l, key = key_of(file, l) } end
+  if doc.headings[fline] then return unit(fline) end
   local block, sub = parse.at(doc, fline)
-  -- 関係の行（reply / tag）は、その見出しの単位
   if rel.parse_line(lines[fline]) then
     local h = sub and sub.line or (block and block.line) or (doc.title and doc.title.line)
-    if h then return { kind = 'unit', file = file, line = h, key = file .. ':' .. h } end
+    if h then return unit(h) end
   end
-  if sub then return { kind = 'unit', file = file, line = sub.line, key = file .. ':' .. sub.line } end
-  return { kind = 'line', file = file, line = fline, key = file .. ':' .. fline .. 'L' }
+  if sub then return unit(sub.line) end
+  return { kind = 'line', file = file, line = fline, key = key_of(file, fline) .. 'L' }
+end
+
+--- 画面の行 row の対象
+local function target_at(buf, row)
+  local file, fline = go_mod().file_pos(buf, row)
+  if not file then return nil end
+  local lines = store.read(file)
+  if not lines then return nil end
+  return classify(file, fline, lines, parse.parse(lines))
 end
 M.target_at = target_at
 
@@ -53,25 +72,90 @@ local function unit_line(t)
   return doc.title and doc.title.line
 end
 
+--- 選んだ行から、関係付けの単位を選んだ順に求める。
+--- ブロック全体を選んでいれば、中の小ブロックや本文の行は別に数えない
+function M.resolved()
+  local cache, cand, seen = {}, {}, {}
+  local function doc_of(file)
+    if not cache[file] then
+      local lines = store.read(file) or {}
+      cache[file] = { lines = lines, doc = parse.parse(lines) }
+    end
+    return cache[file]
+  end
+  for _, k in ipairs(M.S.order) do
+    local file, line = split_key(k)
+    local c = doc_of(file)
+    local t = classify(file, line, c.lines, c.doc)
+    if t and not seen[t.key] then seen[t.key] = true; cand[#cand + 1] = t end
+  end
+  local heads = {}
+  for _, t in ipairs(cand) do if t.kind == 'unit' then heads[t.key] = true end end
+  local out = {}
+  for _, t in ipairs(cand) do
+    local c = doc_of(t.file)
+    local block = parse.at(c.doc, t.line)
+    local encl = block and ((block.kind == 'block' and block.line) or (c.doc.title and c.doc.title.line)) or nil
+    local ek = encl and key_of(t.file, encl)
+    if not (ek and ek ~= t.key and heads[ek]) then out[#out + 1] = t end
+  end
+  return out
+end
+
 ---------------------------------------------------------------------------
--- 見た目（選んだ行・基準）と、下の操作説明
+-- 選ぶ（Space / v / V は同じ規則を通る）
 ---------------------------------------------------------------------------
-local function redraw(buf)
+--- 画面の行 row を含むブロックの行のキー（見出し・本文・間の空行まで）
+local function block_keys(buf, row)
+  local file, fline = go_mod().file_pos(buf, row)
+  if not file then return {} end
+  local doc = parse.parse(store.read(file) or {})
+  local block = parse.at(doc, fline)
+  if not block then return {} end
+  local from, to = block.first, block.last
+  if block.kind == 'intro' and doc.title then from = doc.title.line end
+  local out = {}
+  for l = from, to do out[#out + 1] = key_of(file, l) end
+  return out
+end
+
+--- 画面の上から順の、全部のブロックの { file, first }
+local function all_blocks(buf)
+  local out = {}
+  for _, sg in ipairs(go_mod().segments(buf)) do
+    local doc = parse.parse(store.read(sg.file) or {})
+    for _, b in ipairs(doc.blocks) do
+      if b.kind == 'block' then out[#out + 1] = { file = sg.file, line = b.line, first = b.first, last = b.last } end
+    end
+  end
+  return out
+end
+
+local function redraw_all()
+  local go = go_mod()
+  for buf, st in pairs(go.state) do
+    if api.nvim_buf_is_valid(buf) and st.active then M.redraw(buf) end
+  end
+end
+
+--- 選んだ範囲を、Neovim の Visual と同じ色で描く
+function M.redraw(buf)
   local st = st_of(buf)
   if not st then return end
   api.nvim_buf_clear_namespace(buf, NS, 0, -1)
-  local go = require('ordoch.nvim.go')
-  for _, t in ipairs(st.sel or {}) do
-    local row = go.buf_line(buf, t.file, t.line)
-    if row and (t.kind == 'line' or true) then
-      local ok = pcall(api.nvim_buf_set_extmark, buf, NS, row - 1, 0, { line_hl_group = 'OrdochSelected', priority = 90 })
-      if not ok then break end
+  api.nvim_buf_clear_namespace(buf, PEND, 0, -1)
+  local go = go_mod()
+  local have = {}
+  for _, sg in ipairs(go.segments(buf)) do have[sg.file] = true end
+  local function paint(ns, k)
+    local file, line = split_key(k)
+    if have[file] then
+      local row = go.buf_line(buf, file, line)
+      if row then pcall(api.nvim_buf_set_extmark, buf, ns, row - 1, 0, { line_hl_group = 'OrdochSelected', priority = 90 }) end
     end
   end
-  if st.range then
-    local row = go.buf_line(buf, st.range.file, st.range.line)
-    if row then pcall(api.nvim_buf_set_extmark, buf, NS, row - 1, 0, { line_hl_group = 'OrdochSelected', priority = 90 }) end
-  end
+  for _, k in ipairs(M.S.order) do paint(NS, k) end
+  if M.pending then for _, k in ipairs(M.pending.keys) do paint(PEND, k) end end
   M.set_help(buf)
 end
 
@@ -79,146 +163,117 @@ function M.set_help(buf)
   local st = st_of(buf)
   if not st or not st.active then return end
   local help
-  if st.range then
+  if M.pending then
     help = { '範囲選択中', 'V 確定', 'Esc 中止' }
-  elseif st.await then
-    help = { '関係付け', 'r リプライ', 'l リンク', 'Esc 戻る' }
   else
     local mode = st.mode == 'unsorted' and 'm 未整理だけ' or (st.mode == 'excluded' and 'M 除外だけ' or '全部')
-    help = { 'go', mode, 'v 行を選ぶ', 'V 範囲', 'Enter 基準', 'x 除外', 'y コピー', 'gt タグ', 'q 終わる' }
-    if #(st.sel or {}) > 0 then table.insert(help, 2, ('選択 %d'):format(#st.sel)) end
+    help = { 'go', mode, 'Space ブロック', 'v 行', 'V 範囲', 'l リンク', 'r 連続', 'R 個別', 'x 除外', 'y コピー', 'gt タグ', 'gT 外す', 'Esc 解除', 'q 終わる' }
+    if #M.resolved() > 0 then table.insert(help, 2, ('選択 %d'):format(#M.resolved())) end
     if st.mode then table.insert(help, #help, 'c 連なり') end
-    if st.base then table.insert(help, 2, '基準あり') end
   end
   vim.b[buf].ordoch_help = { n = help, v = help }
   require('ordoch.nvim.help').update()
 end
 
----------------------------------------------------------------------------
--- 選ぶ
----------------------------------------------------------------------------
-local function index_of(st, key)
-  for i, t in ipairs(st.sel) do if t.key == key then return i end end
-end
+--- Space: 今のブロック全体
+function M.count() return Sel.count(M.S) end
 
-local function add(st, t)
-  if not index_of(st, t.key) then st.sel[#st.sel + 1] = t end
-end
-
---- v: 今の行を選ぶ・外す
-function M.toggle_line(buf)
-  local st = st_of(buf)
-  st.sel = st.sel or {}
-  local t = target_at(buf, api.nvim_win_get_cursor(0)[1])
-  if not t then return end
-  local i = index_of(st, t.key)
-  if i then table.remove(st.sel, i) else st.sel[#st.sel + 1] = t end
-  redraw(buf)
-end
-
---- 画面の行 row を含むブロック（## かノートの先頭）の { file, line, row }
-local function block_of(buf, row)
-  local go = require('ordoch.nvim.go')
-  local file, fline = go.file_pos(buf, row)
-  if not file then return nil end
-  local doc = parse.parse(store.read(file))
-  local block = parse.at(doc, fline)
-  local hl = block and block.kind == 'block' and block.line or (doc.title and doc.title.line) or 1
-  return { file = file, line = hl, key = file .. ':' .. hl, kind = 'unit' }
-end
-
---- 画面の上から順の、全部のブロック { file, line, row }
-local function all_blocks(buf)
-  local go = require('ordoch.nvim.go')
-  local out = {}
-  for _, sg in ipairs(go.segments(buf)) do
-    local lines = store.read(sg.file) or {}
-    local doc = parse.parse(lines)
-    local fm = go.state[buf].orig[sg.file].fm
-    local function add_b(hl)
-      out[#out + 1] = { file = sg.file, line = hl, key = sg.file .. ':' .. hl, kind = 'unit', row = sg.first + (hl - #fm) - 1 }
-    end
-    for _, b in ipairs(doc.blocks) do if b.kind == 'block' then add_b(b.line) end end
-  end
-  return out
-end
-
---- V: 範囲選択の始め・終わり
-function M.toggle_range(buf)
-  local st = st_of(buf)
-  st.sel = st.sel or {}
+--- Space: チェック付きの tag の行ならチェックの切り替え、そうでなければブロックを選ぶ
+function M.space_or_check(buf)
   local row = api.nvim_win_get_cursor(0)[1]
-  if not st.range then
-    st.range = block_of(buf, row)
-    return redraw(buf)
+  local lines = links.reveal(buf)
+  local r = lines[row] and rel.parse_line(lines[row])
+  if r and r.kind == 'tag' and r.check ~= nil then
+    r.check = not r.check
+    lines[row] = rel.format_line(r)
+    links.set(buf, lines)
+  else
+    M.space(buf)
   end
-  local a, b = st.range, block_of(buf, row)
-  st.range = nil
-  if not b then return redraw(buf) end
+end
+
+function M.space(buf)
+  Sel.apply(M.S, block_keys(buf, api.nvim_win_get_cursor(0)[1]))
+  redraw_all()
+end
+
+--- v: 今の行
+function M.toggle_line(buf)
+  local file, fline = go_mod().file_pos(buf, api.nvim_win_get_cursor(0)[1])
+  if not file then return end
+  local lines = store.read(file)
+  if not lines or blank(lines[fline]) then return end
+  Sel.apply(M.S, { key_of(file, fline) })
+  redraw_all()
+end
+
+--- V: 1回目で始め、2回目で終わり（間のブロック全部。上から順に選ぶ）
+function M.toggle_range(buf)
+  local row = api.nvim_win_get_cursor(0)[1]
+  if not M.pending then
+    M.pending = { buf = buf, row = row, keys = block_keys(buf, row) }
+    return redraw_all()
+  end
+  local a = M.pending
+  M.pending = nil
+  local from, to = a.keys[1], block_keys(buf, row)[1]
+  if not from or not to then return redraw_all() end
+  local fa, la = split_key(from)
+  local fb, lb = split_key(to)
   local all = all_blocks(buf)
   local ia, ib
-  for i, x in ipairs(all) do
-    if x.key == a.key then ia = i end
-    if x.key == b.key then ib = i end
+  for i, b in ipairs(all) do
+    if b.file == fa and la >= b.first and la <= b.last then ia = i end
+    if b.file == fb and lb >= b.first and lb <= b.last then ib = i end
   end
+  local keys = {}
   if ia and ib then
     if ia > ib then ia, ib = ib, ia end
-    for i = ia, ib do add(st, all[i]) end
+    for i = ia, ib do
+      for l = all[i].line, all[i].last do keys[#keys + 1] = key_of(all[i].file, l) end
+    end
+  else
+    keys = a.keys
   end
-  redraw(buf)
+  Sel.apply(M.S, keys)
+  redraw_all()
 end
 
----------------------------------------------------------------------------
--- 基準
----------------------------------------------------------------------------
-local function set_base(buf)
-  local st = st_of(buf)
-  local pos = api.nvim_win_get_cursor(0)
-  local t = target_at(buf, pos[1])
-  if not t then return end
-  api.nvim_buf_clear_namespace(buf, BASE, 0, -1)
-  local id = api.nvim_buf_set_extmark(buf, BASE, pos[1] - 1, pos[2], {})
-  st.base = { target = t, mark = id, unit_line = unit_line(t) }
-  st.base.virt = api.nvim_buf_set_extmark(buf, BASE, pos[1] - 1, 0,
-    { virt_text = { { '  ◆ 基準', 'OrdochBase' } }, virt_text_pos = 'eol' })
-end
-
---- Enter（リンクの上でない時）
-function M.enter(buf)
-  local st = st_of(buf)
-  st.sel = st.sel or {}
-  if not st.base or #st.sel == 0 then set_base(buf) end
-  if st.base and #st.sel > 0 then st.await = true end
-  redraw(buf)
-end
-
---- Esc: 進んでいる所を1つ戻す。何かしたら true
+--- Esc: 範囲指定の途中ならその範囲だけやめる。そうでなければ選んだものを全部外す。何かしたら true
 function M.escape(buf)
-  local st = st_of(buf)
-  if not st then return false end
-  if st.range then st.range = nil
-  elseif st.await then st.await = false
-  elseif st.base then
-    api.nvim_buf_clear_namespace(buf, BASE, 0, -1); st.base = nil
-  elseif st.sel and #st.sel > 0 then st.sel = {}
-  else return false end
-  redraw(buf)
-  return true
+  if M.pending then M.pending = nil; redraw_all(); return true end
+  if Sel.count(M.S) > 0 then Sel.clear(M.S); redraw_all(); return true end
+  return false
 end
 
-function M.clear(buf)
-  local st = st_of(buf)
-  if not st then return end
-  st.sel, st.range, st.base, st.await = {}, nil, nil, false
-  api.nvim_buf_clear_namespace(buf, BASE, 0, -1)
+--- 選んだものを全部外す
+function M.clear_all()
+  Sel.clear(M.S); M.pending = nil
+  redraw_all()
+end
+
+--- この画面の飾りだけ消す（選んだものは残す）
+function M.unpaint(buf)
+  if not api.nvim_buf_is_valid(buf) then return end
   api.nvim_buf_clear_namespace(buf, NS, 0, -1)
+  api.nvim_buf_clear_namespace(buf, PEND, 0, -1)
+end
+
+local function hit_of(file, line)
+  local idx = store.refresh()
+  local n = idx.notes[file]
+  if not n then return nil end
+  for _, u in ipairs(n.units) do
+    if u.line == line then return { kind = 'unit', note = n, unit = u } end
+  end
+  return { kind = 'unit', note = n, unit = n.units[1] }
 end
 
 ---------------------------------------------------------------------------
 -- 本文の行を小ブロックにする（選んでいない後ろの文章は含めない）
 ---------------------------------------------------------------------------
 --- targets の 'line' を ### に直す。全部の対象を { file, line（見出しの行）} にして返す
-local function materialize(targets)
+function M.materialize(targets)
   local by = {}
   for _, t in ipairs(targets) do
     by[t.file] = by[t.file] or {}
@@ -271,119 +326,129 @@ local function materialize(targets)
     if changed then store.write(file, lines) end
   end
   local out = {}
-  for file, ts in pairs(by) do for _, x in ipairs(ts) do out[#out + 1] = { file = file, line = x.line } end end
+  for file, ts in pairs(by) do for _, x in ipairs(ts) do out[#out + 1] = { file = file, line = x.line, orig = x.orig } end end
   return out
 end
 
-local function hit_of(file, line)
-  local idx = store.refresh()
-  local n = idx.notes[file]
-  if not n then return nil end
-  for _, u in ipairs(n.units) do
-    if u.line == line then return { kind = 'unit', note = n, unit = u } end
+
+---------------------------------------------------------------------------
+-- 関係を付ける（カーソルの位置の文章 A に、選んだ文章を）
+---------------------------------------------------------------------------
+local function heading_line_of(file, anchor)
+  local doc = parse.parse(store.read(file) or {})
+  for l, h in pairs(doc.headings) do
+    if h.name == anchor then return l end
   end
-  return { kind = 'unit', note = n, unit = n.units[1] }
 end
 
----------------------------------------------------------------------------
--- 関係を付ける
----------------------------------------------------------------------------
---- 基準のある画面（自分か、gs を開いた元の go）
-function M.base_buf(buf)
-  local st = st_of(buf)
-  if not st then return nil end
-  if st.base then return buf end
-  local peer = st.peer
-  local pst = peer and st_of(peer)
-  if pst and pst.base and api.nvim_buf_is_valid(peer) then return peer end
+--- file の見出し line から、リプライの先をたどって（file2, line2）に着くか
+local function replies_up_to(file, line, file2, line2)
+  local seen = {}
+  while file and line do
+    if file == file2 and line == line2 then return true end
+    local k = file .. ':' .. line
+    if seen[k] then return false end
+    seen[k] = true
+    local lines = store.read(file) or {}
+    local nf, nl
+    for _, r in ipairs(rel.rels_at(lines, line)) do
+      if r.kind == 'reply' then nf, nl = r.file, r.anchor and heading_line_of(r.file, r.anchor) end
+    end
+    file, line = nf, nl
+  end
+  return false
 end
 
---- r / l を待っている状態か
-function M.ready(buf)
-  local st = st_of(buf)
-  if not st or #(st.sel or {}) == 0 then return false end
-  local b = M.base_buf(buf)
-  return b ~= nil and (st.await or b ~= buf)
+local function has_reply(file, line)
+  for _, r in ipairs(rel.rels_at(store.read(file) or {}, line)) do
+    if r.kind == 'reply' then return true end
+  end
+  return false
 end
 
---- kind = 'reply' | 'link'
+--- kind = 'link' | 'chain'（r・連続リプライ）| 'each'（R・個別リプライ）
 function M.relate(buf, kind)
   local st = st_of(buf)
-  local go = require('ordoch.nvim.go')
-  local bbuf = M.base_buf(buf)
-  if not (st and bbuf and #(st.sel or {}) > 0) then return false end
-  local bst = st_of(bbuf)
-  if not (st.await or bbuf ~= buf) then return false end
+  local go = go_mod()
+  local sel = M.resolved()
+  if not st or #sel == 0 then return vim.notify('先に、つなぐ文章を選んでください（Space・v・V）', vim.log.levels.INFO) end
   local ops = require('ordoch.nvim.ops')
   go.save(buf)
-  if bbuf ~= buf then go.save(bbuf) end
-  local base_pos = api.nvim_buf_get_extmark_by_id(bbuf, BASE, bst.base.mark, {})
-  local base_t = bst.base.target
-  local sel = st.sel
-  st.sel, st.await = {}, false
-  -- 基準を先に調べる（選んだ行の分割で行がずれても、名前で追える形にする）
-  local ba = hit_of(base_t.file, bst.base.unit_line)
-  local at = ba and ops.resolve_target(ba)
-  local tags = ba and ops.inherited_tags(ba) or {}
-  -- 選んだものを見出しの単位にする（本文の行は ### にする）。基準の行がずれた時のために基準も同じ分割に通す
-  local units = materialize(sel)
-  table.sort(units, function(x, y)
-    if x.file ~= y.file then return x.file < y.file end
-    return x.line > y.line
-  end)
-  if kind == 'reply' then
-    for _, u in ipairs(units) do
-      local same = at and u.file == at.file and ops.name_at(u.file, u.line) == at.anchor
-      if at and not same then
-        ops.add_rel(u.file, u.line, { kind = 'reply', text = at.text, file = at.file, anchor = at.anchor })
-        for _, r in ipairs(tags) do ops.add_rel(u.file, u.line, r) end
-      end
-    end
-  else
-    -- 基準の位置に、選んだ順（上から）にリンクを並べて入れる
-    table.sort(units, function(x, y)
-      if x.file ~= y.file then return x.file < y.file end
-      return x.line < y.line
-    end)
-    local pos = api.nvim_buf_get_extmark_by_id(bbuf, BASE, bst.base.mark, {})
-    local row0, col = (pos[1] or base_pos[1] or 0), (pos[2] or base_pos[2] or 0)
-    local line = api.nvim_buf_get_lines(bbuf, row0, row0 + 1, false)[1] or ''
+  local pos = api.nvim_win_get_cursor(0)
+  local at_t = target_at(buf, pos[1])
+  if not at_t then return vim.notify('つなぎ先（カーソルの位置の文章）がありません', vim.log.levels.INFO) end
+  local mark = api.nvim_buf_set_extmark(buf, PEND, pos[1] - 1, pos[2], {})
+  local ba = hit_of(at_t.file, unit_line(at_t))
+  local a = ba and ops.resolve_target(ba)
+  if not a then return end
+  local a_line = unit_line(at_t)
+  local tags = ops.inherited_tags(ba)
+  local units = M.materialize_map(sel)
+  local skipped = 0
+  if kind == 'link' then
+    local p = api.nvim_buf_get_extmark_by_id(buf, PEND, mark, {})
+    local row0, col = p[1] or (pos[1] - 1), p[2] or pos[2]
+    local line = api.nvim_buf_get_lines(buf, row0, row0 + 1, false)[1] or ''
     if #line > 0 and col < #line then col = col + #vim.fn.strcharpart(line:sub(col + 1), 0, 1) end
-    for i, u in ipairs(units) do
+    local first = true
+    for _, u in ipairs(units) do
       local h = hit_of(u.file, u.line)
-      if h then
-        local t = ops.resolve_target(h)
-        if i > 1 then
-          api.nvim_buf_set_text(bbuf, row0, col, row0, col, { ' ' })
+      local t = h and ops.resolve_target(h)
+      if t and not (t.file == a.file and t.anchor == a.anchor) then
+        if not first then
+          api.nvim_buf_set_text(buf, row0, col, row0, col, { ' ' })
           col = col + 1
         end
-        local n = links.insert(bbuf, row0, col, t.text, t.file, t.anchor)
-        col = col + n
+        first = false
+        col = col + links.insert(buf, row0, col, t.text, t.file, t.anchor)
       end
     end
-  end
-  go.save(bbuf)
-  if bbuf ~= buf then go.save(buf) end
-  -- 基準の位置へ戻る
-  local pos = api.nvim_buf_get_extmark_by_id(bbuf, BASE, bst.base.mark, {})
-  api.nvim_buf_clear_namespace(bbuf, BASE, 0, -1)
-  bst.base = nil
-  if bbuf == buf then
-    if pos[1] then pcall(api.nvim_win_set_cursor, 0, { pos[1] + 1, pos[2] }) end
   else
-    -- gs の右から: 一覧を閉じて、基準の画面へ戻る
-    vim.schedule(function() require('ordoch.nvim.search').close(function()
-      for _, w in ipairs(api.nvim_list_wins()) do
-        if api.nvim_win_get_buf(w) == bbuf then
-          api.nvim_set_current_win(w)
-          if pos[1] then pcall(api.nvim_win_set_cursor, w, { pos[1] + 1, pos[2] }) end
-        end
+    -- まず全部の組（子 → 親）を決める（書くと行がずれるので、先に決めてから、下の行から書く）
+    local parent = a
+    local pfile, pline = a.file, a_line
+    local plan = {}
+    for _, u in ipairs(units) do
+      local h = hit_of(u.file, u.line)
+      local t = h and ops.resolve_target(h)
+      local same = t and t.file == a.file and t.anchor == a.anchor
+      local bad = same or has_reply(u.file, u.line) or replies_up_to(pfile, pline, u.file, u.line)
+      if bad then
+        skipped = skipped + 1
+      else
+        plan[#plan + 1] = { file = u.file, line = u.line, parent = parent }
+        if kind == 'chain' and t then parent, pfile, pline = t, u.file, u.line end
       end
-    end) end)
+    end
+    table.sort(plan, function(x, y)
+      if x.file ~= y.file then return x.file < y.file end
+      return x.line > y.line
+    end)
+    for _, e in ipairs(plan) do
+      ops.add_rel(e.file, e.line, { kind = 'reply', text = e.parent.text, file = e.parent.file, anchor = e.parent.anchor })
+      for _, r in ipairs(tags) do ops.add_rel(e.file, e.line, r) end
+    end
   end
-  require('ordoch.nvim.render').render(bbuf)
-  redraw(buf); redraw(bbuf)
-  return true
+  go.save(buf)
+  local p = api.nvim_buf_get_extmark_by_id(buf, PEND, mark, {})
+  api.nvim_buf_clear_namespace(buf, PEND, 0, -1)
+  Sel.clear(M.S); M.pending = nil
+  if p[1] then pcall(api.nvim_win_set_cursor, 0, { p[1] + 1, pos[2] }) end
+  require('ordoch.nvim.render').render(buf)
+  redraw_all()
+  if skipped > 0 then
+    vim.notify(('%d 件は、自分自身・すでにリプライ済み・循環になるため、つなぎませんでした'):format(skipped), vim.log.levels.INFO)
+  end
+end
+
+--- materialize して、選んだ順の { file, line } を返す（本文の行は小ブロックになる）
+function M.materialize_map(sel)
+  local out = M.materialize(sel)
+  local by = {}
+  for _, x in ipairs(out) do by[x.orig] = x end
+  local res = {}
+  for _, t in ipairs(sel) do if by[t] then res[#res + 1] = by[t] end end
+  return res
 end
 
 ---------------------------------------------------------------------------
@@ -391,8 +456,8 @@ end
 ---------------------------------------------------------------------------
 --- 選んだものがあればそれ、無ければカーソルの対象
 function M.targets(buf)
-  local st = st_of(buf)
-  if st and st.sel and #st.sel > 0 then return vim.deepcopy(st.sel) end
+  local r = M.resolved()
+  if #r > 0 then return r end
   local t = target_at(buf, api.nvim_win_get_cursor(0)[1])
   return t and { t } or {}
 end
@@ -400,16 +465,79 @@ end
 --- gt: 選んだもの全部を、選んだグループに入れる
 function M.tag(buf)
   local ops = require('ordoch.nvim.ops')
-  local go = require('ordoch.nvim.go')
-  go.save(buf)
+  go_mod().save(buf)
   local ts = M.targets(buf)
   if #ts == 0 then return end
   ops.pick_group(function(gfile)
-    local units = materialize(ts)
+    local units = M.materialize(ts)
     for _, u in ipairs(units) do ops.add_rel(u.file, u.line, ops.tag_rel(gfile)) end
-    M.clear(buf)
-    redraw(buf)
+    M.clear_all()
   end)
+end
+
+--- gT: 選んだ文章が持つタグの和集合を、持つ文章の数つきで出す。x で、選んだ文章からだけ外す
+function M.edit_tags(buf)
+  local picker = require('ordoch.nvim.picker')
+  local ops = require('ordoch.nvim.ops')
+  go_mod().save(buf)
+  local ts = M.targets(buf)
+  local units, seen = {}, {}
+  for _, t in ipairs(ts) do
+    local l = unit_line(t)
+    if l and not seen[t.file .. ':' .. l] then seen[t.file .. ':' .. l] = true; units[#units + 1] = { file = t.file, line = l } end
+  end
+  if #units == 0 then return end
+  local function current()
+    local count, order = {}, {}
+    for _, u in ipairs(units) do
+      for _, r in ipairs(rel.rels_at(store.read(u.file) or {}, u.line)) do
+        local k = r.kind == 'tag' and r.file or (r.kind == 'notag' and '-' or nil)
+        if k then
+          if not count[k] then count[k] = { n = 0, r = r }; order[#order + 1] = k end
+          count[k].n = count[k].n + 1
+        end
+      end
+    end
+    local out = {}
+    for _, k in ipairs(order) do
+      local c = count[k]
+      local name = c.r.kind == 'tag' and c.r.text or require('ordoch.nvim.i18n').t('分類不要')
+      out[#out + 1] = { icon = c.r.kind == 'tag' and 'tag' or 'notag', text = ('%s %d/%d'):format(name, c.n, #units), data = { key = k, kind = c.r.kind, file = c.r.file } }
+    end
+    return out
+  end
+  local function remove(ds)
+    for _, u in ipairs(units) do
+      local lines = store.read(u.file) or {}
+      local rs = rel.rels_at(lines, u.line)
+      table.sort(rs, function(x, y) return x.line > y.line end)
+      for _, r in ipairs(rs) do
+        for _, d in ipairs(ds) do
+          if (d.kind == 'tag' and r.kind == 'tag' and r.file == d.file) or (d.kind == 'notag' and r.kind == 'notag') then
+            lines = rel.remove_line(lines, r.line)
+          end
+        end
+      end
+      store.write(u.file, lines)
+    end
+  end
+  picker.open({
+    no_input = true, multi = true, empty = '（タグなし）',
+    help = { 'x 外す', 'Space 選ぶ', 'Enter グループを開く', 'Esc 閉じる' },
+    items = function() return current() end,
+    keys = { x = function(item, p)
+      local ds = {}
+      for i in pairs(p.marked) do ds[#ds + 1] = p.items[i].data end
+      if #ds == 0 and item then ds = { item.data } end
+      if #ds == 0 then return end
+      remove(ds)
+      p.refresh()
+    end },
+    on_choose = function(item)
+      if item and item.data.file then require('ordoch.nvim.views').open_group(item.data.file) end
+    end,
+  })
+  local _ = ops
 end
 
 --- x: 除外する。除外だけを表示している時は解除する
@@ -435,9 +563,8 @@ function M.exclude(buf)
       end
     end
   end
-  M.clear(buf)
+  M.clear_all()
   require('ordoch.nvim.go').apply_filter(buf)
-  redraw(buf)
 end
 
 --- y: 選んだものの本文を、選んだ順にクリップボードへ

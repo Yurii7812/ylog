@@ -536,7 +536,6 @@ function M.enter(buf)
   local st = M.state[buf]
   if not st or st.active then return end
   st.active = true
-  st.sel = {}
   local sel = require('ordoch.nvim.go_sel')
   local o = { buffer = buf, nowait = true }
   local map = vim.keymap.set
@@ -550,20 +549,12 @@ function M.enter(buf)
   end
   m('n', 'v', function() sel.toggle_line(buf) end)
   m('n', 'V', function() sel.toggle_range(buf) end)
-  m('n', '<CR>', function()
-    if require('ordoch.nvim.nav').open_focus() then return end
-    if ops_follow() then return end
-    sel.enter(buf)
-  end)
-  -- r / l は、基準と選んだものが揃って待っている時だけ関係付け。それ以外は Vim の元の動き
-  for _, k in ipairs({ 'r', 'l' }) do
+  m('n', '<Space>', function() sel.space_or_check(buf) end)
+  -- l / r / R: カーソルの位置の文章に、選んだ文章をつなぐ（何も選んでいなければ Vim の元の動き）
+  for k, kind in pairs({ l = 'link', r = 'chain', R = 'each' }) do
     m('n', k, function()
-      if sel.ready(buf) then
-        local ok, err = pcall(sel.relate, buf, k == 'r' and 'reply' or 'link')
-        if not ok then vim.notify('関係付けでエラー: ' .. tostring(err), vim.log.levels.ERROR) end
-        return
-      end
-      api.nvim_feedkeys(k, 'n', false)
+      if sel.count() == 0 then return api.nvim_feedkeys(k, 'n', false) end
+      sel.relate(buf, kind)
     end)
   end
   m('n', '<Esc>', function()
@@ -583,6 +574,7 @@ function M.enter(buf)
   m('n', 'x', function() sel.exclude(buf) end)
   m('n', 'y', function() sel.copy(buf) end)
   m('n', 'gt', function() sel.tag(buf) end)
+  m('n', 'gT', function() sel.edit_tags(buf) end)
   -- 隠している行（m / M）を飛ばして動く。見えている通りにカーソルが動くように
   for key, d in pairs({ j = 1, k = -1, ['<Down>'] = 1, ['<Up>'] = -1 }) do
     m('n', key, function()
@@ -610,12 +602,9 @@ function M.leave(buf)
   if not st or not st.active then return end
   st.active = false
   for _, k in ipairs(st.keys or {}) do pcall(vim.keymap.del, k[1], k[2], { buffer = buf }) end
-  require('ordoch.nvim.go_sel').clear(buf)
+  local gs = require('ordoch.nvim.go_sel')
+  if st.note then gs.unpaint(buf) else gs.clear_all(); gs.unpaint(buf) end
   st.mode = nil
-  vim.keymap.set('n', '<CR>', function()
-    if require('ordoch.nvim.nav').open_focus() then return end
-    ops_follow()
-  end, { buffer = buf, nowait = true })
   M.apply_filter(buf)
   vim.b[buf].ordoch_help = nil
   help.update()

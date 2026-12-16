@@ -233,7 +233,7 @@ local ART = {
 function M.art(width, height)
   local w = vim.fn.strdisplaywidth(ART[1])
   if false and width >= w + 2 and height >= #ART + 6 then return ART end
-  local spaced = 'y l o g'
+  local spaced = 'Y l o g'
   if width >= #spaced + 2 then return { spaced } end
   return { brand.name }
 end

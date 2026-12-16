@@ -7,7 +7,6 @@ local icons = require('ordoch.nvim.icons')
 
 local M = {}
 local api = vim.api
-local nav_hide
 local T = require('ordoch.nvim.i18n').t
 local ns = api.nvim_create_namespace('ordoch.views')
 local I = require('ordoch.nvim.i18n')
@@ -71,7 +70,7 @@ local function show(name, rows, help, vopts)
     local n = #rows
     local i = api.nvim_win_get_cursor(0)[1] + d
     while i >= 1 and i <= n do
-      if (M.actions[buf] or {})[i] then return api.nvim_win_set_cursor(0, { i, 0 }) end
+      if (M.actions[buf] or {})[i] or rows[i].selfgroup then return api.nvim_win_set_cursor(0, { i, 0 }) end
       i = i + d
     end
   end
@@ -83,13 +82,10 @@ local function show(name, rows, help, vopts)
   end
   -- 選んでいる行は「文字を選んだ」見た目にして、カーソルは消す（利用者の要望 2026-12-15）
   local g = api.nvim_create_augroup('ordoch.view.' .. buf, { clear = true })
-  local nav = require('ordoch.nvim.nav')
   api.nvim_create_autocmd({ 'CursorMoved', 'BufEnter' }, { group = g, buffer = buf, callback = function()
     if api.nvim_get_current_buf() ~= buf or api.nvim_get_mode().mode:sub(1, 1) == 'i' then return end
-    nav.hide_cursor()
     M.paint_focus(buf)
   end })
-  api.nvim_create_autocmd({ 'BufLeave', 'WinLeave' }, { group = g, buffer = buf, callback = function() nav.show_cursor() end })
   require('ordoch.nvim.help').update()
   -- 最初の開ける行へ（描き直しの時は、元のカーソルの行）
   if keep_cursor then
@@ -101,7 +97,6 @@ local function show(name, rows, help, vopts)
   end
   M.icon_len[buf] = {}
   for i, r in ipairs(rows) do M.icon_len[buf][i] = r.icon and (#icons.char(r.icon) + 1) or 0 end
-  if not vopts.preview then nav_hide() end
   M.paint_focus(buf)
   return buf
 end
@@ -112,13 +107,12 @@ M.kind = {}
 M.organizing = {}
 local fns = api.nvim_create_namespace('ordoch.views.focus')
 
-nav_hide = function() require('ordoch.nvim.nav').hide_cursor() end
 
 --- 今の行の名前（アイコンの後ろ）を選んだ見た目に
 function M.paint_focus(buf)
   api.nvim_buf_clear_namespace(buf, fns, 0, -1)
   local row = api.nvim_win_get_cursor(0)[1]
-  if not (M.actions[buf] or {})[row] then return end
+  if not ((M.actions[buf] or {})[row] or (M.rows[buf] or {})[row].selfgroup) then return end
   local line = api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ''
   local s = (M.icon_len[buf] or {})[row] or 0
   -- 右の日付（薄い字）は選ばない
@@ -172,6 +166,17 @@ function M.open_index(vopts)
   return buf
 end
 
+--- 一覧の行（日記・資料）で ga: そのノートの名前を変える（日記は日付のあとの部分だけ）
+local function rename_on_row(buf, rows, reopen_fn)
+  vim.keymap.set('n', 'ga', function()
+    local cur = api.nvim_win_get_cursor(0)
+    local row = rows[cur[1]]
+    if row and row.file then
+      M.rename_note(row.file, function() reopen_fn(); pcall(api.nvim_win_set_cursor, 0, cur) end)
+    end
+  end, { buffer = buf, nowait = true })
+end
+
 --- 日記の一覧（古い順。下ほど新しい）
 function M.open_diaries()
   local idx = store.refresh()
@@ -183,9 +188,10 @@ function M.open_diaries()
     if n.title and n.title ~= '' and n.title ~= n.date then
       label = vim.startswith(n.title, n.date) and n.title or (n.date .. ' ' .. n.title)
     end
-    rows[#rows + 1] = { icon = 'diary', text = label, action = open_note(n.file) }
+    rows[#rows + 1] = { icon = 'diary', text = label, file = n.file, action = open_note(n.file) }
   end
   local buf = show('diary', rows)
+  rename_on_row(buf, rows, M.open_diaries)
   api.nvim_win_set_cursor(0, { api.nvim_buf_line_count(buf), 0 })
 end
 
@@ -197,9 +203,10 @@ function M.open_materials()
   for _, n in ipairs(idx:materials()) do
     local date = n.created:match('^%d%d%d%d(%d%d)(%d%d)')
     local dim = date and ('  ' .. n.created:sub(5, 6) .. '/' .. n.created:sub(7, 8)) or nil
-    rows[#rows + 1] = { icon = 'note', text = n.title .. (dim or ''), dim = dim, action = open_note(n.file) }
+    rows[#rows + 1] = { icon = 'note', text = n.title .. (dim or ''), dim = dim, file = n.file, action = open_note(n.file) }
   end
   local buf = show('materials', rows)
+  rename_on_row(buf, rows, M.open_materials)
   api.nvim_win_set_cursor(0, { api.nvim_buf_line_count(buf), 0 })
   M.paint_focus(buf)
 end
@@ -209,7 +216,7 @@ function M.open_group(gfile, vopts)
   local idx = store.refresh()
   local g = idx.notes[gfile]
   if not g then return vim.notify(T('グループがありません'), vim.log.levels.WARN) end
-  local rows = { { text = '# ' .. g.title, title = true } }
+  local rows = { { text = '# ' .. g.title, title = true, selfgroup = gfile } }
   if #g.parents == 0 then
     rows[#rows + 1] = { icon = 'parent', text = 'Index', up = 'index', action = M.open_index }
   else
@@ -379,32 +386,64 @@ end
 -- Space で選ぶ（いくつでも）。選んだものは、Enter で下のグループへ・BS で上へ動いても残る（2026-12-15 利用者の要望）。
 -- 選んだものが無ければ、V の範囲かカーソルの行が対象。
 ---------------------------------------------------------------------------
-M.ORGANIZE_HELP = { 'Space 選ぶ', 't 入れる', 'T 外す', 'M 移す', 'X 解体', 'ga 名前', 'c 本文', 'C 連なり', 'gC チェック', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
--- 選んだもの: { {key, group=file | member=m, from=選んだ時のグループ（Index なら nil）, label} }
-M.picked = {}
+M.ORGANIZE_HELP = { 'Space 選ぶ', 'v 行', 'V 範囲', 'Esc 解除', 't 入れる', 'T 外す', 'M 移す', 'X 解体', 'ga 名前', 'c 本文', 'C 連なり', 'gC チェック', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
+-- 選んだもの（ジャーナルの go と同じ集合 go_sel.S。ファイルの行のキー）。階層を動いても残る。
+-- 文章はその単位の行すべて、グループはその題の行を選ぶ。選んだ時にいたグループは M.from_of に覚える。
+M.from_of = {}
+M.vstart = nil
 local pns = api.nvim_create_namespace('ordoch.views.picked')
+local function GS() return require('ordoch.nvim.go_sel') end
 
-local function row_key(r)
-  if r.group then return 'g:' .. r.group end
-  if r.member then return 'm:' .. r.member.note.file .. ':' .. tostring(r.member.unit.line or r.member.unit.first or 0) end
+local function title_line_of(file)
+  local doc = require('ordoch.core.parse').parse(store.read(file) or {})
+  return doc.title and doc.title.line
 end
 
-local function picked_index(key)
-  for i, p in ipairs(M.picked) do if p.key == key then return i end end
+--- 行 r を選ぶ時のキー（文章: 単位の全部の行・グループ: 題の行）
+local function row_keys(r)
+  local gs = GS()
+  local g = r.selfgroup or r.group
+  if g then
+    local tl = title_line_of(g)
+    return tl and { gs.key_of(g, tl) } or {}
+  end
+  if r.member then
+    local u = r.member.unit
+    local from = u.first or u.line
+    local out = {}
+    for l = from, u.stop or from do out[#out + 1] = gs.key_of(r.member.note.file, l) end
+    return out
+  end
+  return {}
 end
 
---- 選んだ行に印を描く・下の説明に数を出す
+--- 行 r の選んだ時の所属元（Index・題の行の自分自身は、親）
+local function row_from(buf, r)
+  if r.selfgroup then
+    local n = store.index.notes[r.selfgroup]
+    return n and n.parents[1] or nil
+  end
+  local k = M.kind[buf]
+  return k ~= 'index' and k or nil
+end
+
+local function row_selected(r)
+  local ks = row_keys(r)
+  return ks[1] ~= nil and require('ordoch.core.selection').has(GS().S, ks[1])
+end
+
+--- 選んだ行を Neovim の Visual と同じ色で描く・下の説明に数を出す
 function M.paint_picked(buf)
   api.nvim_buf_clear_namespace(buf, pns, 0, -1)
   for i, r in ipairs(M.rows[buf] or {}) do
-    local k = row_key(r)
-    if k and picked_index(k) then
-      api.nvim_buf_set_extmark(buf, pns, i - 1, 0, { virt_text = { { icons.char('check') .. ' ', icons.hl('check') } }, virt_text_pos = 'inline' })
+    if (r.group or r.member or r.selfgroup) and (row_selected(r) or (M.vstart and M.vstart.buf == buf and M.vstart.row == i)) then
+      api.nvim_buf_set_extmark(buf, pns, i - 1, 0, { line_hl_group = 'OrdochSelected', priority = 90 })
     end
   end
   if M.organizing[buf] then
     local help = vim.deepcopy(M.ORGANIZE_HELP)
-    if #M.picked > 0 then table.insert(help, 1, I_f_count(#M.picked)) end
+    local n = #GS().resolved()
+    if n > 0 then table.insert(help, 1, I_f_count(n)) end
     vim.b[buf].ordoch_help = { n = help, v = help }
     require('ordoch.nvim.help').update()
   end
@@ -422,28 +461,51 @@ local function reopen(buf, organize)
   M.paint_focus(api.nvim_get_current_buf())
 end
 
---- 対象の行: Space で選んだもの（ほかの階層で選んだものも）、無ければ V の範囲かカーソルの行。
+--- 選ぶ（Space / v / V が同じ規則）。rows は行の番号の配列
+local function select_rows(buf, idxs)
+  local keys = {}
+  local list = M.rows[buf] or {}
+  for _, i in ipairs(idxs) do
+    local r = list[i]
+    if r then
+      local ks = row_keys(r)
+      for _, k in ipairs(ks) do keys[#keys + 1] = k end
+      if ks[1] then M.from_of[ks[1]] = { from = row_from(buf, r) } end
+    end
+  end
+  require('ordoch.core.selection').apply(GS().S, keys)
+end
+
+--- 対象: 選んだもの（ほかの階層で選んだものも）、無ければカーソルの行。
 --- { {group=file} | {member=m}, from=元のグループ }
 local function selected_rows(buf)
-  local a, b
-  local mode = api.nvim_get_mode().mode
-  if #M.picked > 0 and not mode:match('^[vV\22]') then
-    local out = M.picked
-    M.picked = {}
+  local gs = GS()
+  local out = {}
+  local idx = store.index
+  local function add_target(t, from)
+    local n = idx.notes[t.file]
+    if not n then return end
+    if t.kind == 'unit' and n.kind == 'group' and t.line == title_line_of(t.file) then
+      out[#out + 1] = { group = t.file, from = from }
+      return
+    end
+    for _, u in ipairs(n.units) do
+      if u.line == t.line then out[#out + 1] = { member = { note = n, unit = u }, from = from }; return end
+    end
+  end
+  local picked = gs.resolved()
+  if #picked > 0 then
+    for _, t in ipairs(picked) do
+      local f = M.from_of[t.key]
+      add_target(t, f and f.from or nil)
+    end
+    gs.clear_all()
+    M.from_of = {}
     return out
   end
-  if mode:match('^[vV\22]') then
-    a, b = vim.fn.line('v'), vim.fn.line('.')
-    if a > b then a, b = b, a end
-    api.nvim_feedkeys(api.nvim_replace_termcodes('<Esc>', true, false, true), 'nx', false)
-  else
-    a = api.nvim_win_get_cursor(0)[1]; b = a
-  end
-  local out = {}
-  local from = M.kind[buf] ~= 'index' and M.kind[buf] or nil
-  for i = a, b do
-    local r = (M.rows[buf] or {})[i]
-    if r and (r.group or r.member) then out[#out + 1] = { group = r.group, member = r.member, from = from } end
+  local r = (M.rows[buf] or {})[api.nvim_win_get_cursor(0)[1]]
+  if r and (r.group or r.member or r.selfgroup) then
+    out[#out + 1] = { group = r.selfgroup or r.group, member = r.member, from = row_from(buf, r) }
   end
   return out
 end
@@ -473,24 +535,26 @@ local function put_in(r, to)
   local ops = require('ordoch.nvim.ops')
   local idx = store.index
   if r.group then
-    if is_descendant(idx, to, r.group) then return end -- 自分の下には入れない
+    if is_descendant(idx, to, r.group) then return false end -- 自分・自分の下には入れない
     local tl = title_line(r.group)
     if tl then ops.add_rel(r.group, tl, ops.tag_rel(to)) end
   else
     ops.add_rel(r.member.note.file, r.member.unit.line, ops.tag_rel(to))
   end
+  return true
 end
 
 -- 1行を「今のグループ from から外す」（to があれば付け替え）
 local function take_out(r, from, to)
   local ops = require('ordoch.nvim.ops')
   if r.group then
-    if to and is_descendant(store.index, to, r.group) then return end
+    if to and is_descendant(store.index, to, r.group) then return false end
     local tl = title_line(r.group)
     if tl then ops.retag(r.group, tl, from, to) end
   else
     ops.retag(r.member.note.file, r.member.unit.line, from, to)
   end
+  return true
 end
 
 local function current_group(buf)
@@ -498,7 +562,7 @@ local function current_group(buf)
   return k ~= 'index' and k or nil
 end
 
-local ORG_KEYS = { 't', 'T', 'M', 'X', 'r', 'ga', 'gC', 'c', 'C', 'q', '<Space>', '<CR>', '<BS>' }
+local ORG_KEYS = { 't', 'T', 'M', 'X', 'r', 'ga', 'gC', 'c', 'C', 'q', '<Space>', 'v', 'V', '<Esc>', '<CR>', '<BS>' }
 
 function M.organize(buf)
   reopen(buf, true)
@@ -510,32 +574,48 @@ function M.organize(buf)
     ops.retext_groups()
     M.organize(buf)
   end
-  map({ 'n', 'x' }, 't', function()
+  local function warn_blocked(n)
+    if n > 0 then vim.notify(I.f('%d 件は、自分自身・自分の下・グループの親を増やす操作のため、動かしませんでした', n), vim.log.levels.INFO) end
+  end
+  -- t: 文章に所属グループを足す。グループには使えない（グループの親は1つ。移すなら M）
+  map('n', 't', function()
     local rows = selected_rows(buf)
     if #rows == 0 then return end
+    local blocked = 0
     ops.pick_group(function(to)
-      for _, r in ipairs(rows) do put_in(r, to) end
+      for _, r in ipairs(rows) do
+        if r.group or not put_in(r, to) then blocked = blocked + 1 end
+      end
+      warn_blocked(blocked)
       done()
     end, { prompt = '入れる先: ' })
   end, o)
-  map({ 'n', 'x' }, 'T', function()
+  map('n', 'T', function()
     for _, r in ipairs(selected_rows(buf)) do
       if r.from then take_out(r, r.from, nil) end
     end
     done()
   end, o)
-  map({ 'n', 'x' }, 'M', function()
+  -- M: 文章は今の所属から外して新しいグループへ（ほかの所属は残る）。グループは親を変える（中身はそのまま）
+  map('n', 'M', function()
     local rows = selected_rows(buf)
     if #rows == 0 then return end
     local g = current_group(buf)
+    local ex = {}
+    for _, r in ipairs(rows) do if r.group then ex[r.group] = true end end
+    if g then ex[g] = true end
     ops.pick_group(function(to)
+      local blocked = 0
       for _, r in ipairs(rows) do
-        if r.from then take_out(r, r.from, to) else put_in(r, to) end
+        local ok
+        if r.from then ok = take_out(r, r.from, to) else ok = put_in(r, to) end
+        if not ok then blocked = blocked + 1 end
       end
+      warn_blocked(blocked)
       done()
-    end, { prompt = '移す先: ', base = g, exclude = g and { [g] = true } or nil })
+    end, { prompt = '移す先: ', base = g, exclude = next(ex) and ex or nil })
   end, o)
-  map({ 'n', 'x' }, 'X', function()
+  map('n', 'X', function()
     local rows = selected_rows(buf)
     local targets = {}
     for _, r in ipairs(rows) do if r.group then targets[#targets + 1] = r.group end end
@@ -580,27 +660,38 @@ function M.organize(buf)
       pcall(vim.keymap.del, 'n', k, { buffer = buf })
       pcall(vim.keymap.del, 'x', k, { buffer = buf })
     end
-    M.picked = {}
+    GS().clear_all(); M.from_of = {}; M.vstart = nil
     reopen(buf, false)
   end, o)
-  -- Space: 選ぶ・やめる（次の行へ進む）
-  map('n', '<Space>', function()
-    local row = api.nvim_win_get_cursor(0)[1]
+  -- Space / v: 今の行を選ぶ・外す。V: 1回目で始め、2回目で間の行を選ぶ・外す。Esc: 範囲をやめる・選んだものを外す
+  local function here() return api.nvim_win_get_cursor(0)[1] end
+  local function selectable(row)
     local r = (M.rows[buf] or {})[row]
-    local k = r and row_key(r)
-    if not k then return end
-    local i = picked_index(k)
-    if i then
-      table.remove(M.picked, i)
+    return r and (r.group or r.member or r.selfgroup)
+  end
+  for _, k in ipairs({ '<Space>', 'v' }) do
+    map('n', k, function()
+      if selectable(here()) then select_rows(buf, { here() }) end
+      M.paint_picked(buf)
+    end, o)
+  end
+  map('n', 'V', function()
+    if not M.vstart then
+      M.vstart = { buf = buf, row = here() }
     else
-      M.picked[#M.picked + 1] = { key = k, group = r.group, member = r.member,
-        from = M.kind[buf] ~= 'index' and M.kind[buf] or nil }
+      local a, b = M.vstart.row, here()
+      M.vstart = nil
+      if a > b then a, b = b, a end
+      local idxs = {}
+      for i = a, b do if selectable(i) then idxs[#idxs + 1] = i end end
+      select_rows(buf, idxs)
     end
     M.paint_picked(buf)
-    for n = row + 1, #(M.rows[buf] or {}) do
-      if (M.actions[buf] or {})[n] then api.nvim_win_set_cursor(0, { n, 0 }); break end
-    end
-    M.paint_focus(buf)
+  end, o)
+  map('n', '<Esc>', function()
+    if M.vstart then M.vstart = nil
+    else GS().clear_all(); M.from_of = {} end
+    M.paint_picked(buf)
   end, o)
   -- 階層を動いても整理のまま（選んだものも残る）
   local function go_to(target)

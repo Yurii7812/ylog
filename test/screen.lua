@@ -137,6 +137,15 @@ function M:eval(expr)
   return r
 end
 
+--- eval と同じだが、先に Esc を押さない（go の選択を壊さずに調べたい時）
+function M:peek(expr)
+  local out = self.home .. '/eval.txt'
+  vim.fn.delete(out)
+  self:keys(string.format([[:lua vim.fn.writefile({ vim.inspect(%s) }, %q)<CR>]], expr, out), 50)
+  vim.wait(3000, function() return vim.fn.filereadable(out) == 1 end, 20)
+  return vim.fn.filereadable(out) == 1 and table.concat(vim.fn.readfile(out), '\n') or nil
+end
+
 --- 終わる。keep なら置き場を残す（起動し直す試験のため）
 function M:stop(keep)
   pcall(vim.fn.chansend, self.job, vim.api.nvim_replace_termcodes('<Esc>:qa<CR>', true, false, true))
