@@ -383,11 +383,17 @@ function M.detail_items(reopen)
   local ri = add({ text = L('外の AI（Web）は読み取りだけ', 'Web AIs are read-only'), right = remote_ro and L('そうする', 'on') or L('しない', 'off'),
     desc = L('このパソコンの AI は基本設定どおり、Web から来る AI は読み取りだけにします。', 'Local AIs follow the basic settings; AIs coming from the web can only read.'),
     action = function() toggle_remote(); reopen(ri) end })
-  local aie = pol.ai_edit or 'ai'
-  local ai
-  ai = add({ text = L('書き換えてよいノート', 'Notes the AI may rewrite'), right = aie == 'ai' and L('AI が作ったものだけ', 'AI-made only') or L('全部', 'all'),
-    desc = L('「書き換え」を許した時に、どのノートまで書き換えられるか。利用者が書いたノートと、AI が作ったノートで分けられます。', 'When "Rewrite" is on: only notes made by an AI, or all notes.'),
-    action = function() set_detail('ai_edit', aie == 'ai' and 'all' or 'ai'); reopen(ai) end })
+  local custom = pol.custom or ''
+  local ci
+  ci = add({ text = L('カスタム指示', 'Custom instructions'), right = custom:match('%S') and L('あり', 'set') or L('なし', 'none'),
+    desc = L('AI に毎回読ませる、あなたの指示。組み込みの決まりより優先されます（許していない道具が断られることは変わりません）。空にすると解除。', 'Your own instructions, read by the AI every time. They take priority over the built-in rules; denied tools stay denied. Empty clears.'),
+    action = function()
+      vim.ui.input({ prompt = L('カスタム指示: ', 'Custom instructions: '), default = custom }, function(v)
+        if v == nil then return end
+        set_detail('custom', vim.trim(v) ~= '' and v or nil)
+        reopen(ci)
+      end)
+    end })
   local deny = pol.deny_groups or {}
   local di
   di = add({ text = L('AI に見せないグループ', 'Groups hidden from the AI'), right = #deny > 0 and (#deny .. L(' 個', '')) or L('なし', 'none'),

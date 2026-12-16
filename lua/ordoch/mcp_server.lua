@@ -79,6 +79,13 @@ local srv = Mcp.new({
   today = function() return os.date('%Y-%m-%d') end,
   -- 権限は呼び出しのたびに設定から読み直す（利用者が変えたらすぐ効く。AI から変える道はない）
   policy = function() return Mcp.policy_from(conf()) end,
+  -- カスタム指示だけは、利用者に頼まれた AI が変えられる（権限などの設定は変えられない）
+  set_custom = function(text)
+    local c = vim.deepcopy(conf())
+    c.detail = type(c.detail) == 'table' and c.detail or {}
+    c.detail.custom = text
+    settings.set('mcp', c)
+  end,
   log = function(e) M_log(e) end,
   ask = function(name, a, origin) return M_ask(name, a, origin) end,
   version = '1',

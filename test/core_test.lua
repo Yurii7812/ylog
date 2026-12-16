@@ -640,10 +640,30 @@ do
   pol.deny_groups = nil
   pol.basic.rewrite = true
   local _, e11 = call('rewrite', { file = '20261213000000.md', heading = '読書の方法', text = '直した' })
-  t.eq(e11, true, 'MCP: 書き換えは AI が作ったノートだけ（利用者のノートは断る）')
-  pol.ai_edit = 'all'
-  call('rewrite', { file = '20261213000000.md', heading = '読書の方法', text = '直した' })
-  t.ok(table.concat(files['/v/20261213000000.md'], '\n'):find('直した', 1, true), 'MCP: 設定で許せば書き換えられる')
+  t.ok(not e11, 'MCP: 書き換えを許せば、利用者のノートも頼まれた範囲を書き換えられる')
+  t.ok(table.concat(files['/v/20261213000000.md'], '\n'):find('直した', 1, true), 'MCP: 書き換えた')
+  local _, e12 = call('rewrite', { file = '20261213000000.md', heading = '読書の方法', text = '## 別の見出し' })
+  t.eq(e12, true, 'MCP: 書き換えで見出しは変えられない')
+  local nn = call('new_note', { title = '新しい考え', text = '一行目\n二行目' })
+  local nf = nn:match('%d+%.md')
+  t.ok(nf and table.concat(files['/v/' .. nf], '\n'):find('# 新しい考え\n\n一行目\n二行目', 1, true), 'MCP: 日記と別の新しいノートを作れる')
+  pol.custom = 'いつも敬語で'
+  srv.seen = {}
+  t.ok(call('read_manual', {}):find('いつも敬語で', 1, true), 'MCP: カスタム指示がマニュアルに入る')
+  pol.custom = nil
+  srv.set_custom = function(x) pol.custom = x end
+  call('read_manual', {})
+  call('set_custom_instructions', { text = '短く答える' })
+  t.eq(pol.custom, '短く答える', 'MCP: AI が頼まれてカスタム指示を変えられる')
+  call('read_manual', {})
+  call('set_custom_instructions', { text = '' })
+  call('read_manual', {})
+  t.eq(pol.custom, nil, 'MCP: カスタム指示を消せる')
+  call('rewrite', { file = '20261213000000.md', heading = '読書の方法', text = '直した', target = '直した' })
+  call('rewrite', { file = '20261213000000.md', heading = '読書の方法', text = '二度直した', target = '直した' })
+  t.ok(table.concat(files['/v/20261213000000.md'], '\n'):find('二度直した', 1, true), 'MCP: 指定した文章だけを書き換えられる')
+  local _, e13 = call('rewrite', { file = '20261213000000.md', heading = '読書の方法', text = 'x', target = '存在しない文章' })
+  t.eq(e13, true, 'MCP: 指定した文章が無ければ断る')
   t.ok(#hist > 5 and hist[1].tool, 'MCP: 操作の履歴が残る')
 end
 

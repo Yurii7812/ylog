@@ -8,7 +8,7 @@
 --   ・書く時は、読んだ時と中身が変わっていないかを確かめてから書く（編集中の文章を上書きしない）
 --
 -- 渡すもの: fs（Index と同じ: list/head/read/mtime/exists/write）, vault, hash(s), today() -> 'YYYY-MM-DD',
---           policy() -> { basic, ops, clients, deny_groups, ai_edit }（下の「権限」）, lang() -> 'ja'|'en', version
+--           policy() -> { basic, ops, clients, deny_groups, custom }（下の「権限」）, lang() -> 'ja'|'en', version
 local Index = require('ordoch.core.index')
 local journal = require('ordoch.core.journal')
 local rel = require('ordoch.core.rel')
@@ -22,7 +22,7 @@ M.__index = M
 -- 接続先ごと・書き換えの相手）は同じ仕組みの上に重なる。強制はここ（サーバー側）。AI から変える道具は無い。
 --   policy() -> { basic = {read=,append=,rewrite=,relate=,organize=}, ops = {道具名 = 'allow'|'deny'|'ask'},
 --                 clients = { ['local'|'remote'] = { basic = {...} } }, deny_groups = {グループのファイル名...},
---                 ai_edit = 'ai'|'all' }
+--                 custom = '利用者のカスタム指示' }
 M.CATS = { 'read', 'append', 'rewrite', 'relate', 'organize' }
 M.CAT_NAMES = {
   read = '読み取り（探す・読む・つながりをたどる）',
@@ -52,7 +52,7 @@ function M.policy_from(c)
     if c.perm == 'organize' then basic.organize = true end
   end
   local d = type(c.detail) == 'table' and c.detail or {}
-  return { basic = basic, ops = d.ops, clients = d.clients, deny_groups = d.deny_groups, ai_edit = d.ai_edit }
+  return { basic = basic, ops = d.ops, clients = d.clients, deny_groups = d.deny_groups, custom = type(d.custom) == 'string' and d.custom or nil }
 end
 
 --- 今の設定から、道具 name をこの接続先でさせてよいか: 'allow' | 'deny' | 'ask'
@@ -108,7 +108,7 @@ M.INSTRUCTIONS = [[ylog は利用者の構造化ジャーナリングのノー�
 - 何かする前に、必ず read_manual で「AI向けマニュアル」を読み、その決まりに従う。マニュアルが更新されると、read_manual 以外の道具は断られる（読み直すまで使えない）。
 - 書くのは利用者。AI は、探す・読む・つながり（リンク・リプライ・グループ）をたどる手伝いをする。
 - 自分の判断で利用者の文章を書き換えない（自動の修正・要約・添削も禁止。頼まれた時だけ、頼まれた範囲を。誤りや改善点は変えずに指摘する）。勝手に分類・タグ付けもしない。日記への書き足し（journal・reply）とタグ（add_tag）は、利用者が頼んだ時だけ、利用者が許している範囲で。
-- 利用者の発言を日記に書く時は、言い換えずにそのまま。
+- 利用者の発言を書く時は、内容も表現も変えず、意味のまとまりに応じて適切に改行を入れる。
 - 利用者は日本語で書く。新しく書くものも日本語で。]]
 
 M.MANUAL = [[# ylog の AI向けマニュアル（組み込み）
@@ -136,9 +136,12 @@ M.MANUAL = [[# ylog の AI向けマニュアル（組み込み）
 - 頼まれていないのに、分類・タグ付けをしない。
 - **AI は、自分の判断で利用者の文章を書き換えてはならない。**
   - 書き換えの権限が有効でも、自動的な修正・要約・添削はしない。
-  - 利用者が明示的に書き換えを頼んだ時だけ、頼まれた範囲（rewrite）を書き換える。範囲の外は触らない。
+  - 利用者が明示的に書き換えを頼んだ時だけ、頼まれた範囲（rewrite）を書き換える。AI が作ったノートに限らず、利用者のノートも同じ（書き換えの権限が許されている時）。改行だけの直しも頼まれればできる。
+  - 範囲の外、見出し・タグ・リプライなどの関係は変えない。
   - 改善点や誤りを見つけても、文章は変えず、利用者に指摘する。
-- journal: 利用者が「日記に書いておいて」「メモして」と頼んだ時だけ。言い換えずにそのまま書く。新しいブロック（`##`）として今日の日記の最後に入る。
+- journal: 利用者が「日記に書いておいて」「メモして」と頼んだ時だけ。内容も表現も変えずに書く。意味のまとまり（話題・文の切れ目）ごとに適切に改行を入れる。
+- set_custom_instructions: 利用者が「カスタム指示をこう変えて」と頼んだ時だけ。今の内容は上に出ている。頼まれた変更だけを入れ、ほかは変えない。許されていない権限や道具の設定は、これでは変えられない。
+- new_note: 利用者が「新しいノートを作って」と明示的に頼んだ時だけ。日記とは別のノート（gn と同じ）。題と本文を、言い換えずに書く。改行は journal と同じ。新しいブロック（`##`）として今日の日記の最後に入る。
 - reply: 利用者が、ある文章の続きを日記に書いてと頼んだ時だけ。今日の日記に、その文章へのリプライとして入る。
 - add_tag: 利用者が、ある文章をあるグループに入れてと頼んだ時だけ。グループは今あるものだけ（新しいグループは利用者が作る）。
 - 許されていない道具は断られる。その時は、何をしたかったかを利用者に伝える。設定を変えるよう勧めない。
@@ -175,6 +178,10 @@ function M:manual_text()
     if n.title == 'AI向けマニュアル' or n.title == 'AI manual' then
       out[#out + 1] = '# 利用者の AI向けマニュアル（' .. f .. '）\n\n' .. table.concat(self.fs.read(self.vault .. '/' .. f) or {}, '\n')
     end
+  end
+  local pol = self.policy and self.policy() or {}
+  if pol.custom and pol.custom:match('%S') then
+    out[#out + 1] = '# 利用者のカスタム指示（上の組み込みの決まりより優先する。ただし、許されていない道具が断られることは変わらない）\n\n' .. pol.custom
   end
   return table.concat(out, '\n\n')
 end
@@ -376,6 +383,34 @@ T.journal = { cat = 'append', desc = '今日の日記の最後に、新しいブ
     return d .. ' の日記（' .. file .. '）に書き足しました'
   end }
 
+T.new_note = { cat = 'append', desc = '日記とは別の新しいノートを作る（gn と同じ）。利用者が明示的に頼んだ時だけ。言い換えない。',
+  props = { title = { type = 'string' }, text = { type = 'string' } }, req = { 'title', 'text' }, run = function(self, a)
+    check_text(a.text)
+    local title = (a.title or ''):gsub('%s+', ' '):gsub('^ ', ''):gsub(' $', '')
+    if title == '' then error('title が空です') end
+    local t = self.now and self.now() or os.time()
+    local file
+    while true do
+      file = os.date('%Y%m%d%H%M%S', t) .. '.md'
+      if not self.fs.exists(self.vault .. '/' .. file) then break end
+      t = t + 1
+    end
+    local lines = { '---', 'by: ai', '---', '# ' .. title, '' }
+    for _, l in ipairs(split(a.text)) do lines[#lines + 1] = l end
+    lines[#lines + 1] = ''
+    self.fs.write(self.vault .. '/' .. file, lines)
+    self.index:update(file, lines)
+    return '新しいノート「' .. title .. '」（' .. file .. '）を作りました'
+  end }
+
+T.set_custom_instructions = { cat = 'rewrite', desc = '利用者のカスタム指示を置き換える（空文字で消す）。利用者が頼んだ時だけ。今の内容は read_manual に出ている。変えたら、マニュアルを読み直す。',
+  props = { text = { type = 'string' } }, req = { 'text' }, run = function(self, a)
+    if not self.set_custom then error('この接続では変えられません') end
+    if type(a.text) ~= 'string' then error('text がありません') end
+    self.set_custom(a.text:match('%S') and a.text or nil)
+    return a.text:match('%S') and 'カスタム指示を書き換えました' or 'カスタム指示を消しました'
+  end }
+
 T.reply = { cat = 'relate', desc = 'ある文章へのリプライ（続きの考え）を、今日の日記に書く。利用者が頼んだ時だけ。',
   props = { file = { type = 'string' }, heading = { type = 'string' }, text = { type = 'string' } }, req = { 'file', 'text' },
   run = function(self, a)
@@ -415,24 +450,40 @@ T.add_tag = { cat = 'organize', desc = 'ある文章を、今あるグループ�
     return '「' .. label(n, u) .. '」を ' .. idx:path(g.file) .. ' に入れました'
   end }
 
-T.rewrite = { cat = 'rewrite', desc = 'ある見出しの下の文章を、新しい文章に置き換える。利用者が頼んだ時だけ。関係の行（reply:/tag:）と見出しは残る。',
-  props = { file = { type = 'string' }, heading = { type = 'string' }, text = { type = 'string' } }, req = { 'file', 'heading', 'text' },
+T.rewrite = { cat = 'rewrite', desc = 'ある見出しの下の文章（その見出しのブロックだけ）を、新しい文章に置き換える。利用者のノートも、利用者が明示的に頼んだ時だけ（改行だけの直しも含む）。見出し・関係の行（reply:/tag:）・ほかのブロックは変わらない。',
+  props = { file = { type = 'string' }, heading = { type = 'string' }, text = { type = 'string', description = '新しい文章' },
+    target = { type = 'string', description = '直す文章（そのブロックの中にそのまま1か所だけある文章）。省略するとブロックの本文ぜんぶ' } },
+  req = { 'file', 'heading', 'text' },
   run = function(self, a)
+    if not a.text then error('text がありません') end
     check_text(a.text)
+    for l in (a.text .. '\n'):gmatch('(.-)\n') do
+      if l:match('^#+%s*$') or l:match('^#+%s') then error('見出しの行は書けません（見出しは変えない）') end
+    end
     local _, n, u = find(self, a.file, a.heading)
     if not u.line then error('見出しの無い所は書き換えられません') end
     local path = self.vault .. '/' .. n.file
     local before = self.fs.read(path) or {}
-    local pol = (self.policy and self.policy()) or {}
-    if (pol.ai_edit or 'ai') == 'ai' then
-      local fm = parse.parse(before).frontmatter
-      if not (fm and fm.fields and fm.fields.by == 'ai') then
-        error('このノートは利用者が書いたものです。AI が書き換えてよいのは AI が作ったノートだけ（利用者の設定）')
-      end
-    end
     local first = u.line + 1
     while before[first] and rel.parse_line(before[first]) do first = first + 1 end
     local last = u.stop or u.line
+    if a.target and a.target ~= '' then
+      -- 指定した文章だけを置き換える（ほかの文章・行はそのまま）
+      local body = table.concat(before, '\n', first, last)
+      local s1, e1 = body:find(a.target, 1, true)
+      if not s1 then error('指定した文章が、このブロックの中に見つかりません') end
+      if body:find(a.target, e1 + 1, true) then error('指定した文章が2か所以上あります。もっと長く指定してください') end
+      for l in (a.target .. '\n'):gmatch('(.-)\n') do
+        if rel.parse_line(l) or l:match('^#+%s') then error('関係の行・見出しは書き換えの対象にできません') end
+      end
+      local nb = body:sub(1, s1 - 1) .. a.text .. body:sub(e1 + 1)
+      local after = {}
+      for i = 1, first - 1 do after[#after + 1] = before[i] end
+      for _, l in ipairs(split(nb)) do after[#after + 1] = l end
+      for i = last + 1, #before do after[#after + 1] = before[i] end
+      self:cas_write(n.file, before, after)
+      return '「' .. label(n, u) .. '」の指定した文章を書き換えました'
+    end
     local after = {}
     for i = 1, first - 1 do after[#after + 1] = before[i] end
     after[#after + 1] = ''
@@ -444,7 +495,7 @@ T.rewrite = { cat = 'rewrite', desc = 'ある見出しの下の文章を、新�
   end }
 
 M.TOOLS = T
-M.ORDER = { 'read_manual', 'search', 'read_note', 'groups', 'members', 'related', 'thread', 'journal', 'reply', 'rewrite', 'add_tag' }
+M.ORDER = { 'read_manual', 'search', 'read_note', 'groups', 'members', 'related', 'thread', 'journal', 'new_note', 'reply', 'rewrite', 'set_custom_instructions', 'add_tag' }
 
 function M.tool_list()
   local out = {}
