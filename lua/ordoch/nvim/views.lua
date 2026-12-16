@@ -146,7 +146,7 @@ function M.open_index(vopts)
     local row = rows[api.nvim_win_get_cursor(0)[1]]
     if row and row.group then M.rename_group(row.group, function() M.open_index() end) end
   end
-  for _, k in ipairs({ 'ga', 'gA', 'gN' }) do vim.keymap.set('n', k, rename_here, { buffer = buf, nowait = true }) end
+  for _, k in ipairs({ 'ga' }) do vim.keymap.set('n', k, rename_here, { buffer = buf, nowait = true }) end
   return buf
 end
 
@@ -216,19 +216,20 @@ function M.open_group(gfile, vopts)
         action = open_note(n.file, u.line or u.first), member = m }
     end
   end
-  local help = { 'Enter 開く', 'Tab 次', 'BS 戻る', 'go 整理', 'ga 見出しの名前', 'gN グループの名前', 'gC チェック付き⇔普通', 'gi Index', 'gj 今日' }
+  local help = { 'Enter 開く', 'Tab 次', 'BS 戻る', 'go 整理', 'ga 名前', 'gC チェック付き⇔普通', 'gi Index', 'gj 今日' }
   if g.check then table.insert(help, 2, 'Space 済み⇔まだ') end
   local buf = show('group/' .. gfile, rows, help, vim.tbl_extend('force', vopts or {}, { kind = gfile }))
   local o = { buffer = buf, nowait = true }
   vim.keymap.set('n', 'r', function() M.rename_group(gfile) end, o)
-  vim.keymap.set('n', 'gN', function() M.rename_group(gfile) end, o)
   local function again() M.open_group(gfile) end
   local function member_here()
     local row = rows[api.nvim_win_get_cursor(0)[1]]
     return row and row.member
   end
-  vim.keymap.set('n', 'ga', function() local m = member_here(); if m then M.rename_heading(m, false, again) end end, o)
-  vim.keymap.set('n', 'gA', function() local m = member_here(); if m then M.rename_heading(m, true, again) end end, o)
+  vim.keymap.set('n', 'ga', function()
+    local m = member_here()
+    if m then M.rename_heading(m, false, again) else M.rename_group(gfile) end
+  end, o)
   vim.keymap.set('n', 'gC', function() M.toggle_check_group(gfile) end, o)
   if g.check then
     vim.keymap.set('n', '<Space>', function()
@@ -356,7 +357,7 @@ end
 -- Space で選ぶ（いくつでも）。選んだものは、Enter で下のグループへ・BS で上へ動いても残る（2026-12-15 利用者の要望）。
 -- 選んだものが無ければ、V の範囲かカーソルの行が対象。
 ---------------------------------------------------------------------------
-M.ORGANIZE_HELP = { 'Space 選ぶ', 't 入れる', 'T 外す', 'M 移す', 'X 解体', 'gN 名前', 'C チェック', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
+M.ORGANIZE_HELP = { 'Space 選ぶ', 't 入れる', 'T 外す', 'M 移す', 'X 解体', 'ga 名前', 'C チェック', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
 -- 選んだもの: { {key, group=file | member=m, from=選んだ時のグループ（Index なら nil）, label} }
 M.picked = {}
 local pns = api.nvim_create_namespace('ordoch.views.picked')
@@ -475,7 +476,7 @@ local function current_group(buf)
   return k ~= 'index' and k or nil
 end
 
-local ORG_KEYS = { 't', 'T', 'M', 'X', 'r', 'gN', 'C', 'q', '<Space>', '<CR>', '<BS>' }
+local ORG_KEYS = { 't', 'T', 'M', 'X', 'r', 'ga', 'C', 'q', '<Space>', '<CR>', '<BS>' }
 
 function M.organize(buf)
   reopen(buf, true)
@@ -534,7 +535,7 @@ function M.organize(buf)
       else M.organize(buf) end
     end)
   end, o)
-  -- 名前を変える（r / gN）: カーソルか選んだ行が小グループならそのグループ、文章ならそのノート、
+  -- 名前を変える（r / ga）: カーソルか選んだ行が小グループならそのグループ、文章ならそのノート、
   -- どちらでもなければ（題の行など）今開いているグループ自体
   local function rename_in_organize()
     local r = selected_rows(buf)[1]
@@ -545,7 +546,7 @@ function M.organize(buf)
     if g then M.rename_group(g, again) end
   end
   map('n', 'r', rename_in_organize, o)
-  map('n', 'gN', rename_in_organize, o)
+  map('n', 'ga', rename_in_organize, o)
   map('n', 'C', function()
     local g = current_group(buf)
     if g then M.toggle_check_group(g, function() M.organize(buf) end) end

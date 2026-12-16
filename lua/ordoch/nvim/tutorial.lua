@@ -205,14 +205,14 @@ local steps = {
       return S.mem.undone and t.seq_cur == t.seq_last and normal_mode()
     end },
   -- 書く --------------------------------------------------------------------
-  { ch = 4, kind = 'do', ja = '話が変わったら区切ります。o で新しい行を書き始め、書いている途中で Ctrl+K（Esc の後なら Ctrl+K か gk）。区切ったら次の話を書いて Esc。',
-    en = 'When the topic changes, split: start a new line with o, and press Ctrl+K while writing (Ctrl+K or gk in normal mode). Write the next topic and Esc.',
+  { ch = 4, kind = 'do', ja = '話が変わったら区切ります。o で新しい行を書き始め、書いている途中で Ctrl+K（Esc の後でも Ctrl+K）。区切ったら次の話を書いて Esc。',
+    en = 'When the topic changes, split: start a new line with o, and press Ctrl+K while writing (Ctrl+K works in normal mode too). Write the next topic and Esc.',
     done = function() return normal_mode() and has_after((today_lines()), '^##%s*', true) end },
-  { ch = 4, kind = 'do', ja = '話の中の小さなまとまりは Ctrl+L（または gK）で小さく区切ります（小ブロック）。区切って書いて Esc。',
-    en = 'For a smaller part inside a topic, use Ctrl+L (or gK): a sub-block. Split, write, Esc.',
+  { ch = 4, kind = 'do', ja = '話の中の小さなまとまりは Ctrl+L で小さく区切ります（小ブロック）。区切って書いて Esc。',
+    en = 'For a smaller part inside a topic, use Ctrl+L: a sub-block. Split, write, Esc.',
     done = function() return normal_mode() and has_after((today_lines()), '^###%s*', true) end },
-  { ch = 4, kind = 'do', ja = 'ブロックに名前を付けます。名前を付けたいブロック（小ブロックでも）の中で ga を押し、見出しの後ろに名前を書いて Esc。（大きい方のブロックの名前は gA。名前は後で ## の行を書き換えるだけで変えられます）',
-    en = 'Name a block: press ga inside it, type a name after ##, then Esc. (gA names the outer block even from inside a sub-block. Rename later by just editing the ## line.)',
+  { ch = 4, kind = 'do', ja = 'ブロックに名前を付けます。名前を付けたいブロック（小ブロックでも）の中で ga を押し、見出しの後ろに名前を書いて Esc。（見出しの行で ga なら、その見出しの名前。名前は後で ## の行を書き換えるだけで変えられます）',
+    en = 'Name a block: press ga inside it, type a name after ##, then Esc. (On a heading line, ga renames that heading. Rename later by just editing the ## line.)',
     done = function()
       if not normal_mode() then return false end
       for _, l in ipairs((today_lines())) do if l:match('^##%s+%S') then return true end end

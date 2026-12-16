@@ -208,28 +208,6 @@ function M.separator(level, enter_insert)
   if enter_insert then vim.cmd('startinsert') end
 end
 
--- Ctrl+J: 今日の日記の最後に新しいブロックを作って書き始める（最後のブロックが空ならそこで書く）
-function M.journal_new_block()
-  local was_insert = api.nvim_get_mode().mode:sub(1, 1) == 'i'
-  local buf = M.open_today()
-  local lines = lines_of(buf)
-  local doc = parse.parse(lines)
-  local last = doc.blocks[#doc.blocks]
-  local body_has_text = false
-  for _, l in ipairs(parse.body(lines, last)) do
-    if l:match('%S') then body_has_text = true break end
-  end
-  for _, s in ipairs(last.subs) do
-    if s.name then body_has_text = true end
-    for i = s.line + 1, s.last do if lines[i]:match('%S') then body_has_text = true end end
-  end
-  if body_has_text or (last.kind == 'block' and last.name) then
-    local row = apply(buf, edit.sep_after(lines, #lines, 2))
-    api.nvim_win_set_cursor(0, { row, 0 })
-  end
-  if not was_insert then vim.cmd('startinsert!') end
-end
-
 ---------------------------------------------------------------------------
 -- 名前（ga / gA）: 見出しの行の後ろに直接書く
 ---------------------------------------------------------------------------
@@ -282,7 +260,15 @@ function M.name_top()
 end
 
 
---- gN: ノート全体の名前（# の題）。日記は日付のあとに名前を付ける（日付そのものは変えない）
+function M.rename_here()
+  local buf = api.nvim_get_current_buf()
+  local doc = parse.parse(lines_of(buf))
+  local lnum = api.nvim_win_get_cursor(0)[1]
+  if doc.title and doc.title.line == lnum then return M.name_note() end
+  return M.name_block()
+end
+
+--- ノート全体の名前（ga が題の行で呼ぶ）（# の題）。日記は日付のあとに名前を付ける（日付そのものは変えない）
 function M.name_note()
   local buf = api.nvim_get_current_buf()
   local doc = parse.parse(lines_of(buf))
@@ -469,15 +455,10 @@ local function keys()
   map({ 'n', 'x' }, '<Down>', 'gj')
   map({ 'n', 'x' }, '<Up>', 'gk')
   map('n', 'gj', M.journal, { desc = '今日の日記' })
-  map('n', 'gk', function() M.separator(2, true) end, { desc = '区切り' })
-  map('n', 'gK', function() M.separator(3, true) end, { desc = '小区切り' })
-  map('n', 'ga', M.name_block, { desc = 'ブロックの名前（大小は問わない）' })
-  map('n', 'gN', M.name_note, { desc = 'ノートの名前' })
-  map('n', 'gA', M.name_top, { desc = '大きいブロックの名前' })
+  map('n', 'ga', M.rename_here, { desc = 'カーソル位置の名前を変える' })
   -- Ctrl+K / Ctrl+L はノーマルでもインサートでも。押した時のモードのまま（2026-12-15 利用者）
   map({ 'n', 'i' }, '<C-k>', function() M.separator(2, false) end, { desc = '区切り' })
   map({ 'n', 'i' }, '<C-l>', function() M.separator(3, false) end, { desc = '小区切り' })
-  map({ 'n', 'i' }, '<C-j>', M.journal_new_block, { desc = '今日の最後に区切り' })
   -- Ctrl+I（移動の履歴を進む）は Tab と別に残す。端末が両者を区別できる場合に効く
   map('n', '<C-i>', '<C-i>', { desc = '次の位置へ' })
   -- Backspace で前にいた所へ戻る（Ctrl+O と同じ。旧the-note と同じ）
@@ -628,6 +609,7 @@ function M.start(opts)
     end,
   })
   help.setup()
+  require('ordoch.nvim.ime').setup()
   require('ordoch.nvim.images').setup()
   local ok, err = M.use_vault(M.vault_path())
   if not ok then
