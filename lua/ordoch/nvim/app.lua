@@ -487,6 +487,7 @@ local function keys()
   map({ 'n', 'x' }, '<Down>', 'gj')
   map({ 'n', 'x' }, '<Up>', 'gk')
   map('n', 'gj', M.journal, { desc = '今日の日記' })
+  map({ 'n', 'i' }, '<C-j>', M.journal, { desc = '今日の日記（gj と同じ）' })
   map('n', 'ga', M.rename_here, { desc = 'カーソル位置の名前を変える' })
   -- Ctrl+K / Ctrl+L はノーマルでもインサートでも。押した時のモードのまま（2026-12-15 利用者）
   map({ 'n', 'i' }, '<C-k>', function() M.separator(2, false) end, { desc = '区切り' })
@@ -552,8 +553,14 @@ function M.use_vault(path, opts)
   if opts.nolock then lock.release() end
   M.vault = path
   M.base = {}
+  local res = require('ordoch.nvim.diary_migrate').run(M.vault)
   store.setup(M.vault)
   store.index:refresh()
+  if res then
+    vim.schedule(function()
+      vim.notify(('日記の名前を日付にそろえました（%d 件・リンク %d 行を更新）。バックアップ: %s'):format(vim.tbl_count(res.moved), res.links, res.backup), vim.log.levels.INFO)
+    end)
+  end
   return true
 end
 

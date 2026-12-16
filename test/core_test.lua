@@ -214,13 +214,44 @@ t.eq(journal.find(fs, '/v', '2026-12-14'), '20261214080000.md', '題を変えて
 t.eq(journal.find(fs, '/v', '2026-12-15'), nil, '無い日')
 local now = os.time({ year = 2026, month = 12, day = 15, hour = 7, min = 30, sec = 0 })
 local name, created = journal.ensure(fs, '/v', '2026-12-15', now)
-t.eq({ name, created }, { '20261215073000.md', true }, '無ければ作る（14桁の名前）')
-t.eq(files['/v/20261215073000.md'], { '---', 'diary: 2026-12-15', '---', '# 2026-12-15', '', '' }, '新しい日記の中身')
+t.eq({ name, created }, { '2026-12-15.md', true }, '無ければ作る（日付の名前）')
+t.eq(files['/v/2026-12-15.md'], { '---', 'diary: 2026-12-15', '---', '# 2026-12-15', '', '' }, '新しい日記の中身')
 name, created = journal.ensure(fs, '/v', '2026-12-15', now)
-t.eq({ name, created }, { '20261215073000.md', false }, '2回目は同じものを開く（1日1つ）')
-files['/v/20261216073000.md'] = { 'x' }
-name = journal.ensure(fs, '/v', '2026-12-16', os.time({ year = 2026, month = 12, day = 16, hour = 7, min = 30, sec = 0 }))
-t.eq(name, '20261216073001.md', '名前がぶつかったら1秒ずらす')
+t.eq({ name, created }, { '2026-12-15.md', false }, '2回目は同じものを開く（1日1つ）')
+files['/v/20261216073000.md'] = { '---', 'diary: 2026-12-16', '---', '# 2026-12-16' }
+name = journal.ensure(fs, '/v', '2026-12-16', now)
+t.eq(name, '20261216073000.md', '前の名前（14桁）の日記も見つける（移行前）')
+
+-- 日記のファイル名を日付にそろえる
+do
+  local DM = require('ordoch.core.diary_migrate')
+  local parse = require('ordoch.core.parse')
+  local f2 = {}
+  local fs2 = {
+    list = function() local o = {} for k in pairs(f2) do o[#o + 1] = k:match('[^/]+$') end return o end,
+    head = function(p, n) local l = f2[p]; if not l then return nil end local o = {} for i = 1, math.min(n, #l) do o[i] = l[i] end return o end,
+    read = function(p) local l = f2[p]; if not l then return nil end return { unpack(l) } end,
+    write = function(p, lines) f2[p] = lines end,
+    exists = function(p) return f2[p] ~= nil end,
+    remove = function(p) f2[p] = nil end,
+  }
+  f2['/v/20261215090000.md'] = { '---', 'diary: 2026-12-15', '---', '# 2026-12-15', '', '## 朝', '', '朝の文' }
+  f2['/v/20261215210000.md'] = { '---', 'diary: 2026-12-15', '---', '# 2026-12-15', '', '## 夜', '', '夜の文' }
+  f2['/v/20261216090000.md'] = { '---', 'diary: 2026-12-16', '---', '# 2026-12-16', '', '今日' }
+  f2['/v/2026-12-17.md'] = { '---', 'diary: 2026-12-17', '---', '# 2026-12-17' }
+  f2['/v/memo.md'] = { '# メモ', '', '[朝](20261215090000.md#朝) と [夜](20261215210000.md) と [今日](20261216090000.md)', 'tag: [x](other.md)' }
+  local plan = DM.plan(fs2, '/v')
+  t.eq(#plan, 2, '直すのは日付の名前でない日記だけ（2日分）')
+  local res = DM.run(fs2, '/v', parse, plan)
+  t.eq(f2['/v/20261215090000.md'], nil, '古い名前は無くなる')
+  t.ok(f2['/v/2026-12-15.md'] and f2['/v/2026-12-16.md'] and f2['/v/2026-12-17.md'], '日付の名前になる')
+  local text = table.concat(f2['/v/2026-12-15.md'], '\n')
+  t.ok(text:find('朝の文', 1, true) and text:find('夜の文', 1, true), '同じ日の日記は中身を失わず1つに: ' .. text)
+  t.eq(f2['/v/memo.md'][3], '[朝](2026-12-15.md#朝) と [夜](2026-12-15.md) と [今日](2026-12-16.md)', 'リンクの行き先も直る')
+  t.eq(f2['/v/memo.md'][4], 'tag: [x](other.md)', '関係のない行はそのまま')
+  t.eq({ res.merged, res.links }, { 1, 1 }, '数')
+  t.eq(#DM.plan(fs2, '/v'), 0, '2回目は何もしない')
+end
 
 -- 区切りを入れる位置
 t.eq(edit.sep_after({ 'a' }, 1, 2), { after = 1, insert = { '', '##', '', '' }, cursor = 5 }, '最後の行の下に ##（下に空行・その下で書く）')

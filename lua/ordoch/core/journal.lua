@@ -1,7 +1,7 @@
 -- 日記（日付ノート）を探す・作る（純粋な Lua）
 --
 -- 日記の印は先頭の YAML の `diary: YYYY-MM-DD`（タイトルを変えても見つかる。旧the-note と同じ）。
--- ファイル名は作った時刻の14桁（旧the-note と同じ形。旧 vault のリンク [..](ID.md) と揃える）。
+-- ファイル名は日付（YYYY-MM-DD.md。2026-12-16 から）。前の14桁の名前は core/diary_migrate が直す。
 --
 -- fs は外から渡す（機種ごとに違う所）:
 --   fs.list(dir)          -> ファイル名の配列
@@ -23,6 +23,8 @@ M.date_of_head = date_of_head
 
 --- vault の中で日付 date（'YYYY-MM-DD'）の日記のファイル名を返す（無ければ nil）
 function M.find(fs, vault, date)
+  -- 日付の名前（YYYY-MM-DD.md）が正式。前の名前（作った時刻の14桁）の日記も見つける
+  if fs.exists(vault .. '/' .. date .. '.md') then return date .. '.md' end
   local names = fs.list(vault)
   table.sort(names)
   for _, name in ipairs(names) do
@@ -42,12 +44,7 @@ end
 function M.ensure(fs, vault, date, now)
   local found = M.find(fs, vault, date)
   if found then return found, false end
-  now = now or os.time()
-  local name
-  repeat
-    name = os.date('%Y%m%d%H%M%S', now) .. '.md'
-    now = now + 1
-  until not fs.exists(vault .. '/' .. name)
+  local name = date .. '.md'
   fs.write(vault .. '/' .. name, M.template(date))
   return name, true
 end

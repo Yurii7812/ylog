@@ -4,7 +4,7 @@ local M = {}
 
 local en = {
   -- 操作説明（キー＋説明はまとめて1つ）
-  ['gj 今日'] = 'gj today', ['gk 区切り'] = 'gk block', ['gK 小区切り'] = 'gK sub-block',
+  ['gj 今日'] = 'gj today', ['gj 今日（Ctrl+J も）'] = 'gj today (Ctrl+J too)', ['gk 区切り'] = 'gk block', ['gK 小区切り'] = 'gK sub-block',
   ['ga 名前'] = 'ga name', ['gt タグ'] = 'gt tag', ['gl リンク'] = 'gl link', ['gr リプライ'] = 'gr reply',
   ['gs 検索'] = 'gs search', ['go 整理'] = 'go organize', ['gc 連なり'] = 'gc thread',
   ['gi Index'] = 'gi Index', ['Tab 次のリンク'] = 'Tab next link', ['Enter 開く'] = 'Enter open',

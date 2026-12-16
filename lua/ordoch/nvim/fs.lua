@@ -43,6 +43,8 @@ function M.read(path)
   return out
 end
 
+function M.remove(path) return uv.fs_unlink(path) end
+
 function M.mtime(path)
   local st = uv.fs_stat(path)
   if not st then return nil end
