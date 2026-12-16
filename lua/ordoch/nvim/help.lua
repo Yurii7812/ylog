@@ -276,7 +276,7 @@ function M.show_all()
         local t = c.items[r] or ''
         cells[#cells + 1] = pad(t, c.w)
         local key = t:match('^%S+') or ''
-        if key ~= '' then spans[#spans + 1] = { off2, off2 + #key } end
+        if key ~= '' then spans[#spans + 1] = { off2, off2 + #key, c.color } end
         off2 = off2 + #pad(t, c.w) + GAP
       end
       lines[#lines + 1] = ' ' .. table.concat(cells, string.rep(' ', GAP))
@@ -302,7 +302,7 @@ function M.show_all()
     for _, h in ipairs(hl) do api.nvim_buf_set_extmark(b, hns, row - 1, h[1], { end_col = h[2], hl_group = 'OrdochMark' .. h[3] }) end
   end
   for row, sp in pairs(keyspans) do
-    for _, r in ipairs(sp) do api.nvim_buf_set_extmark(b, hns, row - 1, r[1], { end_col = r[2], hl_group = 'OrdochKey' }) end
+    for _, r in ipairs(sp) do api.nvim_buf_set_extmark(b, hns, row - 1, r[1], { end_col = r[2], hl_group = 'OrdochMark' .. (r[3] or 1) }) end
   end
   local o = { buffer = b, nowait = true }
   local function close() if api.nvim_win_is_valid(w) then api.nvim_win_close(w, true) end end
