@@ -85,7 +85,7 @@ function M.set_help(buf)
     help = { '関係付け', 'r リプライ', 'l リンク', 'Esc 戻る' }
   else
     local mode = st.mode == 'unsorted' and 'm 未整理だけ' or (st.mode == 'excluded' and 'M 除外だけ' or '全部')
-    help = { 'go', mode, 'v 行を選ぶ', 'V 範囲', 'Enter 基準', 'x 除外', 'y コピー', 'gt タグ', 'q 終わる' }
+    help = { 'go', mode, 'v 行を選ぶ', 'V 範囲', 'Enter 基準', 'x 除外', 'c 連なり', 'y コピー', 'gt タグ', 'q 終わる' }
     if #(st.sel or {}) > 0 then table.insert(help, 2, ('選択 %d'):format(#st.sel)) end
     if st.base then table.insert(help, 2, '基準あり') end
   end

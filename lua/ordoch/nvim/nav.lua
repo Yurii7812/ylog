@@ -154,6 +154,66 @@ function M.on_cursor_moved(buf)
 end
 
 --- ] / [: 次・前の見出し（# ・## ・###）へ。アウトラインの順に動く（コードの中の # は数えない）
+--- 行 rows（昇順）の中で、カーソルの前後の行へ。端で止まる（回り込まない）
+local function jump_rows(rows, d, msg)
+  table.sort(rows)
+  local cur = api.nvim_win_get_cursor(0)[1]
+  local target
+  if d > 0 then
+    for _, l in ipairs(rows) do if l > cur then target = l; break end end
+  else
+    for i = #rows, 1, -1 do if rows[i] < cur then target = rows[i]; break end end
+  end
+  if not target then
+    api.nvim_echo({ { d > 0 and (msg .. '一番下です') or (msg .. '一番上です'), 'OrdochHelp' } }, false, {})
+    return
+  end
+  vim.cmd("normal! m'")
+  api.nvim_win_set_cursor(0, { target, 0 })
+end
+
+--- { }: 前後のリプライ付きブロックへ（go の外でも使える）
+function M.reply(d)
+  local buf = api.nvim_get_current_buf()
+  local rows = {}
+  for _, m in ipairs(require('ordoch.nvim.links').list(buf)) do
+    if m.d.kind == 'reply' and m.d.whole then rows[#rows + 1] = math.max(m.row, 1) end -- 印の行（0始まり）= 見出しの次の行 → 見出しの行（1始まり）
+  end
+  jump_rows(rows, d, 'リプライ付きのブロックは')
+end
+
+--- { }: 連なりの画面では前後の連なり、グループの go では 題・小グループ・リンク一覧の先頭
+function M.structural(d)
+  local buf = api.nvim_get_current_buf()
+  local rows = {}
+  local name = api.nvim_buf_get_name(buf)
+  if name:match('ordoch://chains$') then
+    local seen = {}
+    local owner = require('ordoch.nvim.chains').owner or {}
+    for row, o in pairs(owner) do
+      if o.chain and not seen[o.chain] or (seen[o.chain] and row < seen[o.chain]) then seen[o.chain] = row end
+    end
+    for _, r in pairs(seen) do rows[#rows + 1] = r end
+    return jump_rows(rows, d, '連なりは')
+  end
+  local views = require('ordoch.nvim.views')
+  local vr = views.rows[buf]
+  if vr then
+    rows[#rows + 1] = 1
+    local first_member
+    for row, r in pairs(vr) do
+      if r.group then rows[#rows + 1] = row end
+      if r.member and (not first_member or row < first_member) then first_member = row end
+    end
+    if first_member then rows[#rows + 1] = first_member end
+    local seen = {}
+    local uniq = {}
+    for _, r in ipairs(rows) do if not seen[r] then seen[r] = true; uniq[#uniq + 1] = r end end
+    return jump_rows(uniq, d, '')
+  end
+  M.reply(d)
+end
+
 function M.heading(d)
   local buf = api.nvim_get_current_buf()
   if api.nvim_get_mode().mode:match('^[vV\22]') == nil then M.clear(buf) end

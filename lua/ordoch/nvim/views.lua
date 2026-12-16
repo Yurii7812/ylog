@@ -50,6 +50,8 @@ local function show(name, rows, help, vopts)
   end
   M.actions[buf] = actions
   M.rows[buf] = rows
+  vim.keymap.set('n', '}', function() require('ordoch.nvim.nav').structural(1) end, { buffer = buf, nowait = true })
+  vim.keymap.set('n', '{', function() require('ordoch.nvim.nav').structural(-1) end, { buffer = buf, nowait = true })
   M.kind[buf] = vopts.kind
   M.organizing[buf] = vopts.organize
   api.nvim_set_current_buf(buf)
@@ -357,7 +359,7 @@ end
 -- Space で選ぶ（いくつでも）。選んだものは、Enter で下のグループへ・BS で上へ動いても残る（2026-12-15 利用者の要望）。
 -- 選んだものが無ければ、V の範囲かカーソルの行が対象。
 ---------------------------------------------------------------------------
-M.ORGANIZE_HELP = { 'Space 選ぶ', 't 入れる', 'T 外す', 'M 移す', 'X 解体', 'ga 名前', 'C チェック', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
+M.ORGANIZE_HELP = { 'Space 選ぶ', 't 入れる', 'T 外す', 'M 移す', 'X 解体', 'ga 名前', 'c 本文', 'C 連なり', 'gC チェック', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
 -- 選んだもの: { {key, group=file | member=m, from=選んだ時のグループ（Index なら nil）, label} }
 M.picked = {}
 local pns = api.nvim_create_namespace('ordoch.views.picked')
@@ -476,7 +478,7 @@ local function current_group(buf)
   return k ~= 'index' and k or nil
 end
 
-local ORG_KEYS = { 't', 'T', 'M', 'X', 'r', 'ga', 'C', 'q', '<Space>', '<CR>', '<BS>' }
+local ORG_KEYS = { 't', 'T', 'M', 'X', 'r', 'ga', 'gC', 'c', 'C', 'q', '<Space>', '<CR>', '<BS>' }
 
 function M.organize(buf)
   reopen(buf, true)
@@ -547,10 +549,12 @@ function M.organize(buf)
   end
   map('n', 'r', rename_in_organize, o)
   map('n', 'ga', rename_in_organize, o)
-  map('n', 'C', function()
+  map('n', 'gC', function()
     local g = current_group(buf)
     if g then M.toggle_check_group(g, function() M.organize(buf) end) end
   end, o)
+  map('n', 'c', function() require('ordoch.nvim.chains').group(buf, 'bodies') end, o)
+  map('n', 'C', function() require('ordoch.nvim.chains').group(buf, 'links') end, o)
   map('n', 'q', function()
     for _, k in ipairs(ORG_KEYS) do
       pcall(vim.keymap.del, 'n', k, { buffer = buf })

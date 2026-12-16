@@ -577,6 +577,51 @@ case('gn: 資料は外のものと分かる印・取り込み時刻と元の時�
   s:stop()
 end)
 
+case('go: c で連なりごとに表示（m で未整理だけ・もう一度 c で戻る）・} で次のリプライ付き・グループの c は本文・C は連なり', function()
+  local files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 元の話', '', '元の本文。', '', '## 別の話', '', '別の本文。' },
+    ['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 続き', 'reply: [元の話](2026-11-01.md#元の話)', '', '続きの本文。', '', '## ひとり言', '', 'ひとり言の本文。' },
+    ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' } }
+  local s = S.start({ cols = 80, rows = 30, files = files })
+  s:keys('<Esc>go', 600)
+  s:keys('c', 600)
+  local scr = table.concat(s:screen(), '|')
+  local function pos(txt) return scr:find(txt, 1, true) end
+  t.ok(pos('元の本文') and pos('続きの本文') and pos('別の本文'), '全部の文章が出る')
+  t.ok(pos('元の本文') < pos('続きの本文'), '連なりの中は親から子の順: ' .. scr)
+  t.ok(pos('続きの本文') < pos('別の本文') or pos('ひとり言の本文') < pos('元の本文'), '連なりは新しい順に並ぶ')
+  t.ok(row_of(s, '連なり表示'), '下に今の表示形式が出る')
+  s:keys('c', 500)
+  t.ok(row_of(s, 'v 行を選ぶ'), 'もう一度 c で go に戻る')
+  s:keys('/元の話<CR>', 200)
+  s:keys('}', 300)
+  t.eq(s:eval('vim.api.nvim_get_current_line()'), '"## 続き"', '} で次のリプライ付きブロックへ')
+  s:stop()
+end)
+
+case('グループの go: c は直下の本文・C はリンクの連なり・gC でチェック付きに', function()
+  local files = { ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' },
+    ['20261202000000.md'] = { '---', '---', '# 資料', '', '## 一つ目', 'tag: [読書](20261201000000.md)', '', '一つ目の本文。', '', '## 二つ目', 'tag: [読書](20261201000000.md)', 'reply: [一つ目](20261202000000.md#一つ目)', '', '二つ目の本文。' } }
+  local s = S.start({ cols = 80, rows = 24, files = files })
+  s:keys('<Esc>gi', 400)
+  s:keys('/読書<CR><CR>', 400)
+  s:keys('go', 400)
+  s:keys('c', 500)
+  t.ok(row_of(s, '一つ目の本文。') and row_of(s, '二つ目の本文。'), 'c: 直下のブロックの本文')
+  s:keys('c', 500)
+  s:keys('C', 500)
+  local scr = s:screen()
+  local a, b
+  for i, l in ipairs(scr) do
+    if l:find('一つ目', 1, true) and not l:find('本文', 1, true) then a = a or i end
+    if l:find('二つ目', 1, true) and not l:find('本文', 1, true) then b = b or i end
+  end
+  t.ok(a and b and a < b and not row_of(s, '一つ目の本文。'), 'C: リンクだけを、親から子の連なりで: ' .. table.concat(scr, '|'))
+  s:keys('C', 500)
+  s:keys('gC', 500)
+  t.eq(s:file('20261201000000.md')[2], 'check: true', 'gC でチェック付きグループ')
+  s:stop()
+end)
+
 case('go: 日記を1本につなぐ・書き直しは元の日記へ・日をまたぐ', function()
   local s = S.start({ cols = 70, rows = 22, files = diaries(3) })
   s:keys('<Esc>go', 600)
