@@ -36,6 +36,38 @@ local function save_state(st)
   if f then f:write(vim.json.encode(st)); f:close() end
 end
 
+-- 操作の履歴（1行1件の JSON。本文は載せず、道具名・接続先・結果・対象だけ）
+local hist_file = vim.fn.stdpath('state') .. '/mcp-history.jsonl'
+function M_log(e)
+  vim.fn.mkdir(vim.fn.stdpath('state'), 'p')
+  local a = e.args or {}
+  local f = io.open(hist_file, 'a')
+  if f then
+    f:write(vim.json.encode({ time = os.date('%Y-%m-%d %H:%M:%S'), tool = e.tool, origin = e.origin, result = e.result,
+      target = a.file and (a.file .. (a.heading and ('#' .. a.heading) or '')) or a.group or a.query, note = e.note }), '\n')
+    f:close()
+  end
+end
+
+-- 都度確認: 質問のファイルを置いて、yurii-log（画面の側）の答えを待つ（60 秒で「許さない」）
+function M_ask(name, a, origin)
+  local dir = vim.fn.stdpath('state') .. '/mcp-ask'
+  vim.fn.mkdir(dir, 'p')
+  local id = tostring(os.time()) .. '-' .. tostring(uv.hrtime() % 100000)
+  local q, ans = dir .. '/' .. id .. '.q', dir .. '/' .. id .. '.a'
+  local f = io.open(q, 'w')
+  if not f then return false end
+  f:write(vim.json.encode({ tool = name, origin = origin, file = a.file, heading = a.heading, text = a.text and a.text:sub(1, 200) or nil, query = a.query, group = a.group }))
+  f:close()
+  local ok = false
+  vim.wait(60000, function()
+    local r = io.open(ans, 'r')
+    if r then ok = vim.trim(r:read('*a') or '') == 'yes'; r:close(); return true end
+  end, 200)
+  os.remove(q); os.remove(ans)
+  return ok
+end
+
 local mem_fs = setmetatable({
   write = function(path, lines) fs.write(path, lines) end,
 }, { __index = fs })
@@ -45,15 +77,16 @@ local srv = Mcp.new({
   vault = vault(),
   hash = function(s) return vim.fn.sha256(s) end,
   today = function() return os.date('%Y-%m-%d') end,
-  perm = function()
-    local p = conf().perm
-    return Mcp.PERMS[p] and p or 'read'
-  end,
+  -- 権限は呼び出しのたびに設定から読み直す（利用者が変えたらすぐ効く。AI から変える道はない）
+  policy = function() return Mcp.policy_from(conf()) end,
+  log = function(e) M_log(e) end,
+  ask = function(name, a, origin) return M_ask(name, a, origin) end,
   version = '1',
   empty = vim.empty_dict,
 })
 
-local function handle(body, client)
+local function handle(body, client, origin)
+  srv.origin = origin or 'local'
   local ok, msg = pcall(vim.json.decode, body, { luanil = { object = true, array = true } })
   if not ok then return vim.json.encode({ jsonrpc = '2.0', id = vim.NIL, error = { code = -32700, message = 'parse error' } }) end
   local out
@@ -79,7 +112,7 @@ local function run_stdio()
     local line = io.read('*l')
     if not line then break end
     if line:match('%S') then
-      local ok, res = pcall(handle, line, 'stdio')
+      local ok, res = pcall(handle, line, 'stdio', 'local')
       if ok and res then
         io.write(res, '\n')
         io.flush()
@@ -156,7 +189,9 @@ local function run_http()
       if not good then return send(404) end
       if method ~= 'POST' then return send(method == 'DELETE' and 200 or 405) end
       vim.schedule(function()
-        local ok, res = pcall(handle, body, session or 'http')
+        local host = (head:match('\n[Hh]ost:%s*([^\r\n]+)') or ''):lower()
+        local from = (host:match('^127%.0%.0%.1') or host:match('^localhost')) and 'local' or 'remote'
+        local ok, res = pcall(handle, body, session or 'http', from)
         if not ok then return send(400) end
         if not res then return send(202) end
         send(200, res)

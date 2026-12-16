@@ -22,8 +22,8 @@ local chapters = {
   { key = 'mcp-local',
     title = { 'このパソコンの AI アプリとつなぐ（MCP）', 'Connect AI apps on this computer (MCP)' },
     short = { 'Claude Desktop・Claude Code から。ネットには何も開きません', 'From Claude Desktop / Claude Code. Nothing opens to the internet' },
-    ja = '1. gh → MCP →「このパソコンの AI アプリ」を選びます。\n2. Claude Desktop なら「設定をコピー」を選び、Claude Desktop の 設定 → 開発者 → 設定を編集 で開く claude_desktop_config.json に貼って、Claude Desktop を開き直します。\n3. Claude Code なら「Claude Code 用のコマンドをコピー」を選び、端末に貼って実行します。\n4. 「接続を確かめる」で、つながるかを確かめられます。AI には「yurii-log の read_manual を読んで」と頼むと、使い方を教えてくれます。\n\nAI にできること（読むだけ・日記に書き足す・タグを付ける）は「AI に許すこと」で決めます。はじめは読むだけです。',
-    en = '1. gh → MCP → choose "AI apps on this computer".\n2. For Claude Desktop, choose "Copy config" and paste it into claude_desktop_config.json (Settings → Developer → Edit config), then restart the app.\n3. For Claude Code, choose "Copy command for Claude Code" and run it in a terminal.\n4. "Test the connection" checks it works. Ask the AI to "read yurii-log\'s read_manual" and it will explain itself.\n\nWhat the AI may do (read only / append to the journal / add tags) is set under "What the AI may do". The default is read only.',
+    ja = '1. gh → MCP →「このパソコンの AI アプリ」を選びます。\n2. Claude Desktop なら「設定をコピー」を選び、Claude Desktop の 設定 → 開発者 → 設定を編集 で開く claude_desktop_config.json に貼って、Claude Desktop を開き直します。\n3. Claude Code なら「Claude Code 用のコマンドをコピー」を選び、端末に貼って実行します。\n4. 「接続を確かめる」で、つながるかを確かめられます。AI には「yurii-log の read_manual を読んで」と頼むと、使い方を教えてくれます。\n\nAI にできること（読み取り・書き足し・書き換え・リンクとリプライ・タグとグループ）は「AI に許すこと（基本）」で入り切りできます。はじめは読み取りだけです。細かい決め方は「詳細設定」で。',
+    en = '1. gh → MCP → choose "AI apps on this computer".\n2. For Claude Desktop, choose "Copy config" and paste it into claude_desktop_config.json (Settings → Developer → Edit config), then restart the app.\n3. For Claude Code, choose "Copy command for Claude Code" and run it in a terminal.\n4. "Test the connection" checks it works. Ask the AI to "read yurii-log\'s read_manual" and it will explain itself.\n\nWhat the AI may do (read / append / rewrite / links and replies / tags and groups) is switched under "What the AI may do (basic)". The default is read only. Finer rules are in "Detailed settings".',
     links = {
       { 'Claude Desktop をダウンロード', 'Download Claude Desktop', 'https://claude.ai/download' },
       { 'Claude Code の MCP の説明', 'Claude Code MCP docs', 'https://docs.claude.com/en/docs/claude-code/mcp' },
@@ -41,6 +41,17 @@ local chapters = {
       { 'claude.ai のコネクタ設定', 'claude.ai connector settings', 'https://claude.ai/settings/connectors' },
     },
     copy = { { 'コマンド: sudo tailscale up をコピー', 'Copy: sudo tailscale up', 'sudo tailscale up' } } },
+  { key = 'ngrok',
+    title = { 'ngrok で Web の AI とつなぐ（Tailscale を使わない場合）', 'Connect web AIs with ngrok (instead of Tailscale)' },
+    short = { 'アカウント・認証トークン・ドメインの3つだけ。ngrok 本体は yurii-log が入れます', 'Account, authtoken and domain. yurii-log installs ngrok itself' },
+    ja = 'ngrok 本体は yurii-log が自分の置き場に入れます（gh → MCP →「ngrok を入れる」）。あなたがすることは3つだけです。\n\n1. ngrok のアカウントを作る（無料）。作ったらログインします。\n2. 認証トークン（Your Authtoken）を見て、gh → MCP →「ngrok の authtoken」に貼ります。トークンはこのパソコンの、本人だけが読めるファイルに置きます。\n3. ドメイン（Domains の無料の固定ドメイン。例 xxxx.ngrok-free.app）を作り、gh → MCP →「ngrok のドメイン」に入れます。\n\nそのあと gh → MCP →「Web の AI からも」を選び、「Web 用の URL をコピー」を claude.ai の コネクタに貼ります。',
+    en = 'yurii-log installs ngrok itself into its own folder (gh → MCP → "Install ngrok"). You only do three things.\n\n1. Create an ngrok account (free) and sign in.\n2. Copy your Authtoken and paste it in gh → MCP → "ngrok authtoken". It is stored in a file only you can read.\n3. Create a free static domain (Domains, e.g. xxxx.ngrok-free.app) and enter it in gh → MCP → "ngrok domain".\n\nThen choose "Web AI too" and paste "Copy web URL" into claude.ai connectors.',
+    links = {
+      { 'ngrok: アカウントを作る', 'ngrok: sign up', 'https://dashboard.ngrok.com/signup' },
+      { 'ngrok: 認証トークン（Your Authtoken）', 'ngrok: Your Authtoken', 'https://dashboard.ngrok.com/get-started/your-authtoken' },
+      { 'ngrok: ドメイン（Domains）', 'ngrok: Domains', 'https://dashboard.ngrok.com/domains' },
+      { 'claude.ai のコネクタ設定', 'claude.ai connector settings', 'https://claude.ai/settings/connectors' },
+    } },
   { key = 'mcp-always',
     title = { 'パソコンを起動していなくても AI に読ませる', 'Let an AI read your notes while the computer is off' },
     short = { '共有クラウド経由・つけっぱなしの機械。どちらも yurii-log の外の準備です', 'Via a shared cloud, or an always-on machine' },
@@ -62,7 +73,8 @@ local function open_url(url)
 end
 
 --- 章の画面: 手順を読み、サイトを開く・コピーする
-function M.chapter(ch, select)
+function M.chapter(ch, select, back)
+  back = back or function() M.screen() end
   local start = require('ordoch.nvim.start')
   local width = math.max(vim.o.columns - 6, 20)
   local header = { tl(ch.title), '' }
@@ -73,15 +85,20 @@ function M.chapter(ch, select)
     items[#items + 1] = { text = L('サイトを開く: ', 'Open site: ') .. tl(l and { l[1], l[2] }), right = l[3],
       action = function() open_url(l[3]) end }
   end
-  for _, c in ipairs(ch.copy or {}) do
+  local copies = vim.deepcopy(ch.copy or {})
+  if ch.key == 'mcp-local' then
+    local okm, mcp = pcall(require, 'ordoch.nvim.mcp')
+    if okm then copies[#copies + 1] = { 'コマンドをコピー: Claude Code に登録', 'Copy: register with Claude Code', 'claude mcp add ordoch -- ' .. mcp.command() } end
+  end
+  for _, c in ipairs(copies) do
     items[#items + 1] = { text = tl({ c[1], c[2] }),
       action = function() vim.fn.setreg('+', c[3]); vim.fn.setreg('"', c[3]); vim.notify(L('コピーしました', 'Copied')) end }
   end
-  items[#items + 1] = { text = L('マニュアルの一覧へ', 'Back to the manual'), action = function() M.screen() end }
+  items[#items + 1] = { text = L('戻る', 'Back'), action = back }
   start.menu('manual/' .. ch.key, header, items, {
     select = select,
     help = { 'j/k 選ぶ', 'Enter 開く', 'BS 一覧へ', 'q 閉じる' },
-    keys = { q = start.close_settings, ['<Esc>'] = start.close_settings, gh = start.close_settings, ['<BS>'] = function() M.screen() end },
+    keys = { q = start.close_settings, ['<Esc>'] = start.close_settings, gh = start.close_settings, ['<BS>'] = back },
   })
 end
 
@@ -96,12 +113,23 @@ function M.screen(select)
   start.sub('manual', { L('設定マニュアル', 'Setup manual'), L('手順を読んで、サイトへも飛べます', 'Read the steps, and jump to the sites') }, items, select)
 end
 
+--- m: 選んでいる項目に合う章を開く。戻ると元の画面の同じ位置（画面のバッファはそのまま残してある）
+function M.open_for(key, back_buf)
+  local back = function()
+    if back_buf and vim.api.nvim_buf_is_valid(back_buf) then vim.api.nvim_set_current_buf(back_buf) else M.screen() end
+  end
+  for _, ch in ipairs(chapters) do
+    if ch.key == key then return M.chapter(ch, nil, back) end
+  end
+  M.screen()
+end
+
 --- 同期・MCP の画面に置く項目（その章へ）
 function M.item(key)
   for _, ch in ipairs(chapters) do
     if ch.key == key then
       return { text = L('設定マニュアル（手順とサイト）', 'Setup manual (steps and sites)'), desc = tl(ch.short),
-        action = function() M.chapter(ch) end }
+        action = function() M.chapter(ch) end, manual = key }
     end
   end
 end

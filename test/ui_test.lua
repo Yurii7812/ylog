@@ -409,9 +409,9 @@ case('gn: クリップボードの中身で資料を作り、カーソルの行�
   local made
   for _, name in ipairs(vim.fn.readdir(s.vault, function(n) return n:match('%.md$') and 1 or 0 end)) do
     local l = vim.fn.readfile(s.vault .. '/' .. name)
-    if l[1] == '# AI の答え。とても長い説明が続く 二行目' then made = l end
+    if l[5] == '# AI の答え。とても長い説明が続く 二行目' then made = l end
   end
-  t.ok(made and made[3] == 'AI の答え。とても長い説明が続く' and made[4] == '二行目', '資料の中身はクリップボードのまま: ' .. vim.inspect(made))
+  t.ok(made and made[7] == 'AI の答え。とても長い説明が続く' and made[8] == '二行目', '資料の中身はクリップボードのまま: ' .. vim.inspect(made))
   s:keys('gi', 400)
   t.ok(row_of(s, '\u{f09ee} 資料'), 'Index に「資料」')
   s:keys('/資料<CR><CR>', 400)
@@ -556,6 +556,24 @@ case('Ctrl+V: URL は題つきのリンク（地球儀・Enter で開く）・�
   t.ok(screen:find('\u{f059f}', 1, true), '地球儀のアイコン')
   local raw = s:eval([[table.concat(require('ordoch.nvim.links').reveal(vim.api.nvim_get_current_buf()), '\n')]])
   t.ok(raw:find('[Neovim Documentation](https://neovim.io/doc/)', 1, true), '保存される形は Markdown のリンク: ' .. raw)
+  s:stop()
+end)
+
+case('gn: 資料は外のものと分かる印・取り込み時刻と元の時刻を別に持つ', function()
+  local s = S.start({ cols = 80, rows = 16, files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '本文' } } })
+  s:keys('<Esc>gj', 500)
+  s:eval([[(function() vim.fn.getreg = function() return '2026-11-01 09:30 友達: こんにちは\n返事' end; vim.ui.input = function(o, cb) cb('友達の話') end; require('ordoch.nvim.ops').new_material(nil) end)()]])
+  vim.wait(800)
+  local found
+  for _, f in ipairs(s:files()) do
+    local l = s:file(f)
+    if l[1] == '---' and l[2] == 'source: external' then found = l end
+  end
+  t.ok(found, '外の資料の印がある')
+  if found then
+    t.ok(found[3]:match('^imported: %d%d%d%d%-%d%d%-%d%d %d%d:%d%d:%d%d$'), '取り込み時刻')
+    t.eq(found[4], 'original: 2026-11-01 09:30:00', '元の発言の時刻は別に持つ')
+  end
   s:stop()
 end)
 
@@ -1045,6 +1063,34 @@ case('MCP: AI が日記に書き足すと、開いている画面にも出る・
   s:keys('o', 100); s:type('続けて書く'); s:keys('<Esc>', 1800)
   local txt = table.concat(s:file(s:files()[1]), '\n')
   t.ok(txt:find('自分で書いた', 1, true) and txt:find('AI に頼んだメモ', 1, true) and txt:find('続けて書く', 1, true), '全部残る: ' .. txt)
+  s:stop()
+end)
+
+case('MCP: 基本は5項目を独立に入り切り・詳細設定の画面・昔の設定も読める', function()
+  local s = S.start({ cols = 80, rows = 40, settings = { mcp = { mode = 'local', perm = 'journal' } } })
+  s:keys('<Esc>', 100)
+  s:eval('require("ordoch.nvim.start").mcp_screen()')
+  vim.wait(500)
+  t.ok(row_of(s, '● 読み取り') and row_of(s, '書き足し') and row_of(s, '書き') and row_of(s, 'リンク・リプライ') and row_of(s, 'タグ・グル'), '基本の5項目')
+  t.ok(row_of(s, '● 書き足し') and row_of(s, '○ 書き') and row_of(s, '● リンク・リプライ'), '昔の journal 設定は 書き足し・関係 が入った形で読める')
+  s:eval('require("ordoch.nvim.mcp").policy().basic.rewrite')
+  s:eval('require("ordoch.nvim.start").mcp_detail_screen()')
+  vim.wait(500)
+  t.ok(row_of(s, '道具ごとの許可') and row_of(s, '操作履歴') and row_of(s, 'AI に見せないグループ'), '詳細設定の画面')
+  s:stop()
+end)
+
+case('設定: m で選んだ項目のマニュアル・BS で元の項目へ戻る', function()
+  local s = S.start({ cols = 80, rows = 24 })
+  s:keys('<Esc>gh', 400)
+  t.ok(row_of(s, 'm マニュアル'), '下にマニュアルの操作が出る')
+  s:keys('jjjjjj', 100) -- 同期の項目まで
+  s:keys('m', 500)
+  t.ok(row_of(s, '共有クラウドで同期する'), '同期の項目で m を押すと同期のマニュアル')
+  s:keys('<BS>', 500)
+  t.ok(row_of(s, '言語') and row_of(s, 'チュートリアル'), 'BS で設定へ戻る')
+  s:keys('<CR>', 500)
+  t.ok(row_of(s, '共有フォルダ') or row_of(s, 'Shared folder'), '戻った時も同期の項目を選んだまま')
   s:stop()
 end)
 

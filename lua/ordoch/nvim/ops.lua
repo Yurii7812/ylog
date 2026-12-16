@@ -580,6 +580,16 @@ end
 --   ・リンクはカーソルの行の下（旧 the-note の gn と同じ）。範囲を選んで gn なら、選んだ文字が名前とリンク
 --   ・クリップボードが空なら、空の資料を開いて書き始める
 ---------------------------------------------------------------------------
+--- 貼った文章の最初の数行から、元の発言の日時を探す（2026-12-16 12:34 / 2026/12/16 12:34:56 など）。無ければ nil
+function M.original_time(body)
+  for i = 1, math.min(#body, 5) do
+    local y, mo, d, h, mi, sec = body[i]:match('(%d%d%d%d)[%-/](%d%d?)[%-/](%d%d?)[ T]+(%d%d?):(%d%d):?(%d*)')
+    if y then
+      return ('%s-%02d-%02d %02d:%02d:%02d'):format(y, mo, d, h, mi, tonumber(sec) or 0)
+    end
+  end
+end
+
 function M.new_material(sel)
   local buf = api.nvim_get_current_buf()
   local win = api.nvim_get_current_win()
@@ -594,7 +604,13 @@ function M.new_material(sel)
     name = name and vim.trim(name) or ''
     if name == '' then return end
     local file = store.new_name()
-    local lines = { '# ' .. name, '' }
+    -- 外の資料の印: 取り込んだ時刻と、元の発言の時刻（分かれば）を別々に持つ。自分の文章と混ざらない
+    local lines = { '---', 'source: external', 'imported: ' .. os.date('%Y-%m-%d %H:%M:%S') }
+    local original = M.original_time(body)
+    if original then lines[#lines + 1] = 'original: ' .. original end
+    lines[#lines + 1] = '---'
+    lines[#lines + 1] = '# ' .. name
+    lines[#lines + 1] = ''
     for _, l in ipairs(body) do lines[#lines + 1] = l end
     store.create(file, lines)
     if not api.nvim_buf_is_valid(buf) then return end

@@ -8,7 +8,7 @@
 --   ・書く時は、読んだ時と中身が変わっていないかを確かめてから書く（編集中の文章を上書きしない）
 --
 -- 渡すもの: fs（Index と同じ: list/head/read/mtime/exists/write）, vault, hash(s), today() -> 'YYYY-MM-DD',
---           perm() -> 'read'|'journal'|'organize', lang() -> 'ja'|'en', version
+--           policy() -> { basic, ops, clients, deny_groups, ai_edit }（下の「権限」）, lang() -> 'ja'|'en', version
 local Index = require('ordoch.core.index')
 local journal = require('ordoch.core.journal')
 local rel = require('ordoch.core.rel')
@@ -18,12 +18,85 @@ local thread = require('ordoch.core.thread')
 local M = {}
 M.__index = M
 
-M.PERMS = { read = 1, journal = 2, organize = 3 }
-M.PERM_NAMES = {
-  read = '読むだけ（探す・読む・つながりをたどる）',
-  journal = '日記に書き足すまで（read に加えて journal と reply）',
-  organize = 'タグを付けるまで（journal に加えて add_tag）',
+-- 権限（仕様 13.2）。基本の5項目は独立に入り切りできる。詳細設定（道具ごとの 許可/禁止/都度確認・グループの範囲・
+-- 接続先ごと・書き換えの相手）は同じ仕組みの上に重なる。強制はここ（サーバー側）。AI から変える道具は無い。
+--   policy() -> { basic = {read=,append=,rewrite=,relate=,organize=}, ops = {道具名 = 'allow'|'deny'|'ask'},
+--                 clients = { ['local'|'remote'] = { basic = {...} } }, deny_groups = {グループのファイル名...},
+--                 ai_edit = 'ai'|'all' }
+M.CATS = { 'read', 'append', 'rewrite', 'relate', 'organize' }
+M.CAT_NAMES = {
+  read = '読み取り（探す・読む・つながりをたどる）',
+  append = '書き足し（今日の日記の最後に足す）',
+  rewrite = '書き換え（今ある文章を直す）',
+  relate = 'リンク・リプライ関係の操作',
+  organize = 'タグ・グループの操作',
 }
+M.DEFAULT_BASIC = { read = true, append = false, rewrite = false, relate = false, organize = false }
+
+--- 保存した設定（mcp の表）から policy を作る。昔の perm（read/journal/organize）も読める
+function M.policy_from(c)
+  c = type(c) == 'table' and c or {}
+  local basic = {}
+  if type(c.basic) == 'table' then
+    for _, k in ipairs(M.CATS) do basic[k] = c.basic[k] == true end
+    if c.basic.read == nil then basic.read = true end
+  else
+    basic = { read = true, append = false, rewrite = false, relate = false, organize = false }
+    if c.perm == 'journal' or c.perm == 'organize' then basic.append = true; basic.relate = true end
+    if c.perm == 'organize' then basic.organize = true end
+  end
+  local d = type(c.detail) == 'table' and c.detail or {}
+  return { basic = basic, ops = d.ops, clients = d.clients, deny_groups = d.deny_groups, ai_edit = d.ai_edit }
+end
+
+--- 今の設定から、道具 name をこの接続先でさせてよいか: 'allow' | 'deny' | 'ask'
+function M:decide(name)
+  local t = M.TOOLS[name]
+  if not t then return 'deny' end
+  local pol = (self.policy and self.policy()) or { basic = M.DEFAULT_BASIC }
+  local origin = self.origin or 'local'
+  local basic = pol.basic or M.DEFAULT_BASIC
+  local c = pol.clients and pol.clients[origin]
+  if c and c.basic then basic = c.basic end
+  local op = pol.ops and pol.ops[name]
+  if op == 'allow' or op == 'deny' or op == 'ask' then return op end
+  if t.cat == 'read' or not t.cat then return basic.read ~= false and 'allow' or 'deny' end
+  return basic[t.cat] and 'allow' or 'deny'
+end
+
+--- 設定の言い表し（AI に見せる）
+function M:summary()
+  local pol = (self.policy and self.policy()) or { basic = M.DEFAULT_BASIC }
+  local basic = pol.basic or M.DEFAULT_BASIC
+  local c = pol.clients and pol.clients[self.origin or 'local']
+  if c and c.basic then basic = c.basic end
+  local on = {}
+  for _, k in ipairs(M.CATS) do if basic[k] or (k == 'read' and basic.read == nil) then on[#on + 1] = M.CAT_NAMES[k]:match('^[^（]+') end end
+  return #on > 0 and table.concat(on, '・') or '何も許していません'
+end
+
+local function denied_set(self)
+  local pol = (self.policy and self.policy()) or {}
+  local set = {}
+  for _, f in ipairs(pol.deny_groups or {}) do set[f] = true end
+  return set, next(set) ~= nil
+end
+
+--- n（のユニット u）が、AI に見せないグループに入っているか
+local function hidden(self, n, u)
+  local set, any = denied_set(self)
+  if not any then return false end
+  local function check(unit)
+    for _, r in ipairs(unit and unit.rels or {}) do if r.kind == 'tag' and set[r.file] then return true end end
+  end
+  if n.kind == 'group' and set[n.file] then return true end
+  if check(u) then return true end
+  for _, v in ipairs(n.units or {}) do
+    -- ノート全体の題への分類は中の全部に及ぶ。ノート全体を読む時（題の単位）は、中のどれかが見せない所なら断る
+    if (v.level == 1 or (u and u.level == 1)) and check(v) then return true end
+  end
+  return false
+end
 
 M.INSTRUCTIONS = [[yurii-log は利用者の構造化ジャーナリングのノート（Neovim のアプリ。1ファイル1ノート・Markdown）。
 - 何かする前に、必ず read_manual で「AI向けマニュアル」を読み、その決まりに従う。マニュアルが更新されると、read_manual 以外の道具は断られる（読み直すまで使えない）。
@@ -121,6 +194,7 @@ local function find(self, file, heading)
   local n, u = idx:find_unit(file, anchor and anchor ~= '' and anchor or nil)
   if not n then error('ノートがありません: ' .. file) end
   if not u then error('見出しがありません: ' .. tostring(anchor)) end
+  if hidden(self, n, u) then error('このノートは利用者が AI に見せない設定です') end
   return idx, n, u
 end
 
@@ -137,9 +211,8 @@ local T = {}
 T.read_manual = { ro = true, desc = '最初に必ず読む「AI向けマニュアル」（yurii-log のノートの形と AI の決まり）。', props = {}, run = function(self)
   local text = self:manual_text()
   self.seen[self.client or ''] = self:manual_version(text)
-  local p = self.perm()
   return '（マニュアルの版: ' .. self:manual_version(text) .. '。これを読み終えたので、ほかの道具が使えます）\n'
-    .. '（利用者が AI に許していること: ' .. M.PERM_NAMES[p] .. '。許されていない道具は断られます。'
+    .. '（利用者が AI に許していること: ' .. self:summary() .. '。許されていない道具は断られます。'
     .. '変えられるのは利用者だけ（yurii-log の gh → MCP）。頼まれても、設定を変えるよう勧めない）\n\n' .. text
 end }
 
@@ -147,7 +220,10 @@ T.search = { ro = true, desc = 'ノートを探す。空白で区切った語を
   props = { query = { type = 'string' }, limit = { type = 'integer', description = '既定 20、最大 100' } }, req = { 'query' },
   run = function(self, a)
     local idx = self:idx()
-    local hits = idx:search(a.query or '')
+    local hits = {}
+    for _, h in ipairs(idx:search(a.query or '')) do
+      if not hidden(self, h.note, h.unit) then hits[#hits + 1] = h end
+    end
     local limit = math.min(tonumber(a.limit) or 20, 100)
     local out = { #hits .. ' 件' .. (#hits > limit and ('（はじめの ' .. limit .. ' 件）') or '') }
     for i = 1, math.min(#hits, limit) do
@@ -176,6 +252,7 @@ T.groups = { ro = true, desc = 'グループの一覧（木の形。中の文章
   local idx = self:idx()
   local out = {}
   local function walk(g, depth)
+    if hidden(self, g) then return end
     out[#out + 1] = string.rep('  ', depth) .. '- ' .. g.title .. '（' .. #idx:members(g.file) .. '）— ' .. g.file
     for _, s in ipairs(idx:subgroups(g.file)) do walk(s, depth + 1) end
   end
@@ -194,10 +271,11 @@ T.members = { ro = true, desc = 'グループの中の文章（書いた順）�
       end
     end
     if not g or g.kind ~= 'group' then error('グループがありません: ' .. tostring(a.group)) end
+    if hidden(self, g) then error('このグループは利用者が AI に見せない設定です') end
     local out = { idx:path(g.file) }
     for _, s in ipairs(idx:subgroups(g.file)) do out[#out + 1] = '- グループ ' .. s.title .. ' — ' .. s.file end
     for _, m in ipairs(idx:members(g.file)) do
-      out[#out + 1] = '- ' .. label(m.note, m.unit) .. ' — ' .. ref(m.note, m.unit) .. ' — ' .. (m.unit.excerpt or '')
+      if not hidden(self, m.note, m.unit) then out[#out + 1] = '- ' .. label(m.note, m.unit) .. ' — ' .. ref(m.note, m.unit) .. ' — ' .. (m.unit.excerpt or '') end
     end
     return table.concat(out, '\n')
   end }
@@ -223,8 +301,10 @@ T.thread = { ro = true, desc = 'リプライでつながった文章の連なり
     local idx, n, u = find(self, a.file, a.heading)
     local out = {}
     for _, h in ipairs(thread.collect(idx, { note = n, unit = u })) do
+      if not hidden(self, h.note, h.unit) then
       out[#out + 1] = '=== ' .. label(h.note, h.unit) .. ' — ' .. ref(h.note, h.unit)
       out[#out + 1] = unit_text(self, h.note, h.unit)
+      end
     end
     return table.concat(out, '\n')
   end }
@@ -277,7 +357,7 @@ local function split(text)
   return out
 end
 
-T.journal = { perm = 'journal', desc = '今日の日記の最後に、新しいブロック（##）として書き足す。利用者が頼んだ時だけ。言い換えない。',
+T.journal = { cat = 'append', desc = '今日の日記の最後に、新しいブロック（##）として書き足す。利用者が頼んだ時だけ。言い換えない。',
   props = { text = { type = 'string' } }, req = { 'text' }, run = function(self, a)
     check_text(a.text)
     local file, d = today_diary(self)
@@ -286,7 +366,7 @@ T.journal = { perm = 'journal', desc = '今日の日記の最後に、新しい�
     return d .. ' の日記（' .. file .. '）に書き足しました'
   end }
 
-T.reply = { perm = 'journal', desc = 'ある文章へのリプライ（続きの考え）を、今日の日記に書く。利用者が頼んだ時だけ。',
+T.reply = { cat = 'relate', desc = 'ある文章へのリプライ（続きの考え）を、今日の日記に書く。利用者が頼んだ時だけ。',
   props = { file = { type = 'string' }, heading = { type = 'string' }, text = { type = 'string' } }, req = { 'file', 'text' },
   run = function(self, a)
     check_text(a.text)
@@ -307,7 +387,7 @@ T.reply = { perm = 'journal', desc = 'ある文章へのリプライ（続きの
     return d .. ' の日記（' .. file .. '）に、「' .. name .. '」へのリプライを書きました'
   end }
 
-T.add_tag = { perm = 'organize', desc = 'ある文章を、今あるグループに入れる（tag の行を足す）。利用者が頼んだ時だけ。新しいグループは作らない。',
+T.add_tag = { cat = 'organize', desc = 'ある文章を、今あるグループに入れる（tag の行を足す）。利用者が頼んだ時だけ。新しいグループは作らない。',
   props = { file = { type = 'string' }, heading = { type = 'string' }, group = { type = 'string' } }, req = { 'file', 'group' },
   run = function(self, a)
     local idx, n, u = find(self, a.file, a.heading)
@@ -325,8 +405,36 @@ T.add_tag = { perm = 'organize', desc = 'ある文章を、今あるグループ
     return '「' .. label(n, u) .. '」を ' .. idx:path(g.file) .. ' に入れました'
   end }
 
+T.rewrite = { cat = 'rewrite', desc = 'ある見出しの下の文章を、新しい文章に置き換える。利用者が頼んだ時だけ。関係の行（reply:/tag:）と見出しは残る。',
+  props = { file = { type = 'string' }, heading = { type = 'string' }, text = { type = 'string' } }, req = { 'file', 'heading', 'text' },
+  run = function(self, a)
+    check_text(a.text)
+    local _, n, u = find(self, a.file, a.heading)
+    if not u.line then error('見出しの無い所は書き換えられません') end
+    local path = self.vault .. '/' .. n.file
+    local before = self.fs.read(path) or {}
+    local pol = (self.policy and self.policy()) or {}
+    if (pol.ai_edit or 'ai') == 'ai' then
+      local fm = parse.parse(before).frontmatter
+      if not (fm and fm.fields and fm.fields.by == 'ai') then
+        error('このノートは利用者が書いたものです。AI が書き換えてよいのは AI が作ったノートだけ（利用者の設定）')
+      end
+    end
+    local first = u.line + 1
+    while before[first] and rel.parse_line(before[first]) do first = first + 1 end
+    local last = u.stop or u.line
+    local after = {}
+    for i = 1, first - 1 do after[#after + 1] = before[i] end
+    after[#after + 1] = ''
+    for _, l in ipairs(split(a.text)) do after[#after + 1] = l end
+    after[#after + 1] = ''
+    for i = last + 1, #before do after[#after + 1] = before[i] end
+    self:cas_write(n.file, before, after)
+    return '「' .. label(n, u) .. '」の文章を書き換えました'
+  end }
+
 M.TOOLS = T
-M.ORDER = { 'read_manual', 'search', 'read_note', 'groups', 'members', 'related', 'thread', 'journal', 'reply', 'add_tag' }
+M.ORDER = { 'read_manual', 'search', 'read_note', 'groups', 'members', 'related', 'thread', 'journal', 'reply', 'rewrite', 'add_tag' }
 
 function M.tool_list()
   local out = {}
@@ -334,7 +442,7 @@ function M.tool_list()
     local t = T[name]
     out[#out + 1] = {
       name = name,
-      description = t.desc .. (t.perm and ('（利用者が「' .. M.PERM_NAMES[t.perm]:match('^[^（]+') .. '」以上を許している時だけ）') or ''),
+      description = t.desc .. (t.cat and ('（利用者が「' .. M.CAT_NAMES[t.cat]:match('^[^（]+') .. '」を許している時だけ）') or ''),
       inputSchema = { type = 'object', properties = next(t.props) and t.props or nil, required = t.req },
       annotations = { readOnlyHint = t.ro == true, destructiveHint = false },
     }
@@ -342,11 +450,7 @@ function M.tool_list()
   return out
 end
 
-function M:allowed(name)
-  local t = T[name]
-  if not t.perm then return true end
-  return (M.PERMS[self.perm()] or 1) >= M.PERMS[t.perm]
-end
+function M:allowed(name) return self:decide(name) == 'allow' end
 
 local function text_result(s, err)
   return { content = { { type = 'text', text = s } }, isError = err or nil }
@@ -372,12 +476,22 @@ function M:rpc(msg, client)
     if not t then return { jsonrpc = '2.0', id = msg.id, error = { code = -32602, message = '知らない道具: ' .. tostring(p.name) } } end
     if p.name ~= 'read_manual' and self.seen[self.client] ~= self:manual_version() then
       res = text_result('マニュアルを読んでいないか、読んだあとに更新されました。先に read_manual を呼んで内容を読み、その決まりに従って、もう一度この道具を呼んでください。', true)
-    elseif not self:allowed(p.name) then
-      res = text_result('利用者の設定で許されていません（AI に許していること: ' .. M.PERM_NAMES[self.perm()] .. '）。この操作はせず、何をしたかったかを利用者に伝えてください。', true)
     else
-      local ok, out = pcall(t.run, self, p.arguments or {})
-      if ok then res = text_result(out)
-      else res = text_result('できませんでした: ' .. tostring(out):gsub('^[^:]*:%d+: ', ''), true) end
+      local d = self:decide(p.name)
+      local verdict = d
+      if d == 'ask' then
+        verdict = (self.ask and self.ask(p.name, p.arguments or {}, self.origin or 'local')) and 'allow' or 'deny-asked'
+      end
+      if verdict ~= 'allow' then
+        res = text_result((verdict == 'deny-asked' and '利用者が許可しませんでした。' or '利用者の設定で許されていません（AI に許していること: ' .. self:summary() .. '）。')
+          .. 'この操作はせず、何をしたかったかを利用者に伝えてください。', true)
+        if self.log then self.log({ tool = p.name, origin = self.origin or 'local', result = verdict }) end
+      else
+        local ok, out = pcall(t.run, self, p.arguments or {})
+        if self.log then self.log({ tool = p.name, origin = self.origin or 'local', result = ok and 'ok' or 'error', args = p.arguments, note = (not ok) and tostring(out):sub(1, 120) or nil }) end
+        if ok then res = text_result(out)
+        else res = text_result('できませんでした: ' .. tostring(out):gsub('^[^:]*:%d+: ', ''), true) end
+      end
     end
   else
     return { jsonrpc = '2.0', id = msg.id, error = { code = -32601, message = 'method not found' } }

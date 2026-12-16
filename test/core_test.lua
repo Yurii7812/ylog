@@ -547,9 +547,11 @@ do
     exists = function(p) return files[p] ~= nil end,
     write = function(p, lines) files[p] = lines end,
   }
-  local perm = 'read'
+  local pol = { basic = { read = true } }
+  local asked, hist = {}, {}
   local srv = Mcp.new({ fs = mem, vault = '/v', hash = hash, today = function() return '2026-12-15' end,
-    now = function() return os.time({ year = 2026, month = 12, day = 15, hour = 9 }) end, perm = function() return perm end })
+    now = function() return os.time({ year = 2026, month = 12, day = 15, hour = 9 }) end, policy = function() return pol end,
+    ask = function(name) asked[#asked + 1] = name; return pol.answer end, log = function(e) hist[#hist + 1] = e end })
   local function call(name, args, client)
     local r = srv:rpc({ jsonrpc = '2.0', id = 1, method = 'tools/call', params = { name = name, arguments = args } }, client or 'c')
     return r.result.content[1].text, r.result.isError
@@ -560,7 +562,7 @@ do
   local _, err = call('search', { query = '読書' })
   t.eq(err, true, 'MCP: マニュアルを読む前はほかの道具を断る')
   local man = call('read_manual', {})
-  t.ok(man:find('Write yourself', 1, true) and man:find('読むだけ', 1, true), 'MCP: マニュアルと、許していること')
+  t.ok(man:find('Write yourself', 1, true) and man:find('読み取り', 1, true), 'MCP: マニュアルと、許していること')
   local s = call('search', { query = '読書' })
   t.ok(s:find('グループ 読書', 1, true) and s:find('20261213000000.md#', 1, true), 'MCP: 検索')
   t.ok(call('read_note', { file = '20261213000000.md', heading = '読書の方法' }):find('声に出して', 1, true), 'MCP: 見出しの所を読む')
@@ -571,7 +573,7 @@ do
   t.ok(th:find('声に出して', 1, true) and th:find('黙読', 1, true) and th:find('声に出して', 1, true) < th:find('黙読', 1, true), 'MCP: 連なりを時間の順に')
   local _, e2 = call('journal', { text = 'AI に頼んだメモ' })
   t.eq(e2, true, 'MCP: 読むだけの時は書かない')
-  perm = 'journal'
+  pol.basic = { read = true, append = true, relate = true }
   local j = call('journal', { text = 'AI に頼んだメモ' })
   local today
   for p, f in pairs(files) do if f[2] == 'diary: 2026-12-15' then today = p end end
@@ -584,7 +586,7 @@ do
   t.ok(table.concat(files[today], '\n'):find('##\nreply: [読書の方法](20261213000000.md#読書の方法)\nAI と話して考えた', 1, true), 'MCP: リプライを日記に')
   local _, e4 = call('add_tag', { file = '20261214000000.md', heading = '続き', group = '散歩' })
   t.eq(e4, true, 'MCP: タグは organize を許した時だけ')
-  perm = 'organize'
+  pol.basic.organize = true
   call('add_tag', { file = '20261214000000.md', heading = '続き', group = '散歩' })
   t.ok(table.concat(files['/v/20261214000000.md'], '\n'):find('reply: %[読書の方法%]%(20261213000000.md#読書の方法%)\ntag: %[散歩%]%(20000102000000.md%)'), 'MCP: タグは reply の下に足す')
   local _, e5 = call('add_tag', { file = '20261214000000.md', heading = '続き', group = '新しいグループ' })
@@ -600,6 +602,40 @@ do
   t.ok(call('read_manual', {}):find('利用者の決まり', 1, true), 'MCP: vault の AGENTS.md もマニュアルに入る')
   local _, e7 = call('search', { query = 'x' }, 'other')
   t.eq(e7, true, 'MCP: 接続ごとに読む')
+  -- 権限の仕組み（13.2）
+  call('read_manual', {})
+  pol.basic = { read = true, append = true }
+  local _, e8 = call('reply', { file = '20261213000000.md', heading = '読書の方法', text = 'x' })
+  t.eq(e8, true, 'MCP: 基本の5項目は独立（relate だけ切れば reply だけ断る）')
+  t.eq((select(2, call('journal', { text = '三つ目' }))), nil, 'MCP: append は通る')
+  pol.ops = { journal = 'deny' }
+  t.eq((select(2, call('journal', { text = '四つ目' }))), true, 'MCP: 詳細: 道具ごとの禁止が基本より優先')
+  pol.ops = { journal = 'ask' }
+  pol.answer = false
+  local _, e9 = call('journal', { text = '五つ目' })
+  t.eq({ e9, asked[#asked] }, { true, 'journal' }, 'MCP: 都度確認で断られたら書かない')
+  pol.answer = true
+  t.eq((select(2, call('journal', { text = '六つ目' }))), nil, 'MCP: 都度確認で許されたら書く')
+  pol.ops = nil
+  pol.clients = { remote = { basic = { read = true } } }
+  srv.origin = 'remote'
+  t.eq((select(2, call('journal', { text = '七つ目' }))), true, 'MCP: 接続先ごとの権限（リモートは読むだけ）')
+  srv.origin = 'local'
+  t.eq((select(2, call('journal', { text = '八つ目' }))), nil, 'MCP: ローカルは基本どおり')
+  pol.clients = nil
+  pol.deny_groups = { '20000102000000.md' }
+  local s2 = call('search', { query = '続き' })
+  t.ok(not s2:find('20261214000000.md', 1, true), 'MCP: 見せないグループのノートは検索に出ない')
+  local _, e10 = call('read_note', { file = '20261214000000.md' })
+  t.eq(e10, true, 'MCP: 見せないグループのノートは読めない')
+  pol.deny_groups = nil
+  pol.basic.rewrite = true
+  local _, e11 = call('rewrite', { file = '20261213000000.md', heading = '読書の方法', text = '直した' })
+  t.eq(e11, true, 'MCP: 書き換えは AI が作ったノートだけ（利用者のノートは断る）')
+  pol.ai_edit = 'all'
+  call('rewrite', { file = '20261213000000.md', heading = '読書の方法', text = '直した' })
+  t.ok(table.concat(files['/v/20261213000000.md'], '\n'):find('直した', 1, true), 'MCP: 設定で許せば書き換えられる')
+  t.ok(#hist > 5 and hist[1].tool, 'MCP: 操作の履歴が残る')
 end
 
 t.finish('core')

@@ -167,6 +167,12 @@ local function menu(name, header, items, opts)
   vim.keymap.set('n', 'G', function() idx = #items; last_idx[name] = idx; build() end, o)
   vim.keymap.set('n', 'gg', function() idx = 1; last_idx[name] = idx; build() end, o)
   vim.keymap.set('n', '<CR>', function() local it = cur_item(); if it.action then it.action() end end, o)
+  -- m: 選んでいる項目のマニュアル（項目に manual があればその章、無ければ画面の既定、それも無ければ一覧）
+  vim.keymap.set('n', 'm', function()
+    local it = cur_item()
+    local key = (it and it.manual) or opts.manual
+    require('ordoch.nvim.manual').open_for(key, buf)
+  end, o)
   vim.keymap.set('n', '<Right>', right, o)
   vim.keymap.set('n', 'l', right, o)
   vim.keymap.set('n', '<Left>', left, o)
@@ -338,8 +344,8 @@ local function remember_place()
   back_to = { buf = buf, pos = api.nvim_win_get_cursor(0) }
 end
 
-local SETTINGS_HELP = { 'j/k 選ぶ', '←→ 変える', 'Enter 開く・決める', '? 説明', 'q 閉じる' }
-local SUB_HELP = { 'j/k 選ぶ', 'Enter 決める', '? 説明', 'BS 設定へ', 'q 閉じる' }
+local SETTINGS_HELP = { 'j/k 選ぶ', '←→ 変える', 'Enter 開く・決める', 'm マニュアル', '? 説明', 'q 閉じる' }
+local SUB_HELP = { 'j/k 選ぶ', 'Enter 決める', 'm マニュアル', '? 説明', 'BS 設定へ', 'q 閉じる' }
 
 function M.settings(select)
   remember_place()
@@ -396,10 +402,12 @@ function M.settings(select)
     { text = T('同期'), right = sync_state,
       desc = L('ほかのパソコンやスマホと、同じノートを使うための設定です。Google Drive・Dropbox などのクラウドや、Syncthing などで共有しているフォルダを使います。自分でサーバーを作る必要はありません。使わなくても yurii-log はふつうに使えます。Enter で詳しい画面へ。',
         'Use the same notes on other computers. Uses a cloud (Google Drive, Dropbox, ...) or a folder shared by Syncthing etc. No server to run. yurii-log works fine without it. Enter for details.'),
+      manual = 'sync',
       action = function() M.sync_screen() end },
     { text = 'MCP', right = mcp_state,
       desc = L('Claude などの AI が、あなたのノートを読んだり、頼んだ時だけ日記に書いたりできるようにする入口です。AI が勝手に書き換えたり分類したりはしません。使わなくても yurii-log はふつうに使えます。Enter で詳しい説明と設定へ。',
         'A doorway that lets AIs such as Claude read your notes, and write to your journal only when you ask. AIs never rewrite or classify on their own. yurii-log works fine without it. Enter for details.'),
+      manual = 'mcp-local',
       action = function() M.mcp_screen() end },
     { text = T('バックアップ・復元'), right = L('毎日', 'daily'),
       desc = L('ノートを失わないための、同期とは別の控えです。消したノート・前の版・ノート全体の控えから戻せます。同期を使っていなくても動きます。Enter で詳しい画面へ。',
@@ -452,6 +460,11 @@ function M.mcp_screen(select)
   local ok, mcp = pcall(require, 'ordoch.nvim.mcp')
   if not ok then return vim.notify(tostring(mcp), vim.log.levels.ERROR) end
   sub('mcp', { 'MCP', mcp.summary() }, mcp.screen_items(function(i) vim.schedule(function() M.mcp_screen(i) end) end), select)
+end
+
+function M.mcp_detail_screen(select)
+  local mcp = require('ordoch.nvim.mcp')
+  sub('mcp-detail', { 'MCP', L('詳細設定', 'Detailed settings') }, mcp.detail_items(function(i) vim.schedule(function() M.mcp_detail_screen(i) end) end), select)
 end
 
 function M.backup_screen(select)
