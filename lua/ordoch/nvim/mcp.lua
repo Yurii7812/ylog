@@ -167,7 +167,7 @@ function M.summary()
   if c.mode == 'off' then return L('使わない', 'off') end
   local pol = M.policy()
   local on = {}
-  for _, k in ipairs(core().CATS) do if pol.basic[k] then on[#on + 1] = core().CAT_NAMES[k]:match('^[^（]+') end end
+  for _, k in ipairs(core().CATS) do if pol.basic[k] then on[#on + 1] = core().cat_short(k) end end
   local perm = table.concat(on, '・')
   if c.mode == 'local' then return L('このパソコンの AI', 'local AI apps') .. ' — ' .. perm end
   local st = M.state()
@@ -251,7 +251,7 @@ function M.screen_items(reopen)
   for _, k in ipairs(core().CATS) do
     local idx
     local function toggle() set_basic(k, not M.policy().basic[k]); reopen(idx) end
-    idx = add({ text = '  ' .. (pol.basic[k] and '● ' or '○ ') .. L(core().CAT_NAMES[k]:match('^[^（]+'), ({ read = 'Read', append = 'Append to journal', rewrite = 'Rewrite', relate = 'Links and replies', organize = 'Tags and groups' })[k]),
+    idx = add({ text = '  ' .. (pol.basic[k] and '● ' or '○ ') .. L(core().cat_short(k), ({ read = 'Read', append = 'Append to journal', rewrite = 'Rewrite', relate = 'Links and replies', organize = 'Tags and groups' })[k]),
       desc = L(core().CAT_NAMES[k] .. '。Enter か ←→ で入り切り。', core().CAT_NAMES[k] .. ' Enter or ←→ toggles.'),
       action = toggle, rightkey = toggle, left = toggle })
   end

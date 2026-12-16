@@ -602,6 +602,13 @@ do
   t.ok(call('read_manual', {}):find('利用者の決まり', 1, true), 'MCP: vault の AGENTS.md もマニュアルに入る')
   local _, e7 = call('search', { query = 'x' }, 'other')
   t.eq(e7, true, 'MCP: 接続ごとに読む')
+  -- 文字の途中で切れた（不正な UTF-8 の）文字を返さない（ChatGPT など厳しい相手がつながらなくなる）
+  local function bad_utf8(str) return str:find('[\192-\255][^\128-\191]') ~= nil or str:find('[\224-\255][\128-\191][^\128-\191]') ~= nil end
+  local listed = srv:rpc({ jsonrpc = '2.0', id = 9, method = 'tools/list' }, 'c')
+  t.ok(not bad_utf8(vim.json.encode(listed)), 'MCP: 道具の一覧は正しい UTF-8')
+  pol.basic = { read = true, append = true, rewrite = true, relate = true, organize = true }
+  t.ok(not bad_utf8(srv:summary()) and srv:summary():find('書き換え', 1, true), 'MCP: 許していることの言い表しも文字が切れない')
+  pol.basic = { read = true }
   -- 権限の仕組み（13.2）
   call('read_manual', {})
   pol.basic = { read = true, append = true }

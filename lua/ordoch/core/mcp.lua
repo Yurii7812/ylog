@@ -31,6 +31,12 @@ M.CAT_NAMES = {
   relate = 'リンク・リプライ関係の操作',
   organize = 'タグ・グループの操作',
 }
+--- 権限の名前の、（ ）の前まで。日本語は1文字が3バイトなので、文字の途中で切らないよう「（」を文字列として探す
+function M.cat_short(cat)
+  local name = M.CAT_NAMES[cat]
+  local i = name:find('（', 1, true)
+  return i and name:sub(1, i - 1) or name
+end
 M.DEFAULT_BASIC = { read = true, append = false, rewrite = false, relate = false, organize = false }
 
 --- 保存した設定（mcp の表）から policy を作る。昔の perm（read/journal/organize）も読める
@@ -71,7 +77,7 @@ function M:summary()
   local c = pol.clients and pol.clients[self.origin or 'local']
   if c and c.basic then basic = c.basic end
   local on = {}
-  for _, k in ipairs(M.CATS) do if basic[k] or (k == 'read' and basic.read == nil) then on[#on + 1] = M.CAT_NAMES[k]:match('^[^（]+') end end
+  for _, k in ipairs(M.CATS) do if basic[k] or (k == 'read' and basic.read == nil) then on[#on + 1] = M.cat_short(k) end end
   return #on > 0 and table.concat(on, '・') or '何も許していません'
 end
 
@@ -442,7 +448,7 @@ function M.tool_list()
     local t = T[name]
     out[#out + 1] = {
       name = name,
-      description = t.desc .. (t.cat and ('（利用者が「' .. M.CAT_NAMES[t.cat]:match('^[^（]+') .. '」を許している時だけ）') or ''),
+      description = t.desc .. (t.cat and ('（利用者が「' .. M.cat_short(t.cat) .. '」を許している時だけ）') or ''),
       inputSchema = { type = 'object', properties = next(t.props) and t.props or nil, required = t.req },
       annotations = { readOnlyHint = t.ro == true, destructiveHint = false },
     }
