@@ -338,6 +338,49 @@ local function has_notag(rels)
   return false
 end
 
+--- m / M で隠している行（バッファの行番号 → true）
+function M.hidden_rows(buf)
+  local hidden = {}
+  for _, m in ipairs(api.nvim_buf_get_extmarks(buf, FILTER, 0, -1, { details = true })) do
+    local d = m[4]
+    if d and d.conceal_lines then
+      for r = m[2] + 1, (d.end_row or m[2]) + 1 do hidden[r] = true end
+    end
+  end
+  return hidden
+end
+
+--- 隠している行を飛ばして d（+1 下・-1 上）へ n 行動く。画面の見た目とカーソルの動きを合わせる
+function M.step(buf, d, n)
+  local hidden = M.hidden_rows(buf)
+  local pos = api.nvim_win_get_cursor(0)
+  local row, last = pos[1], api.nvim_buf_line_count(buf)
+  for _ = 1, n do
+    local r = row + d
+    while r >= 1 and r <= last and hidden[r] do r = r + d end
+    if r < 1 or r > last then break end
+    row = r
+  end
+  local line = api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ''
+  api.nvim_win_set_cursor(0, { row, math.min(pos[2], math.max(#line - 1, 0)) })
+end
+
+--- カーソルが隠れた行にあれば、近い見える行へ
+function M.snap_cursor(buf)
+  if api.nvim_get_current_buf() ~= buf then return end
+  local hidden = M.hidden_rows(buf)
+  local row = api.nvim_win_get_cursor(0)[1]
+  if not hidden[row] then return end
+  local last = api.nvim_buf_line_count(buf)
+  local r = row
+  while r <= last and hidden[r] do r = r + 1 end
+  if r > last then
+    r = row
+    while r >= 1 and hidden[r] do r = r - 1 end
+  end
+  if r >= 1 and r <= last then api.nvim_win_set_cursor(0, { r, 0 }) end
+end
+
 function M.apply_filter(buf)
   api.nvim_buf_clear_namespace(buf, FILTER, 0, -1)
   local st = M.state[buf]
@@ -382,6 +425,7 @@ function M.apply_filter(buf)
       local _ = bi
     end
   end
+  M.snap_cursor(buf)
 end
 
 ---------------------------------------------------------------------------
@@ -519,6 +563,22 @@ function M.enter(buf)
   m('n', 'x', function() sel.exclude(buf) end)
   m('n', 'y', function() sel.copy(buf) end)
   m('n', 'gt', function() sel.tag(buf) end)
+  -- 隠している行（m / M）を飛ばして動く。見えている通りにカーソルが動くように
+  for key, d in pairs({ j = 1, k = -1, ['<Down>'] = 1, ['<Up>'] = -1 }) do
+    m('n', key, function()
+      if st.mode then M.step(buf, d, vim.v.count1) else vim.cmd(('normal! %d%s'):format(vim.v.count1, key == '<Down>' and 'j' or key == '<Up>' and 'k' or key)) end
+    end)
+  end
+  m('n', 'G', function()
+    if not st.mode then return vim.cmd('normal! ' .. (vim.v.count > 0 and (vim.v.count .. 'G') or 'G')) end
+    api.nvim_win_set_cursor(0, { api.nvim_buf_line_count(buf), 0 }); M.snap_cursor(buf)
+  end)
+  for key, d in pairs({ ['<C-d>'] = 1, ['<C-u>'] = -1 }) do
+    m('n', key, function()
+      if st.mode then M.step(buf, d, math.max(math.floor(api.nvim_win_get_height(0) / 2), 1))
+      else vim.cmd('normal! ' .. api.nvim_replace_termcodes(key, true, false, true)) end
+    end)
+  end
   m('n', 'q', M.close)
   m('n', '<C-x>', M.close)
   sel.set_help(buf)

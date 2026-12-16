@@ -191,7 +191,8 @@ function M.structural(d)
     local seen = {}
     local owner = require('ordoch.nvim.chains').owner or {}
     for row, o in pairs(owner) do
-      if o.chain and not seen[o.chain] or (seen[o.chain] and row < seen[o.chain]) then seen[o.chain] = row end
+      local k = o.section or o.chain
+      if k and (not seen[k] or row < seen[k]) then seen[k] = row end
     end
     for _, r in pairs(seen) do rows[#rows + 1] = r end
     return jump_rows(rows, d, '連なりは')
@@ -221,7 +222,7 @@ local function item_rows(buf)
   if name:match('ordoch://chains$') then
     local kind_links = vim.b[buf].ordoch_chain_kind == 'links'
     for i, l in ipairs(api.nvim_buf_get_lines(buf, 0, -1, false)) do
-      if kind_links then if l:match('%S') then rows[#rows + 1] = i end
+      if kind_links then if l:match('^   %S') then rows[#rows + 1] = i end
       elseif l:match('^#+ ') then rows[#rows + 1] = i end
     end
     return rows

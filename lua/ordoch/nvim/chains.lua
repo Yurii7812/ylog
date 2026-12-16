@@ -99,14 +99,42 @@ local function render(buf, chains, kind)
     owner[#lines] = { x = x, chain = chain_i }
     if head then heads[#lines] = head end
   end
-  for ci, chain in ipairs(chains) do
-    for i, x in ipairs(chain) do
-      local n, u = x.note, x.unit
-      local label = Index.label(n, u)
-      local date = n.date and ('  ' .. n.date:sub(6):gsub('%-', '/')) or ''
-      if kind == 'links' then
-        push(string.rep('  ', x.depth or 0) .. label .. date, x, { mark = 0, date = #date, indent = #string.rep('  ', x.depth or 0) }, ci)
-      else
+  local function push_sec(text, x, ci, section)
+    lines[#lines + 1] = text
+    owner[#lines] = { x = x, chain = ci, section = section, header = true }
+    heads[#lines] = { mark = 2, date = 0 }
+  end
+  if kind == 'links' then
+    -- 連なり（2件以上）は見出し付き、リプライを持たないものは「単独」にまとめる
+    local multi, single = {}, {}
+    for ci, chain in ipairs(chains) do
+      if #chain >= 2 then multi[#multi + 1] = ci else single[#single + 1] = ci end
+    end
+    local function item(x, ci, section)
+      local label = Index.label(x.note, x.unit)
+      local date = x.note.date and ('  ' .. x.note.date:sub(6):gsub('%-', '/')) or ''
+      lines[#lines + 1] = '   ' .. label .. date
+      owner[#lines] = { x = x, chain = ci, section = section }
+      heads[#lines] = { mark = 0, date = #date, indent = 3 }
+    end
+    for _, ci in ipairs(multi) do
+      local chain = chains[ci]
+      local newest = chain[1]
+      for _, x in ipairs(chain) do if before(newest, x) then newest = x end end
+      local nd = newest.note.date and newest.note.date:sub(6):gsub('%-', '/') or ''
+      push_sec(('## 連なり %d 件（最新 %s）'):format(#chain, nd), chain[1], ci, ci)
+      for _, x in ipairs(chain) do item(x, ci, ci) end
+    end
+    if #single > 0 then
+      push_sec('## 単独', chains[single[1]][1], single[1], #chains + 1)
+      for _, ci in ipairs(single) do item(chains[ci][1], ci, #chains + 1) end
+    end
+  else
+    for ci, chain in ipairs(chains) do
+      for i, x in ipairs(chain) do
+        local n, u = x.note, x.unit
+        local label = Index.label(n, u)
+        local date = n.date and ('  ' .. n.date:sub(6):gsub('%-', '/')) or ''
         local mark = string.rep('#', math.max(u.level, 2))
         push(mark .. ' ' .. label .. date, x, { mark = #mark, date = #date }, ci)
         push('', x, nil, ci)
@@ -114,7 +142,6 @@ local function render(buf, chains, kind)
         if i < #chain or ci < #chains then push('', x, nil, ci) end
       end
     end
-    if kind == 'links' and ci < #chains then push('', nil, nil, ci) end
   end
   if #lines == 0 then lines = { '（表示するものがありません）' } end
   vim.bo[buf].modifiable = true
@@ -130,7 +157,7 @@ local function render(buf, chains, kind)
       api.nvim_buf_set_extmark(buf, ns, row - 1, #text - hd.date, { end_col = #text, hl_group = 'OrdochHelp' })
     end
     local o = owner[row]
-    for _, r in ipairs(o.x.unit.rels) do
+    for _, r in ipairs((not o.header) and o.x.unit.rels or {}) do
       if r.kind == 'reply' then
         api.nvim_buf_set_extmark(buf, ns, row - 1, hd.indent or 0, { virt_text = { { icons.char('reply') .. ' ', icons.hl('reply') } }, virt_text_pos = 'inline' })
         break

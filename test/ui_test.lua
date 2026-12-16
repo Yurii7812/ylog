@@ -600,7 +600,7 @@ end)
 
 case('グループの go: c は直下の本文・C はリンクの連なり・gC でチェック付きに', function()
   local files = { ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' },
-    ['20261202000000.md'] = { '---', '---', '# 資料', '', '## 一つ目', 'tag: [読書](20261201000000.md)', '', '一つ目の本文。', '', '## 二つ目', 'tag: [読書](20261201000000.md)', 'reply: [一つ目](20261202000000.md#一つ目)', '', '二つ目の本文。' } }
+    ['20261202000000.md'] = { '---', '---', '# 資料', '', '## 一つ目', 'tag: [読書](20261201000000.md)', '', '一つ目の本文。', '', '## 二つ目', 'tag: [読書](20261201000000.md)', 'reply: [一つ目](20261202000000.md#一つ目)', '', '二つ目の本文。', '', '## 三つ目', 'tag: [読書](20261201000000.md)', '', '三つ目の本文。' } }
   local s = S.start({ cols = 80, rows = 24, files = files })
   s:keys('<Esc>gi', 400)
   s:keys('/読書<CR><CR>', 400)
@@ -616,6 +616,7 @@ case('グループの go: c は直下の本文・C はリンクの連なり・gC
     if l:find('二つ目', 1, true) and not l:find('本文', 1, true) then b = b or i end
   end
   t.ok(a and b and a < b and not row_of(s, '一つ目の本文。'), 'C: リンクだけを、親から子の連なりで: ' .. table.concat(scr, '|'))
+  t.ok(row_of(s, '## 連なり 2 件（最新') and row_of(s, '## 単独') and row_of(s, '三つ目'), 'C: 連なりの見出しに件数と最新の日付・リプライの無いものは単独')
   s:keys('C', 500)
   s:keys('q', 500) -- go を終わっても
   s:keys('gC', 500)
@@ -667,6 +668,29 @@ case('[ ] { } は、日記・go・グループ・連なりのどれでも動く�
   s:keys(']', 300)
   s:keys('[', 300)
   t.ok(row_of(s, '一つ目') and row_of(s, '二つ目'), 'グループの画面でも [ ] が効く（エラーにならない）')
+  s:stop()
+end)
+
+case('go の m: 隠れている行を飛ばして動く（見えている通りにカーソルが動く）', function()
+  local lines = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '' }
+  for i = 1, 6 do
+    vim.list_extend(lines, { '## 済み' .. i, 'tag: [読書](20261201000000.md)', '', '済みの本文' .. i, '' })
+  end
+  vim.list_extend(lines, { '## 未整理A', '', '未整理Aの本文', '', '## 未整理B', '', '未整理Bの本文' })
+  local s = S.start({ cols = 70, rows = 24, files = { ['2026-11-01.md'] = lines, ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' } } })
+  s:keys('<Esc>go', 500)
+  s:keys('m', 500)
+  s:keys('gg', 200)
+  s:keys('j', 200); s:keys('j', 200)
+  local cur = s:eval('vim.api.nvim_get_current_line()')
+  t.ok(not cur:find('済み', 1, true), 'j を押したとき、隠れた「済み」の行には止まらない: ' .. cur)
+  s:keys('G', 300)
+  t.eq(s:eval('vim.api.nvim_get_current_line()'), '"# 2026-12-16"', 'G は一番下の見えている行')
+  s:keys('k', 200)
+  t.ok(s:eval('vim.api.nvim_get_current_line()'):find('未整理B', 1, true) or s:eval('vim.api.nvim_get_current_line()') == '""', 'k は直前の見えている行')
+  s:keys('k', 200); s:keys('k', 200); s:keys('k', 200)
+  local up = s:eval('vim.api.nvim_get_current_line()')
+  t.ok(not up:find('済み', 1, true), 'k でも隠れた行に止まらない: ' .. up)
   s:stop()
 end)
 
