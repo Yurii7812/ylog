@@ -609,6 +609,8 @@ do
   pol.basic = { read = true, append = true, rewrite = true, relate = true, organize = true }
   t.ok(not bad_utf8(srv:summary()) and srv:summary():find('書き換え', 1, true), 'MCP: 許していることの言い表しも文字が切れない')
   pol.basic = { read = true }
+  t.eq(Mcp.utf8_clean('あ\227\129・い'), 'あ\239\191\189・い', 'MCP: 壊れたバイトは置き換えて返す（AI が読めずに止まらない）')
+  t.eq(Mcp.utf8_clean('日本語 abc 🙂'), '日本語 abc 🙂', 'MCP: 正しい文字はそのまま')
   -- 権限の仕組み（13.2）
   call('read_manual', {})
   pol.basic = { read = true, append = true }

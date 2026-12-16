@@ -458,7 +458,29 @@ end
 
 function M:allowed(name) return self:decide(name) == 'allow' end
 
+--- 不正な UTF-8（文字の途中で切れたバイトなど）を U+FFFD に置き換える。AI の側が読めずに止まるのを防ぐ
+function M.utf8_clean(str)
+  local out, i, n = {}, 1, #str
+  while i <= n do
+    local c = str:byte(i)
+    local len = (c < 0x80 and 1) or (c >= 0xC2 and c <= 0xDF and 2) or (c >= 0xE0 and c <= 0xEF and 3) or (c >= 0xF0 and c <= 0xF4 and 4) or 0
+    local used = 1
+    local ok = len > 0
+    if len > 1 then
+      for k = 1, len - 1 do
+        local b = str:byte(i + k)
+        if not b or b < 0x80 or b > 0xBF then ok = false; break end
+        used = used + 1
+      end
+    end
+    if ok then out[#out + 1] = str:sub(i, i + len - 1); i = i + len
+    else out[#out + 1] = '\239\191\189'; i = i + used end
+  end
+  return table.concat(out)
+end
+
 local function text_result(s, err)
+  s = M.utf8_clean(s)
   return { content = { { type = 'text', text = s } }, isError = err or nil }
 end
 
