@@ -10,6 +10,16 @@
 curl -fsSL https://raw.githubusercontent.com/Yurii7812/Ordoch/main/install.sh | sh
 ```
 
+## 更新
+
+ORDOCH を閉じてから、ターミナルで実行：
+
+```sh
+ordoch --update
+```
+
+以前のバージョンでこのコマンドが未対応の場合は、上のインストールコマンドを一度実行してください。既存のノートはそのまま残ります。
+
 ## 使い方
 
 ```sh
