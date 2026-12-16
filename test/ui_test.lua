@@ -623,6 +623,26 @@ case('グループの go: c は直下の本文・C はリンクの連なり・gC
   s:stop()
 end)
 
+case('空行の整理は、go の画面の日の境目・リンクの印・色を壊さない', function()
+  local files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '', '', '## 話', '', '[前](2026-11-02.md) の話', '', '', '本文1' },
+    ['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 次', '', '本文2' } }
+  local s = S.start({ cols = 70, rows = 22, files = files })
+  s:keys('<Esc>gj', 500)
+  local function info()
+    return s:eval([[(function() local b = vim.api.nvim_get_current_buf(); local go = require('ordoch.nvim.go'); return vim.json.encode({ #go.segments(b), #require('ordoch.nvim.links').list(b), table.concat(require('ordoch.nvim.links').reveal(b), '|') }) end)()]])
+  end
+  local before = info()
+  s:eval([[require('ordoch.nvim.app').tidy_blank(vim.api.nvim_get_current_buf())]])
+  vim.wait(300)
+  local after = info()
+  local sb, la = vim.json.decode(before:sub(2, -2)), vim.json.decode(after:sub(2, -2))
+  t.eq({ la[1], la[2] }, { sb[1], sb[2] }, '日の数・リンクの印の数は変わらない')
+  t.ok(not la[3]:find('|||', 1, true) and la[3]:find('[前](2026-11-02.md)', 1, true), '空行だけが減り、リンクは元の形で残る: ' .. la[3])
+  s:keys('<Esc>', 1800)
+  t.eq(s:file('2026-11-02.md')[6], '## 次', '保存しても次の日は壊れない')
+  s:stop()
+end)
+
 case('go: 日記を1本につなぐ・書き直しは元の日記へ・日をまたぐ', function()
   local s = S.start({ cols = 70, rows = 22, files = diaries(3) })
   s:keys('<Esc>go', 600)

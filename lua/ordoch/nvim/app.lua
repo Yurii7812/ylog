@@ -275,22 +275,31 @@ function M.name_top()
   edit_heading_line(buf, row, 2)
 end
 
---- 続けて2つ以上並んだ空行を1つにする（```の中は触らない）。変えた行数を返す
+--- 続けて2つ以上並んだ空行を1つにする（```の中は触らない）。変えた行数を返す。
+--- 画面の印（日の境目・リンク・色）を壊さないよう、バッファ全体は置き換えず、余分な行だけを下から消す
 function M.tidy_blank(buf)
-  local lines = lines_of(buf)
-  local out, fence, blank, n = {}, false, 0, 0
-  for _, l in ipairs(lines) do
+  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local fence, blank = false, 0
+  local extra = {}
+  for i, l in ipairs(lines) do
     if l:match('^%s*```') then fence = not fence end
     if not fence and not l:match('%S') then
       blank = blank + 1
-      if blank == 1 then out[#out + 1] = l else n = n + 1 end
+      if blank > 1 then extra[#extra + 1] = i end
     else
       blank = 0
-      out[#out + 1] = l
     end
   end
-  if n == 0 then return 0 end
-  api.nvim_buf_set_lines(buf, 0, -1, false, out)
+  local seg = api.nvim_create_namespace('ordoch.go.seg')
+  local n = 0
+  for k = #extra, 1, -1 do
+    local row = extra[k]
+    -- 日の境目の印がある行は消さない
+    if #api.nvim_buf_get_extmarks(buf, seg, { row - 1, 0 }, { row - 1, -1 }, {}) == 0 then
+      api.nvim_buf_set_lines(buf, row - 1, row, false, {})
+      n = n + 1
+    end
+  end
   return n
 end
 
