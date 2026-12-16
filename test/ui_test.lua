@@ -1005,6 +1005,20 @@ case('整理: 題の行を Space で選んで、今開いているグループ�
   s:stop()
 end)
 
+case('グループの画面: 題の行で ga → 普通のブロックと同じに、その場で名前を書き換える（tag の文字も付いてくる）', function()
+  local files = { ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' },
+    ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## あ', 'tag: [読書](20261201000000.md)', '', '本文' } }
+  local s = S.start({ cols = 70, rows = 18, files = files })
+  s:keys('<Esc>', 200)
+  s:eval([[(function() require('ordoch.nvim.views').open_group('20261201000000.md'); return 1 end)()]])
+  s:keys('gg', 200); s:keys('ga', 600)
+  s:type('の本', 200)
+  s:keys('<Esc>', 1200)
+  t.eq(s:file('20261201000000.md')[4], '# 読書の本', '題の行が書き換わる')
+  t.ok(table.concat(s:file('2026-11-01.md'), '\n'):find('tag: [読書の本]', 1, true), 'tag の行の文字も新しい名前: ' .. table.concat(s:file('2026-11-01.md'), '|'))
+  s:stop()
+end)
+
 case('初回の画面: 初めての起動だけ ylog と Ordo ab Chao・Enter で初期設定へ・次からは出ない', function()
   local s = S.start({ cols = 80, rows = 24, settings = { welcome_done = false, tutorial_done = false } })
   t.ok(row_of(s, 'Y l o g'), '名前の文字')

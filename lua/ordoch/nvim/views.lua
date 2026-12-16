@@ -160,7 +160,7 @@ function M.open_index(vopts)
   -- グループの行で ga / gA / gN: そのグループの名前を変える
   local function rename_here()
     local row = rows[api.nvim_win_get_cursor(0)[1]]
-    if row and row.group then M.rename_group(row.group, function() M.open_index() end) end
+    if row and row.group then M.edit_group_title(row.group) end
   end
   for _, k in ipairs({ 'ga' }) do vim.keymap.set('n', k, rename_here, { buffer = buf, nowait = true }) end
   return buf
@@ -257,7 +257,7 @@ function M.open_group(gfile, vopts)
   end
   vim.keymap.set('n', 'ga', function()
     local m = member_here()
-    if m then M.rename_heading(m, false, again) else M.rename_group(gfile) end
+    if m then M.rename_heading(m, false, again) else M.edit_group_title(gfile) end
   end, o)
   vim.keymap.set('n', 'gC', function() M.toggle_check_group(gfile) end, o)
   if g.check then
@@ -308,6 +308,19 @@ function M.rename_note(file, after)
     store.write(file, lines)
     if after then after() end
   end)
+end
+
+--- ga: グループのファイルを開いて、題の行を普通のブロックの名前と同じように直接書き換える
+--- （保存すると、全部の tag の行の文字も付いてくる）
+function M.edit_group_title(gfile)
+  local doc = require('ordoch.core.parse').parse(store.read(gfile) or {})
+  local tl = doc.title and doc.title.line
+  if not tl then return end
+  vim.cmd("normal! m'")
+  vim.cmd('edit ' .. vim.fn.fnameescape(store.path(gfile)))
+  local line = api.nvim_buf_get_lines(0, tl - 1, tl, false)[1] or ''
+  pcall(api.nvim_win_set_cursor, 0, { tl, #line })
+  vim.cmd('startinsert!')
 end
 
 --- グループの名前を変える（グループのファイルのタイトルと、全部の tag の行の文字）
@@ -642,10 +655,10 @@ function M.organize(buf)
   local function rename_in_organize()
     local r = selected_rows(buf)[1]
     local again = function() M.organize(buf) end
-    if r and r.group then return M.rename_group(r.group, again) end
+    if r and r.group then return M.edit_group_title(r.group) end
     if r and r.member then return M.rename_note(r.member.note.file, again) end
     local g = current_group(buf)
-    if g then M.rename_group(g, again) end
+    if g then M.edit_group_title(g) end
   end
   map('n', 'r', rename_in_organize, o)
   map('n', 'ga', rename_in_organize, o)
