@@ -728,6 +728,11 @@ function M.start(opts)
       end
     end,
   })
+  -- 読み取り専用と見なされたバッファに最初の変更をする時の警告（W10）を出さない。保存できなければ、保存の側で知らせる
+  api.nvim_create_autocmd('FileChangedRO', {
+    group = g,
+    callback = function(ev) pcall(function() vim.bo[ev.buf].readonly = false end) end,
+  })
   api.nvim_create_autocmd('VimLeavePre', {
     group = g,
     callback = function()
