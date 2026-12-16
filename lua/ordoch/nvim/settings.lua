@@ -7,6 +7,7 @@ M.defaults = {
   lang = 'ja',                -- 画面の言葉: ja / en
   font_size = 0,              -- 文字の大きさ（0 は端末のまま）。Konsole だけ変えられる
   help = 'full',              -- 下の操作説明: full（全表示）/ short（簡易表示）/ off（非表示）
+  tidy_blank = true,          -- 数分に一度、続けて2つ以上並んだ余分な空行を1つにする（コードの中は除く）
   welcome_done = false,       -- 初回の画面（ORDOCH の大きな文字）を見て Enter を押したか
   tutorial_done = false,      -- チュートリアルを最後まで終えたか（終えるまで true にしない）
   tutorial_step = 0,          -- チュートリアルの次の段階（0 はまだ始めていない）

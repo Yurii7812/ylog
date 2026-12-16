@@ -1360,4 +1360,17 @@ case('ga（題の行）: 日記は日付のあとに名前を付ける', functio
   s:stop()
 end)
 
+case('余分な空行（2つ以上続く所）は1つに整える・コードの中は触らない', function()
+  local s = S.start({ cols = 70, rows = 14 })
+  s:type('あ')
+  s:keys('<Esc>', 200)
+  s:eval([[(function() local b = vim.api.nvim_get_current_buf(); vim.api.nvim_buf_set_lines(b, -1, -1, false, { '', '', '', 'い', '```', '', '', 'x', '```' }); return require('ordoch.nvim.app').tidy_blank(b) end)()]])
+  local n = s:eval([[require('ordoch.nvim.app').tidy_blank(vim.api.nvim_get_current_buf())]])
+  t.eq(n, '0', '2回目は何も変えない')
+  local text = s:eval([[table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '|')]])
+  t.ok(text:find('あ||い', 1, true) and not text:find('あ|||', 1, true), '続く空行は整った: ' .. text)
+  t.ok(text:find('|```||', 1, true), 'コードの中の空行は2つのまま: ' .. text)
+  s:stop()
+end)
+
 t.finish('ui')

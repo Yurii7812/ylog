@@ -260,6 +260,38 @@ function M.name_top()
 end
 
 
+--- 続けて2つ以上並んだ空行を1つにする（```の中は触らない）。変えた行数を返す
+function M.tidy_blank(buf)
+  local lines = lines_of(buf)
+  local out, fence, blank, n = {}, false, 0, 0
+  for _, l in ipairs(lines) do
+    if l:match('^%s*```') then fence = not fence end
+    if not fence and not l:match('%S') then
+      blank = blank + 1
+      if blank == 1 then out[#out + 1] = l else n = n + 1 end
+    else
+      blank = 0
+      out[#out + 1] = l
+    end
+  end
+  if n == 0 then return 0 end
+  api.nvim_buf_set_lines(buf, 0, -1, false, out)
+  return n
+end
+
+local tidy_timer
+function M.start_tidy()
+  if tidy_timer then return end
+  tidy_timer = vim.uv.new_timer()
+  tidy_timer:start(180000, 180000, vim.schedule_wrap(function()
+    if not require('ordoch.nvim.settings').get('tidy_blank') then return end
+    local buf = api.nvim_get_current_buf()
+    if not vim.b[buf].ordoch or api.nvim_get_mode().mode ~= 'n' or not vim.bo[buf].modifiable then return end
+    if vim.bo[buf].buftype ~= '' then return end
+    M.tidy_blank(buf)
+  end))
+end
+
 function M.rename_here()
   local buf = api.nvim_get_current_buf()
   local doc = parse.parse(lines_of(buf))
@@ -609,6 +641,7 @@ function M.start(opts)
     end,
   })
   help.setup()
+  M.start_tidy()
   require('ordoch.nvim.ime').setup()
   require('ordoch.nvim.images').setup()
   local ok, err = M.use_vault(M.vault_path())
