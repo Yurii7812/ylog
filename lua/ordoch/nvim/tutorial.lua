@@ -81,7 +81,18 @@ local function has_after(lines, pat_line, need_text)
 end
 
 local function normal_mode() return api.nvim_get_mode().mode == 'n' end
-local function bufname() return api.nvim_buf_get_name(0) end
+-- 今いるノートの名前（連続表示の画面では、カーソルのある日のファイル）と、ファイルの中の行
+local function here()
+  local buf = api.nvim_get_current_buf()
+  local row = api.nvim_win_get_cursor(0)[1]
+  local go = require('ordoch.nvim.go')
+  if go.state[buf] then
+    local f, fl = go.file_pos(buf, row)
+    if f then return store.vault .. '/' .. f, fl end
+  end
+  return api.nvim_buf_get_name(0), row
+end
+local function bufname() return (here()) end
 local function in_today() local _, f = today_lines(); return f and bufname():find(f, 1, true) ~= nil end
 
 ---------------------------------------------------------------------------
@@ -177,9 +188,14 @@ local steps = {
   { ch = 3, kind = 'do', ja = 'カーソルを動かします。h ← / j ↓ / k ↑ / l →（矢印キーでも）。gg で一番上、G で一番下。いまは gg で一番上（日付の行）へ行ってください。',
     en = 'Move the cursor: h ← / j ↓ / k ↑ / l → (arrow keys work too). gg goes to the top, G to the bottom. Go to the top (the date line) with gg.',
     done = function()
-      if not in_today() or not normal_mode() then return false end
+      if not normal_mode() then return false end
+      -- 連続表示では gg は一番上（いちばん古い日の日付の行）へ行く
+      local cur = api.nvim_get_current_buf()
+      if require('ordoch.nvim.go').state[cur] then return api.nvim_win_get_cursor(0)[1] == 1 end
+      if not in_today() then return false end
       local doc = parse.parse((today_lines()))
-      return doc.title and api.nvim_win_get_cursor(0)[1] <= doc.title.line
+      local _, fl = here()
+      return doc.title and fl <= doc.title.line
     end },
   { ch = 3, kind = 'do', ja = '文字を直します。G で一番下へ行き、A で行の終わりから書き足して Esc。（x は1文字消す、dd は1行消す、o は下に新しい行）',
     en = 'Edit text. Press G to go to the bottom, A to add at the end of the line, then Esc. (x deletes a letter, dd a line, o opens a new line below.)',

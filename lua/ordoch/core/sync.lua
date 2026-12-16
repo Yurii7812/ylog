@@ -234,6 +234,17 @@ function M:apply(rec)
     return true
   end
   local mine = self:local_data(p) or ''
+  -- 同じ日の日記（日付の名前）を2台で別々に作った: 中身を失わず1つにまとめる（どの端末でも同じ結果になる）
+  if p:match('^%d%d%d%d%-%d%d%-%d%d%.md$') and is_text(p) then
+    local keep, other = split_lines(mine), split_lines(remote)
+    if mine > remote then keep, other = other, keep end
+    local merged = require('ordoch.core.journal').merge_same_date(keep, other, require('ordoch.core.parse'))
+    local data = table.concat(merged, '\n')
+    if #merged > 0 then data = data .. '\n' end
+    self:write_local(p, data, self.hash(data))
+    self.st.B[p] = rec.new
+    return true
+  end
   if is_text(p) and rec.base == NONE then
     -- 2台が、たまたま同じ名前で別のノートを作った（作った時刻の名前が同じ秒）。
     -- どちらも消さない: 中身の指紋が大きい方を「名前-指紋.md」に移す（どの端末でも同じ名前になる）

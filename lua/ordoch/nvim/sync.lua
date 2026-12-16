@@ -318,6 +318,7 @@ local function after_apply(report)
   end
   -- 開いていて変更のないバッファは読み直す（変更のあるものは書いていない）
   vim.cmd('silent! checktime')
+  pcall(require('ordoch.nvim.go').refresh_external)
   st.refresh() -- 同期で届いた改名も、ここで vault 中のリンクに反映される
   local m = M.merge_diaries()
   require('ordoch.nvim.app').rerender_others(nil)

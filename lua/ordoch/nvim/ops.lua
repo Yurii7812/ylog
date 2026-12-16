@@ -19,10 +19,13 @@ local api = vim.api
 function M.unit_at_cursor()
   local buf = api.nvim_get_current_buf()
   local file = store.file_of_buf(buf)
-  if not file then return nil end
-  local lines = links.reveal(buf)
-  local doc = parse.parse(lines)
   local lnum = api.nvim_win_get_cursor(0)[1]
+  if not file and require('ordoch.nvim.go').state[buf] then
+    file, lnum = require('ordoch.nvim.go').file_pos(buf, lnum)
+  end
+  if not file then return nil end
+  local lines = store.read(file)
+  local doc = parse.parse(lines)
   local block, sub = parse.at(doc, lnum)
   if sub then return { file = file, level = 3, line = sub.line, name = sub.name, buf = buf } end
   if block and block.kind == 'block' then
@@ -390,8 +393,9 @@ function M.open_target(file, anchor)
     return require('ordoch.nvim.views').open_group(file)
   end
   vim.cmd("normal! m'")
-  vim.cmd('edit ' .. vim.fn.fnameescape(store.path(file)))
-  local lines = links.reveal(api.nvim_get_current_buf())
+  local diary = note and note.kind == 'diary'
+  if not diary then vim.cmd('edit ' .. vim.fn.fnameescape(store.path(file))) end
+  local lines = diary and store.read(file) or links.reveal(api.nvim_get_current_buf())
   local doc = parse.parse(lines)
   local target
   if anchor then
@@ -400,8 +404,12 @@ function M.open_target(file, anchor)
     end
   end
   target = target or (doc.title and doc.title.line) or 1
-  api.nvim_win_set_cursor(0, { target, 0 })
-  vim.cmd('normal! zt')
+  if diary then
+    require('ordoch.nvim.go').show_diary(file, target, true)
+  else
+    api.nvim_win_set_cursor(0, { target, 0 })
+    vim.cmd('normal! zt')
+  end
 end
 
 --- Enter: カーソルの所のリンク・リプライ・タグを開く。無ければ false

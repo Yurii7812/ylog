@@ -153,17 +153,6 @@ end
 --- 今日の日記を開いてカーソルを最後の行の末尾へ。開いたバッファを返す
 function M.open_today()
   local go = require('ordoch.nvim.go')
-  if not go.continuous() then
-    local name = journal.ensure(fs, M.vault, today())
-    local path = M.vault .. '/' .. name
-    if api.nvim_buf_get_name(0) ~= path then
-      M.save(api.nvim_get_current_buf())
-      vim.cmd('edit ' .. vim.fn.fnameescape(path))
-    end
-    local last = api.nvim_buf_line_count(0)
-    api.nvim_win_set_cursor(0, { last, #api.nvim_buf_get_lines(0, last - 1, last, false)[1] })
-    return api.nvim_get_current_buf()
-  end
   local cur = api.nvim_get_current_buf()
   if go.state[cur] then go.save(cur) else M.save(cur) end
   local buf = go.open_journal()
@@ -220,6 +209,21 @@ end
 ---------------------------------------------------------------------------
 -- 名前（ga / gA）: 見出しの行の後ろに直接書く
 ---------------------------------------------------------------------------
+--- カーソルのある日（連続表示）の行と、その前の行数。ふつうのノートなら全部と 0
+local function part_of(buf)
+  local lines = lines_of(buf)
+  local go = require('ordoch.nvim.go')
+  if go.state[buf] then
+    local lnum = api.nvim_win_get_cursor(0)[1]
+    for _, sg in ipairs(go.segments(buf)) do
+      if lnum >= sg.first and lnum <= sg.last then
+        return { unpack(lines, sg.first, sg.last) }, sg.first - 1, sg.file
+      end
+    end
+  end
+  return lines, 0, store.file_of_buf(buf)
+end
+
 local function edit_heading_line(buf, lnum, level)
   local line = api.nvim_buf_get_lines(buf, lnum - 1, lnum, false)[1]
   if not line:match('[^%s#]') then
@@ -233,21 +237,22 @@ end
 --- ga: いるところのブロックの名前（大小は問わない）。小ブロックの中なら ###、そうでなければ ##
 function M.name_block()
   local buf = api.nvim_get_current_buf()
-  local doc = parse.parse(lines_of(buf))
-  local _, sub = parse.at(doc, api.nvim_win_get_cursor(0)[1])
-  if sub then return edit_heading_line(buf, sub.line, 3) end
+  local part, base = part_of(buf)
+  local doc = parse.parse(part)
+  local _, sub = parse.at(doc, api.nvim_win_get_cursor(0)[1] - base)
+  if sub then return edit_heading_line(buf, sub.line + base, 3) end
   return M.name_top()
 end
 
 --- gA: 大きいほうの（親の）ブロックの名前。小ブロックの中にいても ## の方
 function M.name_top()
   local buf = api.nvim_get_current_buf()
-  local lines = lines_of(buf)
+  local lines, base = part_of(buf)
   local doc = parse.parse(lines)
-  local lnum = api.nvim_win_get_cursor(0)[1]
+  local lnum = api.nvim_win_get_cursor(0)[1] - base
   local block = parse.at(doc, lnum)
   if block and block.kind == 'block' then
-    return edit_heading_line(buf, block.line, 2)
+    return edit_heading_line(buf, block.line + base, 2)
   end
   -- 先頭のブロック（タイトルの下）: 本文の最初の行の前に ## を入れる
   local first = doc.blocks[1]
@@ -264,10 +269,11 @@ function M.name_top()
     if plan.insert[#plan.insert] == '##' then plan.insert[#plan.insert] = '## ' end
     plan.cursor = plan.after + #plan.insert
   end
+  plan.after = plan.after + base
+  plan.cursor = plan.cursor + base
   local row = apply(buf, plan)
   edit_heading_line(buf, row, 2)
 end
-
 
 --- 続けて2つ以上並んだ空行を1つにする（```の中は触らない）。変えた行数を返す
 function M.tidy_blank(buf)
@@ -296,15 +302,16 @@ function M.start_tidy()
     if not require('ordoch.nvim.settings').get('tidy_blank') then return end
     local buf = api.nvim_get_current_buf()
     if not vim.b[buf].ordoch or api.nvim_get_mode().mode ~= 'n' or not vim.bo[buf].modifiable then return end
-    if vim.bo[buf].buftype ~= '' then return end
+    if vim.bo[buf].buftype ~= '' and not require('ordoch.nvim.go').state[buf] then return end
     M.tidy_blank(buf)
   end))
 end
 
 function M.rename_here()
   local buf = api.nvim_get_current_buf()
-  local doc = parse.parse(lines_of(buf))
-  local lnum = api.nvim_win_get_cursor(0)[1]
+  local part, base = part_of(buf)
+  local doc = parse.parse(part)
+  local lnum = api.nvim_win_get_cursor(0)[1] - base
   if doc.title and doc.title.line == lnum then return M.name_note() end
   return M.name_block()
 end
@@ -312,16 +319,16 @@ end
 --- ノート全体の名前（ga が題の行で呼ぶ）（# の題）。日記は日付のあとに名前を付ける（日付そのものは変えない）
 function M.name_note()
   local buf = api.nvim_get_current_buf()
-  local doc = parse.parse(lines_of(buf))
+  local part, base, file = part_of(buf)
+  local doc = parse.parse(part)
   local t = doc.title
   if not t then return end
-  local row = t.line
+  local row = t.line + base
   local line = api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ''
-  local file = store.file_of_buf(buf)
   local note = file and store.index.notes[file]
   if note and note.kind == 'diary' and line:match('^#%s+%d%d%d%d%-%d%d%-%d%d$') then
+    api.nvim_buf_set_text(buf, row - 1, #line, row - 1, #line, { '-' }) -- 行を置き換えない（日の境目の印が消えるため）
     line = line .. '-'
-    api.nvim_buf_set_lines(buf, row - 1, row, false, { line })
   end
   api.nvim_win_set_cursor(0, { row, #line })
   vim.cmd('startinsert!')
@@ -398,8 +405,8 @@ local function setup_buffer(buf)
   end })
   vim.keymap.set('n', '<CR>', function()
     if nav.open_focus() then return end
-    if not ops.follow() then vim.cmd('startinsert') end -- リンク以外の Enter はインサートに入る
-  end, { buffer = buf, desc = '開く・書く' })
+    ops.follow() -- リンク以外の Enter では何もしない（go の中では基準の指定）
+  end, { buffer = buf, desc = '開く' })
   -- Tab / Shift+Tab はリンクからリンクへ、] / [ はアウトライン（見出しから見出しへ）。別々の機能（2026-12-15 利用者）
   vim.keymap.set('n', '<Tab>', function() nav.jump(1) end, { buffer = buf, desc = '次のリンク' })
   vim.keymap.set('n', '<S-Tab>', function() nav.jump(-1) end, { buffer = buf, desc = '前のリンク' })
@@ -552,6 +559,13 @@ function M.use_vault(path, opts)
   end
   -- 前の vault のバッファを保存して閉じる
   if M.vault and M.vault ~= path then
+    local jb = vim.fn.bufnr('ordoch://journal')
+    if jb ~= -1 then
+      local go = require('ordoch.nvim.go')
+      if go.state[jb] then go.save(jb) end
+      go.state[jb] = nil
+      pcall(api.nvim_buf_delete, jb, { force = true })
+    end
     for _, b in ipairs(api.nvim_list_bufs()) do
       if in_vault(b) then
         M.save(b)
@@ -645,6 +659,7 @@ function M.start(opts)
   -- 外のエディタ・同期で変わったファイルを取り込む（改名もここで見つかる）
   api.nvim_create_autocmd('FocusGained', { group = g, callback = function()
     pcall(vim.cmd, 'checktime')
+    pcall(require('ordoch.nvim.go').refresh_external)
     if store.index then store.refresh(); M.rerender_others(nil) end
   end })
   api.nvim_create_autocmd('ColorScheme', { group = g, callback = function() colors.apply(); icons.apply() end })

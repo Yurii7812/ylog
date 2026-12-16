@@ -43,6 +43,8 @@ function M.buf_of(file)
 end
 
 function M.read(file)
+  local jl = require('ordoch.nvim.go').file_lines(file)
+  if jl then return jl end
   local b = M.buf_of(file)
   if b then return links.reveal(b) end
   return fs.read(M.path(file))
@@ -73,7 +75,9 @@ end
 --- 見出しの名前が変わっていれば（go の中で書き換えた時など）、リンクも付いてくる
 function M.write(file, lines)
   local b = M.buf_of(file)
-  if b then
+  if require('ordoch.nvim.go').apply_file(file, lines) then
+    fs.write(M.path(file), lines)
+  elseif b then
     if links.set(b, lines) then M.write_buf(b) end
   else
     fs.write(M.path(file), lines)

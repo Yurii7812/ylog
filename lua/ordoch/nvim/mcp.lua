@@ -97,6 +97,7 @@ function M.watch()
     vim.defer_fn(function()
       pending = false
       pcall(vim.cmd, 'silent! checktime')
+      pcall(require('ordoch.nvim.go').refresh_external)
       local store = require('ordoch.nvim.store')
       if store.index then
         store.refresh()

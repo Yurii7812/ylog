@@ -13,6 +13,7 @@ local help = require('ordoch.nvim.help')
 
 local M = {}
 local api = vim.api
+local function ops_follow() return require('ordoch.nvim.ops').follow() end
 local SEG = api.nvim_create_namespace('ordoch.go.seg')
 local FILTER = api.nvim_create_namespace('ordoch.go.filter')
 local LOAD = 5        -- 一度に読み足す日数
@@ -22,7 +23,8 @@ local EDGE = 40       -- 端からこの行数に近づいたら読み足す
 M.state = {}
 
 local function read_parts(file)
-  local lines = store.read(file) or {}
+  -- ディスクの中身（store.read は画面の中身を返すので使わない）
+  local lines = require('ordoch.nvim.fs').read(store.path(file)) or {}
   local doc = parse.parse(lines)
   local n = doc.frontmatter and doc.frontmatter.last or 0
   local fm, body = {}, {}
@@ -106,6 +108,7 @@ function M.save(buf)
         for _, l in ipairs(o.fm) do out[#out + 1] = l end
         for _, l in ipairs(body) do out[#out + 1] = l end
         store.write(s.file, out)
+        pcall(function() require('ordoch.nvim.backup').keep_version(s.file, out) end)
         o.body = body
       end
     end
@@ -113,24 +116,47 @@ function M.save(buf)
   vim.bo[buf].modified = false
 end
 
---- ほかの所（普通のノートの画面など）でファイルが変わっていたら、その日の分を読み直す
+--- ファイルがほかの所（AI・同期・外のエディタ・別の画面）で変わっていたら、その日の分に取り込む。
+--- 書いている途中の文は消さない（読み込んだ時の版・今の画面・ディスクの3つを合わせる）
 local function reload_changed(buf)
   local st = M.state[buf]
   if not st then return end
-  M.save(buf)
+  local merge = require('ordoch.core.merge')
   for _, s in ipairs(M.segments(buf)) do
-    local fm, body = read_parts(s.file)
+    local fm, disk = read_parts(s.file)
     local o = st.orig[s.file]
-    if o and not vim.deep_equal(o.body, body) then
+    if o and not vim.deep_equal(o.body, disk) then
+      local lines = links.reveal(buf)
+      local mine = {}
+      for i = s.first, s.last do mine[#mine + 1] = lines[i] end
+      local new
+      if vim.deep_equal(mine, o.body) then
+        new = disk
+      else
+        local merged, ok = merge.merge3(o.body, mine, disk)
+        if ok then new = merged else new = mine end
+      end
+      if #new == 0 then new = { '' } end
       st.loading = true
-      api.nvim_buf_set_lines(buf, s.first - 1, s.last, false, #body > 0 and body or { '' })
+      api.nvim_buf_set_lines(buf, s.first - 1, s.last, false, new)
       links.hide(buf, true)
       st.loading = false
       -- 1行目に付けた印が消えないよう付け直す
-      api.nvim_buf_del_extmark(buf, SEG, s.id)
+      pcall(api.nvim_buf_del_extmark, buf, SEG, s.id)
       st.files[s.id] = nil
       put_mark(buf, s.first - 1, s.file)
-      st.orig[s.file] = { fm = fm, body = body }
+      st.orig[s.file] = { fm = fm, body = disk }
+      -- 合わせた結果が、ディスクと違えば（書いている分がある）保存の対象になる
+      vim.bo[buf].modified = true
+    end
+  end
+  M.save(buf)
+end
+M.refresh_external = function()
+  for buf in pairs(M.state) do
+    if api.nvim_buf_is_valid(buf) then
+      reload_changed(buf)
+      require('ordoch.nvim.render').render(buf)
     end
   end
 end
@@ -192,6 +218,67 @@ local function units_in(buf, a, b)
     end
   end
   return out
+end
+
+--- 画面に読み込まれている日のファイル file の、いまの中身（前付け＋本文）。無ければ nil
+function M.file_lines(file)
+  for buf, st in pairs(M.state) do
+    if st.journal and st.vault == store.vault and api.nvim_buf_is_valid(buf) and st.orig[file] then
+      local lines = links.reveal(buf)
+      for _, s in ipairs(M.segments(buf)) do
+        if s.file == file then
+          local out = {}
+          for _, l in ipairs(st.orig[file].fm) do out[#out + 1] = l end
+          for i = s.first, s.last do out[#out + 1] = lines[i] end
+          return out
+        end
+      end
+    end
+  end
+end
+
+--- ファイル file の新しい中身 lines を、画面に読み込まれている日へ反映する（変わった所だけ入れ替える）。
+--- 反映したら true（呼び出し側がファイルへ書く）
+function M.apply_file(file, lines)
+  for buf, st in pairs(M.state) do
+    if st.journal and st.vault == store.vault and api.nvim_buf_is_valid(buf) and st.orig[file] then
+      for _, s in ipairs(M.segments(buf)) do
+        if s.file == file then
+          local doc = parse.parse(lines)
+          local n = doc.frontmatter and doc.frontmatter.last or 0
+          local fm, body = {}, {}
+          for i = 1, n do fm[#fm + 1] = lines[i] end
+          for i = n + 1, #lines do body[#body + 1] = lines[i] end
+          if #body == 0 then body = { '' } end
+          local cur = {}
+          local all = links.reveal(buf)
+          for i = s.first, s.last do cur[#cur + 1] = all[i] end
+          -- 前と後ろの同じ所は触らない（カーソルや印を動かさないため）
+          local a = 1
+          while a <= #cur and a <= #body and cur[a] == body[a] do a = a + 1 end
+          local ce, be = #cur, #body
+          while ce >= a and be >= a and cur[ce] == body[be] do ce = ce - 1; be = be - 1 end
+          if a <= ce or a <= be then
+            local repl = {}
+            for i = a, be do repl[#repl + 1] = body[i] end
+            st.loading = true
+            api.nvim_buf_set_lines(buf, s.first - 1 + a - 1, s.first - 1 + ce, false, repl)
+            links.hide(buf, true)
+            st.loading = false
+            if a == 1 then -- 日の1行目を置き換えると、境目の印が消える。付け直す
+              pcall(api.nvim_buf_del_extmark, buf, SEG, s.id)
+              st.files[s.id] = nil
+              put_mark(buf, s.first - 1, file)
+            end
+          end
+          st.orig[file] = { fm = fm, body = body }
+          if a <= ce or a <= be then require('ordoch.nvim.render').render(buf) end
+          return true
+        end
+      end
+    end
+  end
+  return false
 end
 
 --- go の画面の行 row → { その日のファイル, ファイルの中の行 }
@@ -375,14 +462,35 @@ function M.close()
   local st = M.state[buf]
   if not st then return end
   M.save(buf)
-  if st.journal then return M.leave(buf) end
-  local o = st.origin
-  if o and api.nvim_buf_is_valid(o.buf) then
-    api.nvim_set_current_buf(o.buf)
-    pcall(api.nvim_win_set_cursor, 0, o.pos)
-  else
-    require('ordoch.nvim.app').journal()
+  M.leave(buf)
+end
+
+--- 日記 file を画面に出して（読み込まれていなければ、そこまでの日を読み足して）fline（ファイルの行）へ動く
+function M.show_diary(file, fline, top)
+  local buf = M.open_journal()
+  local st = M.state[buf]
+  local idx
+  for i, n in ipairs(st.list) do if n.file == file then idx = i end end
+  if not idx then return false end
+  st.loading = false
+  while idx < st.first_i do
+    local from = math.max(1, st.first_i - LOAD)
+    local files = {}
+    for i = from, st.first_i - 1 do files[#files + 1] = st.list[i].file end
+    insert_days(buf, 0, files)
+    st.first_i = from
   end
+  while idx > st.last_i do
+    local to = math.min(#st.list, st.last_i + LOAD)
+    local files = {}
+    for i = st.last_i + 1, to do files[#files + 1] = st.list[i].file end
+    insert_days(buf, api.nvim_buf_line_count(buf), files)
+    st.last_i = to
+  end
+  local row = M.buf_line(buf, file, fline or 1) or 1
+  api.nvim_win_set_cursor(0, { row, 0 })
+  if top then vim.cmd('normal! zt') end
+  return true
 end
 
 --- file の日の一番下へカーソルを動かす（その日が読み込まれていなければ何もしない）
@@ -418,7 +526,6 @@ function M.enter(buf)
   -- Esc は進行中の選択を止めるだけで go は終わらない。q と Ctrl+X で終わる
   map('n', 'q', M.close, o)
   map('n', '<C-x>', M.close, o)
-  if not st.journal then map('n', '<BS>', M.close, o); st.keys[#st.keys + 1] = '<BS>' end
   set_help(buf)
 end
 
@@ -431,6 +538,10 @@ function M.leave(buf)
     pcall(vim.keymap.del, k == 't' and { 'n', 'x' } or (k == 'x' and { 'n', 'x' } or 'n'), k, { buffer = buf })
   end
   st.unsorted = false
+  vim.keymap.set('n', '<CR>', function()
+    if require('ordoch.nvim.nav').open_focus() then return end
+    ops_follow()
+  end, { buffer = buf, nowait = true })
   M.apply_filter(buf)
   vim.b[buf].ordoch_help = nil
   help.update()
@@ -453,23 +564,14 @@ function M.open_journal()
   return M.open({ journal = true, today = name })
 end
 
-local function continuous()
-  return require('ordoch.nvim.settings').get('continuous_journal') == true
-end
-M.continuous = continuous
-
---- go（ノートの画面から）。連続表示が入なら、ジャーナルの画面の中でその場で go に入るだけ
---- 切なら、これまでどおり別の画面（ordoch://go）を開く
+--- go（ジャーナルの画面の中で、その場で入るだけ。表示・カーソル・位置は変えない）。
+--- ジャーナルの画面でなければ、先にジャーナルの画面を開く
 function M.open(opts)
   opts = opts or {}
   local cur = api.nvim_get_current_buf()
-  if not opts.journal and not opts.legacy then
-    if continuous() then
-      if M.state[cur] then return M.enter(cur) end
-      return M.enter(M.open_journal())
-    end
-    local b = M.open({ legacy = true })
-    return M.enter(b)
+  if not opts.journal then
+    if M.state[cur] then return M.enter(cur) end
+    return M.enter(M.open_journal())
   end
   local ops = require('ordoch.nvim.ops')
   ops.save_current()
@@ -486,7 +588,7 @@ function M.open(opts)
   for i, n in ipairs(list) do if n.file == origin_file or n.file == opts.today then ti = i end end
   local first_i, last_i = math.max(1, ti - LOAD), math.min(#list, ti + LOAD)
 
-  local name = opts.journal and 'ordoch://journal' or 'ordoch://go'
+  local name = 'ordoch://journal'
   local old = vim.fn.bufnr(name)
   if old ~= -1 then
     if M.state[old] then M.save(old) end
@@ -497,7 +599,7 @@ function M.open(opts)
   vim.bo[buf].buftype = 'acwrite'
   vim.bo[buf].swapfile = false
   vim.bo[buf].bufhidden = 'hide'
-  M.state[buf] = { files = {}, orig = {}, list = list, first_i = first_i, last_i = last_i, origin = origin, journal = opts.journal == true }
+  M.state[buf] = { files = {}, orig = {}, list = list, first_i = first_i, last_i = last_i, origin = origin, journal = true, vault = store.vault }
   vim.cmd("normal! m'")
   api.nvim_set_current_buf(buf)
   local files = {}
@@ -536,6 +638,10 @@ function M.open(opts)
 
   local o = { buffer = buf, nowait = true }
   local map = vim.keymap.set
+  map('n', '<CR>', function()
+    if require('ordoch.nvim.nav').open_focus() then return end
+    ops_follow()
+  end, o)
   local g = api.nvim_create_augroup('ordoch.go.' .. buf, { clear = true })
   local timer
   api.nvim_create_autocmd('BufWriteCmd', { group = g, buffer = buf, callback = function() M.save(buf) end })
