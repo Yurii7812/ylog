@@ -189,13 +189,15 @@ local armed_buf = nil
 
 --- Ctrl+J: 今日の日記へ。すでに今日の日記の一番下で書いていたなら、新しい ## で書き始める
 function M.journal_twice()
+  -- 新しい ## を作るのは、直前の Ctrl+J で一番下の書き始める所に来ていて、今もそこ（今日の日記の最後の行）にいる時だけ
   if armed_buf and armed_buf == api.nvim_get_current_buf() and M.journal_new_block() then return end
+  armed_buf = nil
   M.journal()
+  armed_buf = api.nvim_get_current_buf()
 end
 
 function M.journal()
   local buf = M.open_today()
-  armed_buf = buf
   M.blank_gap(buf)
   vim.cmd('startinsert!')
 end
