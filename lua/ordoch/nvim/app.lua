@@ -230,6 +230,8 @@ end
 
 --- gm: いまのノート（日記ならカーソルのある日）を、決めたアプリで新しく開く。アプリを選ぶ画面は出さない
 function M.open_external()
+  -- go で選んでいる時（連なり c で選んだものだけを見ている時も）は、選んだものを一時ファイルにして開く
+  if require('ordoch.nvim.go_sel').count() > 0 and require('ordoch.nvim.export').open_temp() then return end
   local origin = require('ordoch.nvim.ops').cursor_origin()
   if not origin then return vim.notify(require('ordoch.nvim.i18n').t('開けるノートの画面ではありません'), vim.log.levels.WARN) end
   M.save(api.nvim_get_current_buf())
@@ -662,6 +664,7 @@ local function keys()
     if not require('ordoch.nvim.search').escape() then vim.cmd('nohlsearch') end
   end, { desc = '戻る' })
   map('n', 'gm', function() M.open_external() end, { desc = '外のアプリで開く' })
+  map('n', 'gX', function() require('ordoch.nvim.export').export_html() end, { desc = '選んだ所を1つの HTML に書き出す' })
   map('n', 'gz', function() require('ordoch.nvim.linestamps').toggle() end, { desc = '行の時刻を出す・隠す' })
   map('n', 'gC', function() local l = api.nvim_win_get_cursor(0)[1]; M.toggle_checkbox(l, l) end, { desc = 'チェックボックス' })
   map('x', 'gC', function()

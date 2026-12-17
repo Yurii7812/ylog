@@ -92,6 +92,8 @@ local function body_of(x)
   return body
 end
 
+M.body_of = body_of
+
 --- 画面に出す。kind = 'chains'（本文つき・連なりごと）| 'bodies'（本文つき・並びのまま）
 local function render(buf, chains, kind)
   local lines, owner, heads = {}, {}, {}

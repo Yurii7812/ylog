@@ -692,6 +692,19 @@ do -- 先頭の diary: が無くても、ファイル名が日付なら日記（
   t.eq(#ix:materials(), 1, '資料に数えるのは、本当に普通のノートだけ')
 end
 
+do -- Markdown → HTML（gX の書き出し）
+  local H = load_pure('ordoch.core.md_html')
+  local html = H.body({ '## 題', '', '本文 **太字** と [名前](x.md) と [外](https://e.com)', '', '- [ ] まだ', '- [x] 済み', '', '<img src="attachments/a.png" width="50%">', '', '```', '<b>', '```' },
+    { img = function(src) return 'data:image/png;base64,AAAA' end })
+  t.ok(html:find('<h2>題</h2>', 1, true), 'HTML: 見出し')
+  t.ok(html:find('<strong>太字</strong>', 1, true), 'HTML: 太字')
+  t.ok(html:find('<span class="link">名前</span>', 1, true) and html:find('<a href="https://e.com">外</a>', 1, true), 'HTML: ノートへのリンクは飛ばない・外のリンクは飛ぶ')
+  t.ok(html:find('type="checkbox" disabled>', 1, true) and html:find('checked>', 1, true), 'HTML: チェック')
+  t.ok(html:find('src="data:image/png;base64,AAAA"', 1, true) and html:find('max%-width:50%%'), 'HTML: 画像は中に含める・大きさも')
+  t.ok(html:find('&lt;b&gt;', 1, true) and not html:find('<b>', 1, true), 'HTML: コードの中は文字として')
+  t.ok(H.document({ '本文' }, { title = 'x' }):find('<!DOCTYPE html>', 1, true), 'HTML: 1つの文書')
+end
+
 do -- gm: ノートを外のアプリで開くコマンド
   local O = load_pure('ordoch.core.openapp')
   t.eq(O.argv('', '/n/a.md', 'linux'), { 'xdg-open', '/n/a.md' }, 'gm: 決めていなければ、その OS の既定のアプリ（Linux）')

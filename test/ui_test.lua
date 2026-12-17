@@ -779,6 +779,31 @@ case('go: 何も選ばずに gt すると、カーソルの行に ### を作ら�
   s:stop()
 end)
 
+case('go で選んで gm: 選んだものを一時ファイルで開く・gX: 画像を含む1つの HTML に書き出す', function()
+  local s = S.start({ cols = 100, rows = 30, settings = { open_app = 'myapp' },
+    files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 一つ目', '', 'りんごの話', '', '<img src="attachments/p.png" width="50%">', '', '## 二つ目', '', 'みかんの話' } } })
+  vim.fn.mkdir(s.vault .. '/attachments', 'p')
+  vim.fn.writefile({ 'PNGDATA' }, s.vault .. '/attachments/p.png')
+  s:keys('<Esc>gj', 500)
+  s:eval('require("ordoch.nvim.ops").open_line("2026-11-01.md", 8)')
+  s:keys('go', 400)
+  s:keys('V', 200); s:keys('<Space>', 300)
+  s:eval([[(function() vim.g.gm_argv = ''; vim.system = function(argv) vim.g.gm_argv = table.concat(argv, ' '); return {} end return 1 end)()]])
+  s:keys('gm', 600)
+  local got = s:peek('vim.g.gm_argv')
+  t.ok(got:find('myapp', 1, true) and got:find('ylog-open', 1, true) and got:find('.md', 1, true), 'gm: 一時ファイルを決めたアプリで開く: ' .. got)
+  local f = got:match('([^ ]*ylog%-open/[^ ]*%.md)')
+  local text = f and table.concat(vim.fn.readfile(f), '\n') or ''
+  t.ok(text:find('りんごの話', 1, true) and not text:find('みかんの話', 1, true), '選んだブロックだけが入る: ' .. text)
+  t.ok(text:find(s.vault .. '/attachments/p.png', 1, true), '画像は、どこからでも開けるよう絶対の場所に')
+  s:keys('gX', 800)
+  local out = vim.fn.glob(s.home .. '/ylog-exports/*.html', true, true)
+  t.eq(#out, 1, 'gX: HTML が1つできる')
+  local html = out[1] and table.concat(vim.fn.readfile(out[1]), '\n') or ''
+  t.ok(html:find('りんごの話', 1, true) and html:find('src="data:image/png;base64,', 1, true), '画像は中に含まれる')
+  s:stop()
+end)
+
 case('gm: いまのノート（日記はカーソルの日）を、決めたアプリで開く（選ぶ画面は出さない）', function()
   local s = S.start({ cols = 70, rows = 16, settings = { open_app = 'myapp' },
     files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '本文' } } })
