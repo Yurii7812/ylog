@@ -72,6 +72,29 @@ local function unit_line(t)
   return doc.title and doc.title.line
 end
 
+M.unit_line = unit_line
+
+--- 選んだものを、索引の単位（{ note, unit, only }）にして選んだ順に返す。範囲（行）の選択は only = { 先頭行, 終わりの行 }（ファイルの行）
+function M.selected_units()
+  local idx = store.refresh()
+  local out = {}
+  for _, t in ipairs(M.resolved()) do
+    local n = idx.notes[t.file]
+    local ul = n and unit_line(t)
+    if ul then
+      for _, u in ipairs(n.units) do
+        if u.line == ul then
+          local x = { note = n, unit = u }
+          if t.kind == 'line' then x.only = { t.line, t.to or t.line } end
+          out[#out + 1] = x
+          break
+        end
+      end
+    end
+  end
+  return out
+end
+
 --- 選んだ行から、関係付けの単位を選んだ順に求める。
 --- ブロック全体を選んでいれば、中の小ブロックや本文の行は別に数えない
 function M.resolved()

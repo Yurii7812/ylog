@@ -53,7 +53,7 @@ function M.build(units)
   local function walk(h, depth, chain)
     if seen[h] then return end
     seen[h] = true
-    chain[#chain + 1] = { note = h.note, unit = h.unit, depth = depth }
+    chain[#chain + 1] = { note = h.note, unit = h.unit, depth = depth, only = h.only }
     for _, c in ipairs(children[h] or {}) do walk(c, depth + 1, chain) end
   end
   for _, r in ipairs(roots) do
@@ -82,7 +82,9 @@ end
 local function body_of(x)
   local lines = store.read(x.note.file) or {}
   local body = {}
-  for l = x.unit.body_first or 0, x.unit.body_last or -1 do
+  local from, to = x.unit.body_first or 0, x.unit.body_last or -1
+  if x.only then from, to = math.max(from, x.only[1]), math.min(to, x.only[2]) end -- 範囲を選んだ時は、その行だけ
+  for l = from, to do
     local t = lines[l]
     if t and not rel.parse_line(t) then body[#body + 1] = t end
   end
@@ -183,6 +185,9 @@ function M.open(spec)
   M.owner = owner
   vim.b[buf].ordoch_chain_kind = spec.kind
   api.nvim_set_current_buf(buf)
+  -- Tab でリンクに乗って隠れたままのカーソルを、この画面では必ず出す。前の画面の行が残らないよう、位置も範囲に収める
+  require('ordoch.nvim.nav').show_cursor()
+  pcall(api.nvim_win_set_cursor, 0, { math.max(math.min(api.nvim_win_get_cursor(0)[1], api.nvim_buf_line_count(buf)), 1), 0 })
   vim.wo.wrap = true
   vim.b[buf].ordoch_help = { n = spec.help or { spec.status or '連なり', 'Enter 開く', 'gt タグ', 'q 終わる' } }
   require('ordoch.nvim.help').update()
@@ -288,6 +293,23 @@ function M.journal(buf)
     st.display = nil
     return require('ordoch.nvim.go_sel').set_help(buf)
   end
+  local gsel = require('ordoch.nvim.go_sel')
+  -- 何か選んでいる時は、選んだものだけを連なりで見せる（範囲を選んだ時はその行だけ）
+  if gsel.count() > 0 then
+    local picked = gsel.selected_units()
+    if #picked > 0 then
+      M.go_buf = buf
+      M.shown = 'journal'
+      st.display = 'chains'
+      local function quit() M.back(); st.display = nil; go.close() end
+      M.open({
+        chains = M.build(picked), kind = 'chains',
+        help = { 'go', '選んだものだけ', ('選択 %d'):format(#picked), '連なり表示', 'Enter 開く', 'gt タグ', 'c 戻る', 'q 終わる' },
+        keys = { c = function() M.journal(buf) end, q = quit, ['<C-x>'] = quit },
+      })
+      return
+    end
+  end
   -- 全部の日記の連なりは長すぎて読めない。未整理だけ（m）か除外だけ（M）でだけ。何も絞っていなければ c は m にして開く
   st.chain_set_mode = false
   if not st.mode then st.mode = 'unsorted'; st.chain_set_mode = true end
@@ -327,7 +349,13 @@ function M.group(buf, kind)
   M.shown = 'group:' .. kind
   local idx = store.refresh()
   local units = {}
-  for _, m in ipairs(idx:members(gfile)) do units[#units + 1] = { note = m.note, unit = m.unit } end
+  local gsel = require('ordoch.nvim.go_sel')
+  local picked = gsel.count() > 0 and gsel.selected_units() or {}
+  if #picked > 0 then
+    units = picked -- 選んでいる時は、選んだものだけ
+  else
+    for _, m in ipairs(idx:members(gfile)) do units[#units + 1] = { note = m.note, unit = m.unit } end
+  end
   local chains
   if kind == 'bodies' then
     chains = {}
@@ -338,7 +366,7 @@ function M.group(buf, kind)
   local function other(k) return function() M.group(buf, k) end end
   M.open({
     chains = chains, kind = kind,
-    help = { 'go', kind == 'bodies' and '直下の本文' or 'リンクの連なり', 'Enter 開く', 'gt タグ', 'c 本文', 'C 連なり', 'q 戻る' },
+    help = { 'go', #picked > 0 and '選んだものだけ' or (kind == 'bodies' and '直下の本文' or 'リンクの連なり'), 'Enter 開く', 'gt タグ', 'c 本文', 'C 連なり', 'q 戻る' },
     keys = {
       c = kind == 'bodies' and function() M.back() end or other('bodies'),
       C = kind == 'links' and function() M.back() end or other('links'),

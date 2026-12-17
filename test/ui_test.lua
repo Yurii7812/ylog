@@ -666,6 +666,20 @@ case('グループの go: c は直下の本文・C はリンクの連なり・gC
   s:stop()
 end)
 
+case('グループの go: 選んでから c で、選んだ文章だけの本文を見る', function()
+  local files = { ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' },
+    ['20261202000000.md'] = { '---', '---', '# 資料', '', '## 一つ目', 'tag: [読書](20261201000000.md)', '', '一つ目の本文。', '', '## 二つ目', 'tag: [読書](20261201000000.md)', '', '二つ目の本文。' } }
+  local s = S.start({ cols = 80, rows = 24, files = files })
+  s:keys('<Esc>gi', 400)
+  s:keys('/読書<CR><CR>', 400)
+  s:keys('go', 400)
+  s:keys('/二つ目<CR>', 200)
+  s:keys('<Space>', 300)
+  s:keys('c', 500)
+  t.ok(row_of(s, '二つ目の本文。') and not row_of(s, '一つ目の本文。'), '選んだ文章だけの本文: ' .. table.concat(s:screen(), '|'))
+  s:stop()
+end)
+
 case('空行の整理は、go の画面の日の境目・リンクの印・色を壊さない', function()
   local files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '', '', '## 話', '', '[前](2026-11-02.md) の話', '', '', '本文1' },
     ['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 次', '', '本文2' } }
@@ -829,6 +843,31 @@ case('go: gl で未チェックだけ・gL でチェックの付いたもの全�
   t.ok(row_of(s, '本文1') and row_of(s, '本文3'), 'もう一度で全部')
   s:keys('u', 300)
   t.ok(not row_of(s, '未チェックだけ'), 'u は絞り込みに使わない（Vim の元に戻すのまま）')
+  s:stop()
+end)
+
+case('go: 選んでから c で、選んだものだけを連なりで見る（範囲はその行だけ）・カーソルは消えない', function()
+  local files = diaries(3)
+  files['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 話2', '', '一行目', '二行目', '三行目' }
+  local s = S.start({ cols = 70, rows = 22, files = files })
+  local function body() return table.concat({ unpack(s:screen(), 1, 20) }, '\n') end
+  s:keys('<Esc>go', 600)
+  s:keys('/本文1<CR>', 200)
+  s:keys('<Space>', 200)
+  s:keys('c', 600)
+  local b = body()
+  t.ok(b:find('本文1', 1, true) and not b:find('本文3', 1, true) and not b:find('二行目', 1, true), '選んだブロックだけが出る: ' .. b)
+  t.ok(row_of(s, '選んだものだけ'), '下に「選んだものだけ」と出る')
+  t.ok(not s:peek('vim.o.guicursor'):find('OrdochHiddenCursor', 1, true), '連なりの画面ではカーソルが消えない')
+  s:keys('c', 600)
+  s:keys('<Esc>', 300)
+  s:keys('/二行目<CR>', 200)
+  s:keys('V', 100)
+  s:keys('j', 100)
+  s:keys('V', 200)
+  s:keys('c', 600)
+  b = body()
+  t.ok(b:find('二行目', 1, true) and b:find('三行目', 1, true) and not b:find('一行目', 1, true) and not b:find('本文1', 1, true), '範囲を選んだ時はその行だけ: ' .. b)
   s:stop()
 end)
 
