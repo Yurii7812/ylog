@@ -797,6 +797,32 @@ case('go: Space で日をまたいで選んで gt・x で除外・m で未整理
   s:stop()
 end)
 
+case('go: gl で未チェックだけ・gL でチェックの付いたもの全部 → 済みだけ → 全部（Vim の u などは使わない）', function()
+  local files = diaries(3)
+  files['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 話1', 'tag: [読書](20261201000000.md) [x]', '', '本文1' }
+  files['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 話2', 'tag: [読書](20261201000000.md) [ ]', '', '本文2' }
+  local s = S.start({ cols = 70, rows = 22, files = files })
+  local function screen() return table.concat({ unpack(s:screen(), 1, 20) }, '\n') end
+  s:keys('<Esc>go', 600)
+  s:keys('gl', 500)
+  local b = screen()
+  t.ok(b:find('本文2', 1, true) and not b:find('本文1', 1, true) and not b:find('本文3', 1, true), 'gl でチェックしていないものだけ: ' .. b)
+  t.ok(row_of(s, 'gl 未チェックだけ'), '下に絞り込みの名前が出る')
+  s:keys('gl', 400)
+  s:keys('gL', 500)
+  b = screen()
+  t.ok(b:find('本文1', 1, true) and b:find('本文2', 1, true) and not b:find('本文3', 1, true), 'gL でチェックの付いたもの全部: ' .. b)
+  s:keys('gL', 500)
+  b = screen()
+  t.ok(b:find('本文1', 1, true) and not b:find('本文2', 1, true), 'もう一度で済みだけ: ' .. b)
+  s:keys('gL', 400)
+  s:keys('gg', 300)
+  t.ok(row_of(s, '本文1') and row_of(s, '本文3'), 'もう一度で全部')
+  s:keys('u', 300)
+  t.ok(not row_of(s, '未チェックだけ'), 'u は絞り込みに使わない（Vim の元に戻すのまま）')
+  s:stop()
+end)
+
 case('go: 開いた直後は何も変わらない・v で離れた行を選んで、カーソルの文章に R で個別リプライ（タグを引き継ぐ）', function()
   local s = S.start({ cols = 70, rows = 24, files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 元の話',
     'tag: [読書](20261201000000.md)', '', '土台の文。', '', '## 別の話', '', '一つ目の行。', '二つ目の行。', '', '三つ目の行。' },

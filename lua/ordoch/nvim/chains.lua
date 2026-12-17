@@ -260,7 +260,13 @@ local function journal_units(buf)
           local state = unit_state(n, u)
           local keep = true
           if st.mode == 'unsorted' then keep = state == 'unsorted'
-          elseif st.mode == 'excluded' then keep = state == 'excluded' end
+          elseif st.mode == 'excluded' then keep = state == 'excluded'
+          elseif st.mode == 'unchecked' or st.mode == 'checked' or st.mode == 'checkall' then
+            keep = false
+            for _, r in ipairs(u.rels or {}) do
+              if r.kind == 'tag' and r.check ~= nil and (st.mode == 'checkall' or r.check == (st.mode == 'checked')) then keep = true end
+            end
+          end
           local x = { note = n, unit = u }
           if keep and #body_of(x) > 0 then out[#out + 1] = x end
         end
@@ -289,14 +295,16 @@ function M.journal(buf)
   M.shown = 'journal'
   st.display = 'chains'
   local function show()
-    local mode = st.mode == 'unsorted' and '未整理だけ' or (st.mode == 'excluded' and '除外だけ' or '全部')
+    local mode = st.mode == 'unsorted' and '未整理だけ' or (st.mode == 'excluded' and '除外だけ' or (({ unchecked = '未チェックだけ', checkall = 'チェック全部', checked = '済みだけ' })[st.mode] or '全部'))
     M.open({
       chains = M.build(journal_units(buf)), kind = 'chains',
-      help = { 'go', mode, '連なり表示', 'm 未整理', 'M 除外', 'Enter 開く', 'gt タグ', 'c 戻る', 'q 終わる' },
+      help = { 'go', mode, '連なり表示', 'm 未整理', 'M 除外', 'gl 未チェック', 'gL 済み', 'Enter 開く', 'gt タグ', 'c 戻る', 'q 終わる' },
       keys = {
         c = function() M.journal(buf) end,
         m = function() st.mode = st.mode ~= 'unsorted' and 'unsorted' or nil; show() end,
         M = function() st.mode = st.mode ~= 'excluded' and 'excluded' or nil; show() end,
+        gl = function() st.mode = st.mode ~= 'unchecked' and 'unchecked' or nil; show() end,
+        gL = function() st.mode = st.mode == 'checkall' and 'checked' or (st.mode ~= 'checked' and 'checkall' or nil); show() end,
         q = function() M.back(); st.display = nil; go.close() end,
         ['<C-x>'] = function() M.back(); st.display = nil; go.close() end,
       },

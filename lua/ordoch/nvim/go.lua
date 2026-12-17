@@ -328,6 +328,18 @@ local function classified(rels)
   return false
 end
 
+--- gC で付けたチェックのうち、まだ付いていない（[ ]）ものがあるか
+local function has_check(rels, want) -- want: false = まだ（[ ]）・true = 済み（[x]）・nil = どちらでも（チェックの付いたもの全部）
+  for _, r in ipairs(rels) do
+    if r.kind == 'tag' and r.check ~= nil and (want == nil or r.check == want) then return true end
+  end
+  return false
+end
+
+--- チェックの絞り込み（gl / gL）の名前 → 見るチェックの状態
+local CHECK_MODES = { unchecked = false, checked = true, checkall = 'any' }
+M.CHECK_MODES = CHECK_MODES
+
 local function has_notag(rels)
   for _, r in ipairs(rels) do if r.kind == 'notag' then return true end end
   return false
@@ -390,7 +402,7 @@ local function apply_filter_raw(buf)
     if i > 1 then pcall(api.nvim_buf_set_extmark, buf, FILTER, sg.first - 1, 0, { virt_lines = { { { '', '' } } }, virt_lines_above = true }) end
   end
   if not st.mode then return end
-  local excluded = st.mode == 'excluded'
+  local excluded = st.mode == 'excluded' or CHECK_MODES[st.mode] ~= nil -- 「当てはまるものだけ」を出す絞り込み
   local lines = links.reveal(buf)
   local function hide(a, b) -- バッファの行 a..b（1始まり）
     if b >= a then pcall(api.nvim_buf_set_extmark, buf, FILTER, a - 1, 0, { end_row = b - 1, conceal_lines = '' }) end
@@ -401,7 +413,15 @@ local function apply_filter_raw(buf)
     local doc = parse.parse(part)
     local base = s.first - 1
     -- 未整理だけ: 分類済み・除外済みを隠す。除外だけ: 除外されていないものを隠す
-    local function own(rels) if excluded then return has_notag(rels) end return classified(rels) end
+    local function own(rels)
+      if CHECK_MODES[st.mode] ~= nil then
+        local w = CHECK_MODES[st.mode]
+        if w == 'any' then w = nil end -- （x and false or nil は nil になる）
+        return has_check(rels, w)
+      end
+      if excluded then return has_notag(rels) end
+      return classified(rels)
+    end
     local function hid(o, inh) if excluded then return not (o or inh) end return o or inh end
     local note_o = doc.title and own(rel.rels_at(part, doc.title.line)) or false
     for bi, b in ipairs(doc.blocks) do
@@ -567,6 +587,19 @@ function M.enter(buf)
   end)
   m('n', 'M', function()
     st.mode = st.mode ~= 'excluded' and 'excluded' or nil
+    M.apply_filter(buf)
+    sel.set_help(buf)
+  end)
+  -- gl: チェックしていないものだけ（もう一度で全部）。gL: チェックの付いたもの全部 → 済みだけ → 全部
+  m('n', 'gl', function()
+    st.mode = st.mode ~= 'unchecked' and 'unchecked' or nil
+    M.apply_filter(buf)
+    sel.set_help(buf)
+  end)
+  m('n', 'gL', function()
+    if st.mode == 'checkall' then st.mode = 'checked'
+    elseif st.mode == 'checked' then st.mode = nil
+    else st.mode = 'checkall' end
     M.apply_filter(buf)
     sel.set_help(buf)
   end)
