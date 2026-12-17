@@ -402,12 +402,22 @@ function M.settings(select)
       action = function() settings.set('line_times', not v.line_times); reopen(4) end,
       left = function() settings.set('line_times', not v.line_times); reopen(4) end,
       rightkey = function() settings.set('line_times', not v.line_times); reopen(4) end },
+    { text = T('gm で開くアプリ'), right = (v.open_app or '') ~= '' and v.open_app or T('既定のアプリ'),
+      desc = L('gm でノートを開くアプリです（例: typora / code / obsidian、macOS は Typora のようなアプリ名）。アプリを選ぶ画面が出ないよう、ここで決めておきます。空にすると、その OS の既定のアプリ。Enter で入力。',
+        'The app gm opens the note in (e.g. typora / code / obsidian; on macOS an app name such as Typora). Set it here so no "choose an app" dialog appears. Empty = the OS default app. Enter to edit.'),
+      action = function()
+        vim.ui.input({ prompt = T('gm で開くアプリ') .. ': ', default = v.open_app or '' }, function(x)
+          if x == nil then return end
+          settings.set('open_app', vim.trim(x))
+          reopen(5)
+        end)
+      end },
     { text = T('余分な空行の整理'), right = v.tidy_blank and T('する') or T('しない'),
       desc = L('10秒ごとに（書いている最中は除いて）、続けて2つ以上並んだ空行を1つにまとめます（コードの中は除く）。わざと空けた行も1つになるので、気になる時は「しない」にします。←→ か Enter で切り替えます。',
         'Every 10 seconds (not while typing), runs of 2+ blank lines collapse to one (code blocks excluded). Turn off if you leave blank lines on purpose. ←→ or Enter toggles.'),
-      action = function() settings.set('tidy_blank', not v.tidy_blank); reopen(5) end,
-      left = function() settings.set('tidy_blank', not v.tidy_blank); reopen(5) end,
-      rightkey = function() settings.set('tidy_blank', not v.tidy_blank); reopen(5) end },
+      action = function() settings.set('tidy_blank', not v.tidy_blank); reopen(6) end,
+      left = function() settings.set('tidy_blank', not v.tidy_blank); reopen(6) end,
+      rightkey = function() settings.set('tidy_blank', not v.tidy_blank); reopen(6) end },
     { text = T('ノートの置き場'), right = vim.fn.fnamemodify(require('ordoch.nvim.app').vault or '', ':~'),
       desc = L('ノート（Markdown のファイル）を置くフォルダです。Enter で変えられます。ふつうは1つのままで大丈夫です。中のファイルはほかのエディタでもそのまま読み書きできます。',
         'The folder that holds your notes (Markdown files). Enter to change it. One folder is usually enough. Other editors can read and write the files as they are.'),
@@ -416,7 +426,7 @@ function M.settings(select)
           if not p or vim.trim(p) == '' then return end
           local ok, err = require('ordoch.nvim.app').switch_vault(vim.trim(p))
           if not ok then vim.notify(err, vim.log.levels.WARN) end
-          reopen(6)
+          reopen(7)
         end)
       end },
     { text = T('同期'), right = sync_state,

@@ -1,9 +1,8 @@
 -- 連なりの表示（仕様 16.2.1）。リプライでつながった文章を、連なりごとにまとめて見せる。見るだけの画面。
 --   ジャーナルの go の c    表示対象の文章を、リプライの連なりごとにブロックで（m なら未整理だけ・M なら除外済みだけ）
 --   グループの go の c      グループ直下に所属するブロックの本文（下位グループの中は含めない）
---   グループの go の C      グループ内のリンクを、リプライ関係で並べ替えた連なりで（元の並びは変えない）
 -- 連なり全体は「中で最後に追加された文章」が新しい順。連なりの中は、リプライの親から子の順。
--- Enter 元の所へ / gt 連なりごとまとめて分類 / c・C もう一度で戻る / m・M 絞る（ジャーナル）/ q go を終わる
+-- Enter 元の所へ / gt 連なりごとまとめて分類 / c もう一度で戻る / m・M 絞る（ジャーナル）/ q go を終わる
 local Index = require('ordoch.core.index')
 local rel = require('ordoch.core.rel')
 local thread = require('ordoch.core.thread')
@@ -93,7 +92,7 @@ local function body_of(x)
   return body
 end
 
---- 画面に出す。kind = 'chains'（本文つき・連なりごと）| 'bodies'（本文つき・並びのまま）| 'links'（リンクの行・連なりごと）
+--- 画面に出す。kind = 'chains'（本文つき・連なりごと）| 'bodies'（本文つき・並びのまま）
 local function render(buf, chains, kind)
   local lines, owner, heads = {}, {}, {}
   local function push(text, x, head, chain_i)
@@ -106,32 +105,7 @@ local function render(buf, chains, kind)
     owner[#lines] = { x = x, chain = ci, section = section, header = true }
     heads[#lines] = { mark = 2, date = 0 }
   end
-  if kind == 'links' then
-    -- 連なり（2件以上）は見出し付き、リプライを持たないものは「単独」にまとめる
-    local multi, single = {}, {}
-    for ci, chain in ipairs(chains) do
-      if #chain >= 2 then multi[#multi + 1] = ci else single[#single + 1] = ci end
-    end
-    local function item(x, ci, section)
-      local label = Index.label(x.note, x.unit)
-      local date = x.note.date and ('  ' .. x.note.date:sub(6):gsub('%-', '/')) or ''
-      lines[#lines + 1] = '   ' .. label .. date
-      owner[#lines] = { x = x, chain = ci, section = section }
-      heads[#lines] = { mark = 0, date = #date, indent = 3 }
-    end
-    for _, ci in ipairs(multi) do
-      local chain = chains[ci]
-      local newest = chain[1]
-      for _, x in ipairs(chain) do if before(newest, x) then newest = x end end
-      local nd = newest.note.date and newest.note.date:sub(6):gsub('%-', '/') or ''
-      push_sec(('## 連なり %d 件（最新 %s）'):format(#chain, nd), chain[1], ci, ci)
-      for _, x in ipairs(chain) do item(x, ci, ci) end
-    end
-    if #single > 0 then
-      push_sec('## 単独', chains[single[1]][1], single[1], #chains + 1)
-      for _, ci in ipairs(single) do item(chains[ci][1], ci, #chains + 1) end
-    end
-  else
+  do
     for ci, chain in ipairs(chains) do
       for i, x in ipairs(chain) do
         local n, u = x.note, x.unit
@@ -338,15 +312,15 @@ end
 ---------------------------------------------------------------------------
 -- グループの go の c / C
 ---------------------------------------------------------------------------
---- kind = 'bodies'（c）| 'links'（C）。同じキーをもう一度で戻る
-function M.group(buf, kind)
+--- グループの go の c（直下の本文）。同じキーをもう一度で戻る
+function M.group(buf)
   local views = require('ordoch.nvim.views')
   local gfile = views.kind[buf]
   if not gfile or gfile == 'index' then return end
-  if M.shown == 'group:' .. kind and vim.fn.bufnr(NAME) == api.nvim_get_current_buf() then
+  if M.shown == 'group' and vim.fn.bufnr(NAME) == api.nvim_get_current_buf() then
     return M.back()
   end
-  M.shown = 'group:' .. kind
+  M.shown = 'group'
   local idx = store.refresh()
   local units = {}
   local gsel = require('ordoch.nvim.go_sel')
@@ -356,24 +330,16 @@ function M.group(buf, kind)
   else
     for _, m in ipairs(idx:members(gfile)) do units[#units + 1] = { note = m.note, unit = m.unit } end
   end
-  local chains
-  if kind == 'bodies' then
-    chains = {}
-    for _, x in ipairs(units) do chains[#chains + 1] = { x } end
-  else
-    chains = M.build(units)
-  end
-  local function other(k) return function() M.group(buf, k) end end
+  local chains = {}
+  for _, x in ipairs(units) do chains[#chains + 1] = { x } end
   M.open({
-    chains = chains, kind = kind,
-    help = { 'go', #picked > 0 and '選んだものだけ' or (kind == 'bodies' and '直下の本文' or 'リンクの連なり'), 'Enter 開く', 'gt タグ', 'c 本文', 'C 連なり', 'q 戻る' },
+    chains = chains, kind = 'bodies',
+    help = { 'go', #picked > 0 and '選んだものだけ' or '直下の本文', 'Enter 開く', 'gt タグ', 'c 戻る', 'q 戻る' },
     keys = {
-      c = kind == 'bodies' and function() M.back() end or other('bodies'),
-      C = kind == 'links' and function() M.back() end or other('links'),
+      c = function() M.back() end,
       q = function() M.back() end,
     },
   })
-  vim.fn.bufnr(NAME)
 end
 
 return M

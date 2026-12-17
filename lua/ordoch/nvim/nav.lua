@@ -232,10 +232,8 @@ local function item_rows(buf)
   local rows = {}
   local name = api.nvim_buf_get_name(buf)
   if name:match('ordoch://chains$') then
-    local kind_links = vim.b[buf].ordoch_chain_kind == 'links'
     for i, l in ipairs(api.nvim_buf_get_lines(buf, 0, -1, false)) do
-      if kind_links then if l:match('^   %S') then rows[#rows + 1] = i end
-      elseif l:match('^#+ ') then rows[#rows + 1] = i end
+      if l:match('^#+ ') then rows[#rows + 1] = i end
     end
     return rows
   end

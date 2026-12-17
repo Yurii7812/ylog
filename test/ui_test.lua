@@ -615,7 +615,7 @@ case('gn: 資料は外のものと分かる印・取り込み時刻と元の時�
   s:stop()
 end)
 
-case('go: c は未整理だけを連なりごとに表示（もう一度 c で戻る）・} で次のリプライ付き・グループの c は本文・C は連なり', function()
+case('go: c は未整理だけを連なりごとに表示（もう一度 c で戻る）・} で次のリプライ付き・グループの c は本文', function()
   local files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 元の話', '', '元の本文。', '', '## 別の話', '', '別の本文。' },
     ['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 続き', 'reply: [元の話](2026-11-01.md#元の話)', '', '続きの本文。', '', '## ひとり言', '', 'ひとり言の本文。' },
     ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' } }
@@ -640,7 +640,7 @@ case('go: c は未整理だけを連なりごとに表示（もう一度 c で�
   s:stop()
 end)
 
-case('グループの go: c は直下の本文・C はリンクの連なり・gC でチェック付きに', function()
+case('グループの go: c は直下の本文・C はリプライの木（グループの画面のまま）・gC でチェック付きに', function()
   local files = { ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' },
     ['20261202000000.md'] = { '---', '---', '# 資料', '', '## 一つ目', 'tag: [読書](20261201000000.md)', '', '一つ目の本文。', '', '## 二つ目', 'tag: [読書](20261201000000.md)', 'reply: [一つ目](20261202000000.md#一つ目)', '', '二つ目の本文。', '', '## 三つ目', 'tag: [読書](20261201000000.md)', '', '三つ目の本文。' } }
   local s = S.start({ cols = 80, rows = 24, files = files })
@@ -652,14 +652,18 @@ case('グループの go: c は直下の本文・C はリンクの連なり・gC
   s:keys('c', 500)
   s:keys('C', 500)
   local scr = s:screen()
-  local a, b
+  local ra, rb, rc
   for i, l in ipairs(scr) do
-    if l:find('一つ目', 1, true) and not l:find('本文', 1, true) then a = a or i end
-    if l:find('二つ目', 1, true) and not l:find('本文', 1, true) then b = b or i end
+    if l:find('一つ目', 1, true) and not l:find('本文', 1, true) then ra = ra or i end
+    if l:find('二つ目', 1, true) and not l:find('本文', 1, true) then rb = rb or i end
+    if l:find('三つ目', 1, true) and not l:find('本文', 1, true) then rc = rc or i end
   end
-  t.ok(a and b and a < b and not row_of(s, '一つ目の本文。'), 'C: リンクだけを、親から子の連なりで: ' .. table.concat(scr, '|'))
-  t.ok(row_of(s, '## 連なり 2 件（最新') and row_of(s, '## 単独') and row_of(s, '三つ目'), 'C: 連なりの見出しに件数と最新の日付・リプライの無いものは単独')
+  t.ok(ra and rb and ra < rb and not row_of(s, '一つ目の本文。'), 'C: グループの画面のまま、親（一つ目）の下に子（二つ目）: ' .. table.concat(scr, '|'))
+  t.ok(rb and scr[rb]:find('  二つ目', 1, true) and not scr[ra]:find('  一つ目', 1, true), 'C: 子は字下げされる')
+  t.ok(row_of(s, 'Space 選ぶ'), 'C のあとも、グループの go の画面（選べる）のまま')
   s:keys('C', 500)
+  local rb2 = row_of(s, '二つ目')
+  t.ok(rb2 and not s:screen()[rb2]:find('  二つ目', 1, true), 'もう一度 C で、字下げのない元の並びに戻る')
   s:keys('q', 500) -- go を終わっても
   s:keys('gC', 500)
   t.eq(s:file('20261201000000.md')[2], 'check: true', 'gC は go に入っていなくてもチェック付きグループに')
@@ -677,6 +681,56 @@ case('グループの go: 選んでから c で、選んだ文章だけの本文
   s:keys('<Space>', 300)
   s:keys('c', 500)
   t.ok(row_of(s, '二つ目の本文。') and not row_of(s, '一つ目の本文。'), '選んだ文章だけの本文: ' .. table.concat(s:screen(), '|'))
+  s:stop()
+end)
+
+case('タグからグループを開くと、カーソルは自分（来たブロック）の行に来る', function()
+  local members = {}
+  for i = 1, 4 do
+    members[#members + 1] = '## 話' .. i
+    members[#members + 1] = 'tag: [読書](20261201000000.md)'
+    members[#members + 1] = ''
+    members[#members + 1] = '本文' .. i
+    members[#members + 1] = ''
+  end
+  local files = { ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' },
+    ['20261202000000.md'] = vim.list_extend({ '---', '---', '# 資料', '' }, members) }
+  local s = S.start({ cols = 80, rows = 24, files = files })
+  s:keys('<Esc>', 300)
+  s:eval([[require('ordoch.nvim.ops').open_line('20261202000000.md', 16)]]) -- 話3 の tag の行
+  vim.wait(500)
+  s:keys('<CR>', 600) -- tag の行の上で Enter（グループを開く）
+  local row = s:eval('vim.api.nvim_get_current_line()')
+  t.ok(row:find('話3', 1, true), '自分（話3）の行にカーソル: ' .. row)
+  s:stop()
+end)
+
+case('グループからノートを開くと、そのグループへのタグの行にカーソルが来て、カーソルは消えない', function()
+  local files = { ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' },
+    ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 話', 'tag: [読書](20261201000000.md)', '', '本文' },
+    ['20261202000000.md'] = { '---', '---', '# 資料', '', '## 一つ目', 'tag: [読書](20261201000000.md)', '', '本文' } }
+  local s = S.start({ cols = 80, rows = 20, files = files })
+  s:keys('<Esc>gi', 400)
+  s:keys('/読書<CR><CR>', 500)
+  for _, name in ipairs({ '話', '一つ目' }) do
+    s:keys('<Esc>gi', 400)
+    s:keys('/読書<CR><CR>', 500)
+    s:keys('/' .. name .. '<CR>', 200)
+    s:keys('<CR>', 600)
+    local cur = s:peek([[(function() return vim.inspect({ vim.api.nvim_win_get_cursor(0)[1], vim.api.nvim_get_current_line(), vim.o.guicursor }) end)()]])
+    t.ok(cur:find('読書', 1, true) and not cur:find('OrdochHiddenCursor', 1, true), name .. ' を開く: タグの行にカーソル・カーソルは出ている: ' .. cur)
+  end
+  s:stop()
+end)
+
+case('gm: いまのノート（日記はカーソルの日）を、決めたアプリで開く（選ぶ画面は出さない）', function()
+  local s = S.start({ cols = 70, rows = 16, settings = { open_app = 'myapp' },
+    files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '本文' } } })
+  s:keys('<Esc>gj', 500)
+  s:eval([[(function() vim.g.gm_argv = ''; vim.system = function(argv) vim.g.gm_argv = table.concat(argv, ' '); return {} end return 1 end)()]])
+  s:keys('gm', 500)
+  local got = s:peek('vim.g.gm_argv')
+  t.ok(got:find('setsid -f myapp', 1, true) and got:find('2026-', 1, true) and got:find('.md', 1, true), 'gm で、決めたアプリがそのノートのファイルで起動する: ' .. got)
   s:stop()
 end)
 
@@ -1171,7 +1225,7 @@ case('gh: 設定を開き、q で元の画面とカーソルの所へ戻る・�
   t.ok(row_of(s, 'Language') and row_of(s, 'Settings'), 'English に変わる')
   local conf = vim.json.decode(table.concat(vim.fn.readfile(s.home .. '/config/ordoch/settings.json'), ''))
   t.eq(conf.lang, 'en', '設定のファイルに残る')
-  s:keys('jjjjjj<CR>', 500)
+  s:keys('jjjjjjj<CR>', 500)
   t.ok(row_of(s, 'Shared folder'), '同期の詳しい画面')
   s:keys('<BS>', 400)
   t.ok(row_of(s, 'Settings'), 'BS で設定へ戻る')
@@ -1426,7 +1480,7 @@ case('設定: m で選んだ項目のマニュアル・BS で元の項目へ戻�
   local s = S.start({ cols = 80, rows = 24 })
   s:keys('<Esc>gh', 400)
   t.ok(row_of(s, 'm マニュアル'), '下にマニュアルの操作が出る')
-  s:keys('jjjjjj', 100) -- 同期の項目まで
+  s:keys('jjjjjjj', 100) -- 同期の項目まで
   s:keys('m', 500)
   t.ok(row_of(s, '共有クラウドで同期する'), '同期の項目で m を押すと同期のマニュアル')
   s:keys('<BS>', 500)
@@ -1443,7 +1497,7 @@ case('バックアップ: 前の版と消したノートを戻せる', function(
   t.ok(#vim.fn.glob(s.vault .. '/.ordoch/history/*/*.md', true, true) >= 1, '保存すると前の版が残る')
   s:eval('require("ordoch.nvim.backup").to_trash("20000101000000.md")')
   t.eq(vim.fn.filereadable(s.vault .. '/20000101000000.md'), 0, 'ゴミ箱へ')
-  s:keys('<Esc>gh', 400); s:keys('jjjjjjjj<CR>', 500)
+  s:keys('<Esc>gh', 400); s:keys('jjjjjjjjj<CR>', 500)
   t.ok(row_of(s, '消したノート') and row_of(s, '前の版') and row_of(s, 'ノート全体の控え'), 'バックアップの画面')
   s:keys('<CR>', 500)
   t.ok(row_of(s, '読書'), '消したノートの一覧')

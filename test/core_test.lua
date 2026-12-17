@@ -679,6 +679,29 @@ do
   t.ok(#hist > 5 and hist[1].tool, 'MCP: 操作の履歴が残る')
 end
 
+do -- 先頭の diary: が無くても、ファイル名が日付なら日記（資料に混ざらない）
+  local files = {
+    ['2026-12-15.md'] = { '# 2026-12-15-名前付き', '', '## 話', '', '本文' },
+    ['20261201000000.md'] = { '---', '---', '# 資料', '', '本文' },
+  }
+  local fs2 = { list = function() local o = {} for k in pairs(files) do o[#o + 1] = k end return o end,
+    read = function(p) return files[p:match('[^/]+$')] end, mtime = function() return 1 end }
+  local ix = Index.new(fs2, '/v')
+  ix:refresh()
+  t.eq({ ix.notes['2026-12-15.md'].kind, ix.notes['2026-12-15.md'].date }, { 'diary', '2026-12-15' }, '日付のファイル名は、diary: が無くても日記')
+  t.eq(#ix:materials(), 1, '資料に数えるのは、本当に普通のノートだけ')
+end
+
+do -- gm: ノートを外のアプリで開くコマンド
+  local O = load_pure('ordoch.core.openapp')
+  t.eq(O.argv('', '/n/a.md', 'linux'), { 'xdg-open', '/n/a.md' }, 'gm: 決めていなければ、その OS の既定のアプリ（Linux）')
+  t.eq(O.argv('typora', '/n/a.md', 'linux')[4], 'sh', 'gm: Linux は決めたアプリを切り離して起動する')
+  t.ok(O.argv('typora', '/n/a.md', 'linux')[3]:find('setsid -f typora', 1, true), 'gm: setsid で切り離す')
+  t.eq(O.argv('Typora', '/n/a.md', 'darwin'), { 'open', '-a', 'Typora', '/n/a.md' }, 'gm: macOS はアプリ名なら open -a')
+  t.eq(O.argv('', 'C:\\n\\a.md', 'windows'), { 'cmd.exe', '/c', 'start', '', 'C:\\n\\a.md' }, 'gm: Windows の既定のアプリ')
+  t.eq(O.argv('code', 'C:\\n\\a.md', 'windows')[5], 'code', 'gm: Windows は決めたアプリで')
+end
+
 do -- MCP の初期設定: リンク・リプライとタグ・グループの操作は、はじめから切れている
   local d = Mcp.policy_from(nil).basic
   t.eq({ d.read, d.append, d.rewrite, d.relate, d.organize }, { true, false, false, false, false }, 'MCP: 初期は読み取りだけ（リンク・リプライもタグ・グループも切れている）')

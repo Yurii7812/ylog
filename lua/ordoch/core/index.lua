@@ -40,11 +40,14 @@ end
 function M.summarize(file, lines)
   local doc = parse.parse(lines)
   local fm = doc.frontmatter and doc.frontmatter.fields or {}
+  -- 日記の印は先頭の `diary: 日付`。それが無くても、ファイル名が日付（YYYY-MM-DD.md）なら日記
+  local fdate = file:match('^(%d%d%d%d%-%d%d%-%d%d)%.md$')
+  local ddate = fm.diary or fdate
   local note = {
     file = file,
     title = doc.title and doc.title.text or file:gsub('%.md$', ''),
-    kind = fm.type == 'group' and 'group' or (fm.diary and 'diary' or 'note'),
-    date = fm.diary,
+    kind = fm.type == 'group' and 'group' or (ddate and 'diary' or 'note'),
+    date = ddate,
     check = fm.check == 'true',
     created = created_of(file),
     units = {},

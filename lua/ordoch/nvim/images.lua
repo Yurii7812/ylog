@@ -263,18 +263,38 @@ end
 ---------------------------------------------------------------------------
 -- 貼り付け（gp）: クリップボードが画像なら attachments に保存して <img> の行、文字ならそのまま貼る
 ---------------------------------------------------------------------------
-local function clipboard_image_type()
+--- クリップボードの種類の一覧と、取り方（'wayland' | 'x11'）。取れなければ nil
+local function clipboard_types()
+  local r, how
   if vim.env.WAYLAND_DISPLAY and vim.fn.executable('wl-paste') == 1 then
-    local r = vim.system({ 'wl-paste', '--list-types' }, { text = true }):wait(3000)
-    for t in (r.stdout or ''):gmatch('[^\n]+') do
-      if t:match('^image/') then return t, 'wayland' end
-    end
+    r, how = vim.system({ 'wl-paste', '--list-types' }, { text = true }):wait(3000), 'wayland'
   elseif vim.env.DISPLAY and vim.fn.executable('xclip') == 1 then
-    local r = vim.system({ 'xclip', '-selection', 'clipboard', '-t', 'TARGETS', '-o' }, { text = true }):wait(3000)
-    for t in (r.stdout or ''):gmatch('[^\n]+') do
-      if t:match('^image/') then return t, 'x11' end
-    end
+    r, how = vim.system({ 'xclip', '-selection', 'clipboard', '-t', 'TARGETS', '-o' }, { text = true }):wait(3000), 'x11'
+  else
+    return nil
   end
+  local out = {}
+  for t in (r.stdout or ''):gmatch('[^\n]+') do out[#out + 1] = t end
+  return out, how
+end
+
+local function clipboard_image_type()
+  local types, how = clipboard_types()
+  -- PNG があれば PNG を取る（そのまま端末に出せる。JPEG・WebP は変換の道具が要る）
+  local first
+  for _, t in ipairs(types or {}) do
+    if t == 'image/png' then return t, how end
+    if t:match('^image/') and not first then first = t end
+  end
+  if first then return first, how end
+end
+
+--- 普通の文字（text/plain）がクリップボードにあるか
+local function clipboard_has_plain_text()
+  for _, t in ipairs((clipboard_types()) or {}) do
+    if t:match('^text/plain') or t == 'UTF8_STRING' or t == 'STRING' then return true end
+  end
+  return false
 end
 
 --- gp / gP: クリップボードの文字を、そのまま貼る
@@ -290,11 +310,8 @@ local function insert_text_here(text)
   end
 end
 
---- 画像をクリップボードから取って attachments/ に保存し、本文に参照の行を入れる。入れたら true
-local function paste_image()
-  local t, how = clipboard_image_type()
-  if not t then return false end
-  local ext = ({ ['image/png'] = 'png', ['image/jpeg'] = 'jpg', ['image/gif'] = 'gif', ['image/webp'] = 'webp' })[t] or 'png'
+--- attachments/ の中の、まだ無い名前（時刻 + 拡張子）の保存先。{ フォルダ, 名前 }
+local function new_attachment(ext)
   local dir = store().path('attachments')
   vim.fn.mkdir(dir, 'p')
   local name = os.date('%Y%m%d%H%M%S') .. '.' .. ext
@@ -303,6 +320,23 @@ local function paste_image()
     n = n + 1
     name = os.date('%Y%m%d%H%M%S') .. '-' .. n .. '.' .. ext
   end
+  return dir, name
+end
+
+--- 保存した画像への参照の行を、カーソルの下に入れる
+local function put_image_line(name)
+  local width = require('ordoch.nvim.settings').get('image_width') or 50
+  local row = api.nvim_win_get_cursor(0)[1]
+  api.nvim_buf_set_lines(0, row, row, false, { '<img src="attachments/' .. name .. '" width="' .. width .. '%">' })
+  api.nvim_win_set_cursor(0, { row + 1, 0 })
+end
+
+--- 画像をクリップボードから取って attachments/ に保存し、本文に参照の行を入れる。入れたら true
+local function paste_image()
+  local t, how = clipboard_image_type()
+  if not t then return false end
+  local ext = ({ ['image/png'] = 'png', ['image/jpeg'] = 'jpg', ['image/gif'] = 'gif', ['image/webp'] = 'webp' })[t] or 'png'
+  local dir, name = new_attachment(ext)
   local cmd = how == 'wayland' and { 'wl-paste', '--type', t } or { 'xclip', '-selection', 'clipboard', '-t', t, '-o' }
   local r = vim.system(cmd):wait(10000)
   if r.code ~= 0 or not r.stdout or #r.stdout == 0 then
@@ -313,10 +347,34 @@ local function paste_image()
   local f = assert(io.open(dir .. '/' .. name, 'wb'))
   f:write(r.stdout)
   f:close()
-  local width = require('ordoch.nvim.settings').get('image_width') or 50
-  local row = api.nvim_win_get_cursor(0)[1]
-  api.nvim_buf_set_lines(0, row, row, false, { '<img src="attachments/' .. name .. '" width="' .. width .. '%">' })
-  api.nvim_win_set_cursor(0, { row + 1, 0 })
+  put_image_line(name)
+  return true
+end
+
+--- 画像のデータが無くても、HTML に <img src="https://…"> が入っている時（ブラウザによる）は、その画像を取ってくる。入れたら true
+local function paste_image_from_html()
+  local types, how = clipboard_types()
+  local has_html = false
+  for _, t in ipairs(types or {}) do if t == 'text/html' then has_html = true end end
+  if not has_html or vim.fn.executable('curl') ~= 1 then return false end
+  local cmd = how == 'wayland' and { 'wl-paste', '--type', 'text/html' } or { 'xclip', '-selection', 'clipboard', '-t', 'text/html', '-o' }
+  local r = vim.system(cmd, { text = true }):wait(3000)
+  local url = (r.stdout or ''):match('<img[^>]-src="(https?://[^"]+)"')
+  if not url then return false end
+  local ext = (url:gsub('[?#].*$', '')):match('%.(%a+)$') or 'png'
+  ext = ext:lower()
+  if ext == 'jpeg' then ext = 'jpg' end
+  if not ({ png = 1, jpg = 1, gif = 1, webp = 1 })[ext] then ext = 'png' end
+  local dir, name = new_attachment(ext)
+  local path = dir .. '/' .. name
+  vim.system({ 'curl', '-fsSL', '--max-time', '20', '--max-filesize', '20000000', '-A', 'Mozilla/5.0', '-o', path, url }):wait(25000)
+  local st = uv.fs_stat(path)
+  if not st or st.size == 0 then
+    os.remove(path)
+    vim.notify(require('ordoch.nvim.i18n').t('画像を取ってこられませんでした'), vim.log.levels.WARN)
+    return true
+  end
+  put_image_line(name)
   return true
 end
 
@@ -371,7 +429,12 @@ end
 
 --- Ctrl+V: クリップボードを見て、画像は保存・URL は題つきのリンク・文章はそのまま
 function M.paste_smart()
-  if paste_image() then return end
+  if paste_image() or paste_image_from_html() then return end
+  -- 普通の文字が無いのに文字として取ると、別の形の文字（URL の UTF-16 など）が文字化けして入る
+  local types = clipboard_types()
+  if types and #types > 0 and not clipboard_has_plain_text() then
+    return vim.notify(require('ordoch.nvim.i18n').t('貼れるもの（画像・文字）がクリップボードにありません'), vim.log.levels.WARN)
+  end
   local ok, clip = pcall(vim.fn.getreg, '+')
   clip = ok and clip or ''
   local one = vim.trim(clip)

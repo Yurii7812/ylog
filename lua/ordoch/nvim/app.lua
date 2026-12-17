@@ -228,6 +228,19 @@ function M.blank_gap(buf)
   end
 end
 
+--- gm: いまのノート（日記ならカーソルのある日）を、決めたアプリで新しく開く。アプリを選ぶ画面は出さない
+function M.open_external()
+  local origin = require('ordoch.nvim.ops').cursor_origin()
+  if not origin then return vim.notify(require('ordoch.nvim.i18n').t('開けるノートの画面ではありません'), vim.log.levels.WARN) end
+  M.save(api.nvim_get_current_buf())
+  local app = require('ordoch.nvim.settings').get('open_app') or ''
+  local pf = require('ordoch.nvim.platform')
+  local argv = require('ordoch.core.openapp').argv(app, store.path(origin.file), pf.name)
+  local ok, err = pcall(vim.system, argv, { detach = true })
+  if not ok then return vim.notify(tostring(err), vim.log.levels.ERROR) end
+  vim.notify(app ~= '' and (app .. require('ordoch.nvim.i18n').t(' で開きました')) or require('ordoch.nvim.i18n').t('既定のアプリで開きました'))
+end
+
 --- 今日の日記を開くだけ（ノーマルのまま。設定を閉じた時など）
 function M.journal_normal()
   vim.cmd('stopinsert')
@@ -648,6 +661,7 @@ local function keys()
   map('n', '<Esc>', function()
     if not require('ordoch.nvim.search').escape() then vim.cmd('nohlsearch') end
   end, { desc = '戻る' })
+  map('n', 'gm', function() M.open_external() end, { desc = '外のアプリで開く' })
   map('n', 'gz', function() require('ordoch.nvim.linestamps').toggle() end, { desc = '行の時刻を出す・隠す' })
   map('n', 'gC', function() local l = api.nvim_win_get_cursor(0)[1]; M.toggle_checkbox(l, l) end, { desc = 'チェックボックス' })
   map('x', 'gC', function()

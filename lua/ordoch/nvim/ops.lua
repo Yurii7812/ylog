@@ -214,6 +214,7 @@ function M.edit_tags()
   local unit = M.unit_at_cursor()
   if not unit then return end
   M.save_current()
+  local origin = { file = unit.file, line = unit.line }
   local function current_tags()
     local lines = store.read(unit.file)
     local rels = rel.rels_at(lines, unit.line)
@@ -248,7 +249,7 @@ function M.edit_tags()
       end,
     },
     on_choose = function(item)
-      if item and item.data.file then require('ordoch.nvim.views').open_group(item.data.file) end
+      if item and item.data.file then require('ordoch.nvim.views').open_group(item.data.file, { focus = origin }) end
     end,
   })
 end
@@ -433,6 +434,20 @@ function M.open_line(file, line)
   if line then pcall(api.nvim_win_set_cursor, 0, { line, 0 }) end
 end
 
+--- いまカーソルのある所（ファイルと、ファイルの行）。タグからグループを開く時に、自分の場所を探すのに使う
+function M.cursor_origin()
+  local buf = api.nvim_get_current_buf()
+  local row = api.nvim_win_get_cursor(0)[1]
+  local go = require('ordoch.nvim.go')
+  if go.state[buf] then
+    local f, l = go.file_pos(buf, row)
+    if f then return { file = f, line = l } end
+    return nil
+  end
+  local f = store.file_of_buf(buf)
+  return f and { file = f, line = row } or nil
+end
+
 function M.open_target(file, anchor)
   if not store.index.notes[file] and not vim.uv.fs_stat(store.path(file)) then
     vim.notify(require('ordoch.nvim.i18n').t('リンク先がありません: ') .. file .. (anchor and ('#' .. anchor) or ''), vim.log.levels.WARN)
@@ -440,7 +455,7 @@ function M.open_target(file, anchor)
   end
   local note = store.index.notes[file]
   if note and note.kind == 'group' then
-    return require('ordoch.nvim.views').open_group(file)
+    return require('ordoch.nvim.views').open_group(file, { focus = M.cursor_origin() })
   end
   vim.cmd("normal! m'")
   local diary = note and note.kind == 'diary'

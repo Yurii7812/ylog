@@ -91,9 +91,26 @@ local function show(name, rows, help, vopts)
   if keep_cursor then
     pcall(api.nvim_win_set_cursor, 0, { math.min(keep_cursor[1], math.max(#rows, 1)), keep_cursor[2] })
   else
-    for i = 1, #rows do
-      if actions[i] then api.nvim_win_set_cursor(0, { i, 0 }); break end
+    local at
+    -- タグから来た時は、自分（来たブロック）の行にカーソルを置く。中の一番小さい単位を選ぶ
+    local f = vopts.focus
+    if f then
+      local best
+      for i, r in ipairs(rows) do
+        local m = r.member
+        if m and m.note.file == f.file then
+          local u = m.unit
+          local first, stop = u.first or u.line or 0, u.stop or u.first or u.line or 0
+          if f.line >= first and f.line <= stop and (not best or first >= best) then best = first; at = i end
+        end
+      end
     end
+    if not at then
+      for i = 1, #rows do
+        if actions[i] then at = i; break end
+      end
+    end
+    if at then api.nvim_win_set_cursor(0, { at, 0 }) end
   end
   M.icon_len[buf] = {}
   for i, r in ipairs(rows) do M.icon_len[buf][i] = r.icon and (#icons.char(r.icon) + 1) or 0 end
@@ -105,6 +122,7 @@ M.icon_len = {}
 M.rows = {}
 M.kind = {}
 M.organizing = {}
+M.tree = {} -- グループごとの「リプライの木」表示（C）
 local fns = api.nvim_create_namespace('ordoch.views.focus')
 
 
@@ -126,22 +144,26 @@ end
 local function open_note(file, line, gfile)
   return function()
     vim.cmd("normal! m'")
-    vim.cmd('edit ' .. vim.fn.fnameescape(store.path(file)))
-    if not line then return end
-    pcall(api.nvim_win_set_cursor, 0, { line, 0 })
-    vim.cmd('normal! zt')
-    if not gfile then return end
-    local buf = api.nvim_get_current_buf()
-    local lines = store.read(file)
-    local last = api.nvim_buf_line_count(buf)
-    for r = line + 1, math.min(last, line + 12) do
-      if (lines[r] or ''):match('^ ? ? ?#') then break end
-      if rel.parse_line(lines[r] or '') or (lines[r] or ''):find(gfile, 1, true) then
-        for _, m in ipairs(require('ordoch.nvim.links').list(buf, r - 1, r - 1)) do
-          if m.d.file == gfile then pcall(api.nvim_win_set_cursor, 0, { r, m.col }); return end
-        end
+    local lines = store.read(file) or {}
+    -- グループから来た時は、そのグループへのタグの行にカーソルを置く（見つからなければ見出しの行）
+    local target = line
+    if line and gfile then
+      for r = line + 1, math.min(#lines, line + 12) do
+        if (lines[r] or ''):match('^ ? ? ?#') then break end
+        local rr = rel.parse_line(lines[r] or '')
+        if rr and rr.kind == 'tag' and rr.file == gfile then target = r; break end
       end
     end
+    local note = store.index and store.index.notes[file]
+    if note and note.kind == 'diary' and target then
+      -- 日記は、続いた画面（gj と同じ）でその場所を出す
+      require('ordoch.nvim.go').show_diary(file, target, false)
+    else
+      vim.cmd('edit ' .. vim.fn.fnameescape(store.path(file)))
+      if target then pcall(api.nvim_win_set_cursor, 0, { target, 0 }) end
+    end
+    -- 前の画面で隠れたままになったカーソルを出す
+    require('ordoch.nvim.nav').show_cursor()
   end
 end
 
@@ -234,9 +256,22 @@ function M.open_group(gfile, vopts)
   local members = idx:members(gfile)
   if #members > 0 then
     rows[#rows + 1] = { text = '' }
-    for _, m in ipairs(members) do
+    -- C: リプライの親から子の順にして、子は字下げする（グループの画面のまま）
+    local ordered = {}
+    if M.tree[gfile] then
+      local thread = require('ordoch.core.thread')
+      local by = {}
+      for _, m in ipairs(members) do by[thread.key(m.note, m.unit)] = m end
+      for _, chain in ipairs(require('ordoch.nvim.chains').build(members)) do
+        for _, x in ipairs(chain) do ordered[#ordered + 1] = { m = by[thread.key(x.note, x.unit)], depth = x.depth or 0 } end
+      end
+    else
+      for _, m in ipairs(members) do ordered[#ordered + 1] = { m = m, depth = 0 } end
+    end
+    for _, o in ipairs(ordered) do
+      local m = o.m
       local n, u = m.note, m.unit
-      local label = Index.label(n, u)
+      local label = string.rep('  ', o.depth) .. Index.label(n, u)
       local icon = 'link'
       if g.check then icon = m.check and 'check' or 'uncheck' end
       local date = n.date and n.date:sub(6):gsub('%-', '/') or nil
@@ -399,7 +434,7 @@ end
 -- Space で選ぶ（いくつでも）。選んだものは、Enter で下のグループへ・BS で上へ動いても残る（2026-12-15 利用者の要望）。
 -- 選んだものが無ければ、V の範囲かカーソルの行が対象。
 ---------------------------------------------------------------------------
-M.ORGANIZE_HELP = { 'Space 選ぶ', 'v 行', 'V 範囲', 'Esc 解除', 't 入れる', 'T 外す', 'M 移す', 'X 解体', 'ga 名前', 'c 本文', 'C 連なり', 'gC チェック', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
+M.ORGANIZE_HELP = { 'Space 選ぶ', 'v 行', 'V 範囲', 'Esc 解除', 't 入れる', 'T 外す', 'M 移す', 'X 解体', 'ga 名前', 'c 本文', 'C リプライの木', 'gC チェック', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
 -- 選んだもの（ジャーナルの go と同じ集合 go_sel.S。ファイルの行のキー）。階層を動いても残る。
 -- 文章はその単位の行すべて、グループはその題の行を選ぶ。選んだ時にいたグループは M.from_of に覚える。
 M.from_of = {}
@@ -666,8 +701,14 @@ function M.organize(buf)
     local g = current_group(buf)
     if g then M.toggle_check_group(g, function() M.organize(buf) end) end
   end, o)
-  map('n', 'c', function() require('ordoch.nvim.chains').group(buf, 'bodies') end, o)
-  map('n', 'C', function() require('ordoch.nvim.chains').group(buf, 'links') end, o)
+  map('n', 'c', function() require('ordoch.nvim.chains').group(buf) end, o)
+  -- C: グループの画面のまま、中の文章をリプライの親子で字下げした木にする（もう一度で元の並び）
+  map('n', 'C', function()
+    local g = M.kind[buf]
+    if not g or g == 'index' then return end
+    M.tree[g] = not M.tree[g] or nil
+    M.open_group(g, { organize = true, nomark = true })
+  end, o)
   map('n', 'q', function()
     for _, k in ipairs(ORG_KEYS) do
       pcall(vim.keymap.del, 'n', k, { buffer = buf })
