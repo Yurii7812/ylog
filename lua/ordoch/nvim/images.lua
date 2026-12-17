@@ -265,6 +265,7 @@ end
 ---------------------------------------------------------------------------
 --- クリップボードの種類の一覧と、取り方（'wayland' | 'x11'）。取れなければ nil
 local function clipboard_types()
+  if vim.env.ORDOCH_NO_CLIPBOARD_TOOLS then return nil end -- 試験: 本物のクリップボードを読まない
   local r, how
   if vim.env.WAYLAND_DISPLAY and vim.fn.executable('wl-paste') == 1 then
     r, how = vim.system({ 'wl-paste', '--list-types' }, { text = true }):wait(3000), 'wayland'

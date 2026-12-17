@@ -482,7 +482,7 @@ case('gs: 下から積む結果・右にノート・Enter で開く・閉じる�
   t.ok(row_of(s, '声に出す。'), '右に選んだ結果のノート')
   s:keys('<Up>', 400)
   s:keys('<CR>', 600)
-  t.eq(s:eval('vim.fn.expand("%:t")'), '"2026-12-14.md"', 'Enter で開く')
+  t.eq(s:eval('(function() local b = vim.api.nvim_get_current_buf(); local f = require("ordoch.nvim.go").file_pos(b, vim.api.nvim_win_get_cursor(0)[1]); return f end)()'), '"2026-12-14.md"', 'Enter で開く（日記は続いた画面で、その日の所へ）')
   t.eq(s:eval('#vim.api.nvim_list_tabpages()'), '1', '検索の画面は片付く')
   s:keys('<BS>', 400)
   t.ok(row_of(s, '前置き'), 'BS で元の所へ')
@@ -720,6 +720,62 @@ case('グループからノートを開くと、そのグループへのタグ�
     local cur = s:peek([[(function() return vim.inspect({ vim.api.nvim_win_get_cursor(0)[1], vim.api.nvim_get_current_line(), vim.o.guicursor }) end)()]])
     t.ok(cur:find('読書', 1, true) and not cur:find('OrdochHiddenCursor', 1, true), name .. ' を開く: タグの行にカーソル・カーソルは出ている: ' .. cur)
   end
+  s:stop()
+end)
+
+case('Q&A: gh から、場面で引ける・選ぶと答えが出る', function()
+  local s = S.start({ cols = 100, rows = 40 })
+  s:keys('<Esc>gh', 400)
+  t.ok(row_of(s, 'Q&A'), '設定に Q&A')
+  s:eval('require("ordoch.nvim.start").qa_screen()')
+  s:keys('j', 300); s:keys('k', 300)
+  t.ok(row_of(s, '終わりたい（やめたい）') and row_of(s, '画像や URL を貼りたい'), '質問の一覧')
+  t.ok(row_of(s, ':q と打って'), '選んだ質問の答え: ' .. s:text())
+  s:keys('jj', 300)
+  t.ok(row_of(s, '書けない') and row_of(s, 'i を押すと書けます'), '動くと答えも変わる')
+  s:stop()
+end)
+
+case('gs: Enter で日記へ移ると、続いた画面（gj と同じ）で開く。選んでから gs で移っても r / l ができる', function()
+  local s = S.start({ cols = 100, rows = 30,
+    files = {
+      ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 一日目の話', '', 'りんごの話を書いた' },
+      ['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 二日目の話', '', 'みかんの話を書いた' },
+    } })
+  s:keys('<Esc>gj', 500)
+  s:eval('require("ordoch.nvim.ops").open_line("2026-11-02.md", 8)')
+  s:keys('', 300)
+  t.ok(s:eval('require("ordoch.nvim.go").state[vim.api.nvim_get_current_buf()] ~= nil'), 'open_line は日記を続いた画面で開く')
+  t.ok(row_of(s, 'りんごの話') and row_of(s, 'みかんの話'), '前の日も続いて見える')
+  s:stop()
+end)
+
+case('名前の無い ## に、仮の名前（名前なし）を足さない。見出し移動の表示は本文の冒頭', function()
+  local s = S.start({ cols = 100, rows = 30,
+    files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '##', '', '' } } })
+  local before = table.concat(s:file('2026-11-01.md'), '\n')
+  local name = s:eval('require("ordoch.nvim.ops").ensure_name("2026-11-01.md", 6)')
+  t.eq(name, 'nil', '本文が無ければ名前を作らない')
+  t.eq(table.concat(s:file('2026-11-01.md'), '\n'), before, '見出しに何も足さない')
+  s:stop()
+end)
+
+case('go: 何も選ばずに gt すると、カーソルの行に ### を作らず、その小ブロック（無ければブロック）にタグが付く', function()
+  local s = S.start({ cols = 100, rows = 30,
+    files = {
+      ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 読書の話', '', '一行目', '二行目', '三行目' },
+      ['20261101000000.md'] = { '# 読書の本', '', '本文' },
+    } })
+  s:keys('<Esc>gj', 500)
+  s:eval('require("ordoch.nvim.ops").open_line("2026-11-01.md", 9)')
+  s:keys('go', 400)
+  s:eval([[(function() require('ordoch.nvim.ops').pick_group = function(cb) cb('20261101000000.md') end return 1 end)()]])
+  s:keys('gt', 600)
+  local text = table.concat(s:file('2026-11-01.md'), '\n')
+  t.ok(not text:find('###', 1, true), '### は作らない: ' .. text)
+  t.ok(text:find('tag: [読書の本]', 1, true), 'ブロックにタグ: ' .. text)
+  s:keys('', 300)
+  t.eq(s:eval('vim.api.nvim_get_current_line()'), '"二行目"', 'gt のあとも、カーソルは同じ文章の所のまま')
   s:stop()
 end)
 
@@ -1180,21 +1236,17 @@ case('グループの画面: 題の行で ga → 普通のブロックと同じ�
   s:stop()
 end)
 
-case('初回の画面: 初めての起動だけ ylog と Ordo ab Chao・Enter で初期設定へ・次からは出ない', function()
+case('初回: 大きな画面は出さず、すぐ言語の選択（日本語と English の両方で案内）から・次からは出ない', function()
   local s = S.start({ cols = 80, rows = 24, settings = { welcome_done = false, tutorial_done = false } })
-  t.ok(row_of(s, 'y l o g'), '名前の文字')
-  t.ok(row_of(s, 'Ordo ab Chao'), 'Ordo ab Chao')
-  local r, line = row_of(s, 'Ordo ab Chao')
-  t.ok(r and line:find('^%s+Ordo') and #line:match('^(%s*)') > 20, '真ん中に: ' .. tostring(line))
-  t.eq(#vim.fn.glob(s.vault .. '/*.md', true, true), 0, '初回の画面では日記を作らない')
-  s:keys('<CR>', 800)
-  t.ok(row_of(s, 'Language / 言語') and row_of(s, 'English'), 'Enter で初期設定（言語）')
+  t.ok(not row_of(s, 'y l o g') and not row_of(s, 'Ordo ab Chao'), '大きな画面は出さない')
+  t.ok(row_of(s, 'あなたの言語を選択してください') and row_of(s, 'Select your language'), '最初の質問は両方の言葉で')
+  t.ok(row_of(s, 'Language / 言語') and row_of(s, 'English'), '言語の選択')
+  t.eq(#vim.fn.glob(s.vault .. '/*.md', true, true), 0, '選ぶ前に日記を作らない')
   local conf = vim.json.decode(table.concat(vim.fn.readfile(s.home .. '/config/ordoch/settings.json'), ''))
-  t.eq(conf.welcome_done, true, '一度見たら残る')
+  t.eq(conf.welcome_done, true, '始めたことが残る')
   s:stop(true)
-  -- 同じ設定で起動し直す: 初回の画面は出ず、チュートリアルの続きから
+  -- 同じ設定で起動し直す: チュートリアルの続きから
   local s2 = S.start({ cols = 80, rows = 24, home = s.home, keep_settings = true })
-  t.ok(not row_of(s2, 'Ordo ab Chao'), '2回目は初回の画面を出さない')
   t.ok(row_of(s2, 'Language / 言語'), 'チュートリアルの途中から')
   s2:stop()
 end)
@@ -1313,17 +1365,16 @@ end)
 case('チュートリアル: 初期設定 → 方法 → Vim の基本・できたら次へ・やめても続きから・本物の置き場は汚さない', function()
   local s = S.start({ cols = 100, rows = 30, settings = { welcome_done = false, tutorial_done = false } })
   local function step() return s:eval('require("ordoch.nvim.tutorial").step()') end
-  s:keys('<CR>', 800)            -- 初回の画面
   s:keys('<CR>', 500)            -- 言語: 日本語
   t.eq(step(), '2', '言語を選ぶと次へ')
   t.ok(row_of(s, '見本'), '文字の大きさ（見本つき）')
   s:keys('j<CR>', 500)           -- この大きさで次へ
-  t.ok(row_of(s, 'このフォルダを使う'), 'ノートの置き場')
+  t.ok(row_of(s, 'このフォルダを使う') and row_of(s, '名前を決めて、新しく作る'), 'ノートの置き場（名前を決めて作れる）')
   s:keys('<CR>', 500)
-  t.ok(row_of(s, 'あとで（今は使わない）') and row_of(s, '同期を使うと'), '同期の説明と、あとで')
-  s:keys('<CR>', 500)
+  t.ok(row_of(s, 'あとで（今は使わない）') and row_of(s, '同期を使うと') and row_of(s, '今、設定する'), '同期の説明と、今・あとで')
+  s:keys('j<CR>', 500)
   t.ok(row_of(s, 'MCP は'), 'MCP の説明')
-  s:keys('<CR>', 500)
+  s:keys('jj<CR>', 500)
   t.ok(row_of(s, '構造化ジャーナリング') and row_of(s, '書くことと整理することを分ける'), '方法の説明')
   s:keys('<CR>', 500)
   t.ok(row_of(s, 'モード'), 'Vim のモードの説明')

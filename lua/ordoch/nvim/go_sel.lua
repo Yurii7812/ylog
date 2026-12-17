@@ -490,10 +490,15 @@ end
 -- 選んだもの（またはカーソルの所）への操作
 ---------------------------------------------------------------------------
 --- 選んだものがあればそれ、無ければカーソルの対象
-function M.targets(buf)
+function M.targets(buf, as_unit)
   local r = M.resolved()
   if #r > 0 then return r end
   local t = target_at(buf, api.nvim_win_get_cursor(0)[1])
+  if as_unit and t and t.kind == 'line' then
+    -- 何も選んでいない時は、カーソルの行ではなく、その行のある小ブロック（無ければブロック）そのもの
+    local l = unit_line(t)
+    if l then t = { kind = 'unit', file = t.file, line = l, key = key_of(t.file, l) } end
+  end
   return t and { t } or {}
 end
 
@@ -501,12 +506,30 @@ end
 function M.tag(buf)
   local ops = require('ordoch.nvim.ops')
   go_mod().save(buf)
-  local ts = M.targets(buf)
+  local ts = M.targets(buf, true)
   if #ts == 0 then return end
+  -- タグを付けると画面が組み直される。見ている位置（スクロールとカーソル）は変えない
+  local win, view = api.nvim_get_current_win(), vim.fn.winsaveview()
+  local before = api.nvim_buf_line_count(buf)
   ops.pick_group(function(gfile)
     local units = M.materialize(ts)
     for _, u in ipairs(units) do ops.add_rel(u.file, u.line, ops.tag_rel(gfile)) end
     M.clear_all()
+    local function restore()
+      if not (api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == buf) then return end
+      -- タグの行が増えた分（カーソルより上の分は、見ている行がずれる）は、行数の増減で合わせる
+      local v = vim.deepcopy(view)
+      local grown = api.nvim_buf_line_count(buf) - before
+      if grown > 0 and #ts == 1 and ts[1].kind == 'unit' then
+        -- 1つの単位に足した時、タグの行はその見出しの下。カーソルが見出しより下なら、その分ずらす
+        local row = select(1, go_mod().buf_line(buf, ts[1].file, ts[1].line))
+        if row and row < v.lnum then v.lnum = v.lnum + grown; v.topline = v.topline + (row < v.topline and grown or 0) end
+      end
+      v.lnum = math.min(v.lnum, api.nvim_buf_line_count(buf))
+      v.topline = math.min(v.topline, api.nvim_buf_line_count(buf))
+      api.nvim_win_call(win, function() vim.fn.winrestview(v) end)
+    end
+    vim.schedule(function() restore(); vim.defer_fn(restore, 80); vim.defer_fn(restore, 300) end)
   end)
 end
 
@@ -515,7 +538,7 @@ function M.edit_tags(buf)
   local picker = require('ordoch.nvim.picker')
   local ops = require('ordoch.nvim.ops')
   go_mod().save(buf)
-  local ts = M.targets(buf)
+  local ts = M.targets(buf, true)
   local units, seen = {}, {}
   for _, t in ipairs(ts) do
     local l = unit_line(t)

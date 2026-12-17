@@ -172,6 +172,22 @@ end
 
 local function current() return S and S.items[S.sel] end
 
+--- 日記の当たりの行（本文に当たったなら、当たった行。見出しに当たったなら見出しの行）
+local function diary_hit_line(it)
+  local line = it.unit.line or it.unit.first or 1
+  if S and S.words and #S.words > 0 and not it.title_hit then
+    local lines = store.read(it.note.file) or {}
+    local found
+    for _, w in ipairs(S.words) do
+      for i = it.unit.first, it.unit.stop or it.unit.first do
+        if (lines[i] or ''):lower():find(w, 1, true) then found = math.min(found or math.huge, i); break end
+      end
+    end
+    if found then line = found end
+  end
+  return line
+end
+
 --- 右に選んだ結果を見せる
 local function preview()
   local it = current()
@@ -188,17 +204,7 @@ local function preview()
       require('ordoch.nvim.views').open_group(it.note.file, { preview = true })
     elseif it.note.kind == 'diary' then
       -- 日記は、その日だけでなく、日記の全部が続いた画面（gj と同じ）のその場所を出す
-      local line = it.unit.line or it.unit.first or 1
-      if S.words and #S.words > 0 and not it.title_hit then
-        local lines = store.read(it.note.file) or {}
-        local found
-        for _, w in ipairs(S.words) do
-          for i = it.unit.first, it.unit.stop or it.unit.first do
-            if (lines[i] or ''):lower():find(w, 1, true) then found = math.min(found or math.huge, i); break end
-          end
-        end
-        if found then line = found end
-      end
+      local line = diary_hit_line(it)
       local ok = require('ordoch.nvim.go').show_diary(it.note.file, line, false)
       if ok then vim.cmd('normal! zz') end
     else
@@ -297,9 +303,19 @@ local function open_selected()
       s.goto_line(it.unit.line or it.unit.first)
     end)
   end
+  local hit_line = it.kind ~= 'group' and it.note.kind == 'diary' and diary_hit_line(it) or nil
   M.close(function()
     if it.kind == 'group' then
       require('ordoch.nvim.views').open_group(it.note.file)
+    elseif hit_line then
+      vim.cmd("normal! m'")
+      -- 日記は、その日だけの画面ではなく、日記の全部が続いた画面（gj と同じ）で開く。
+      -- go で選んでから gs で探して移動しても、そのまま r / l などができる
+      if not require('ordoch.nvim.go').show_diary(it.note.file, hit_line, false) then
+        require('ordoch.nvim.ops').open_line(it.note.file, hit_line)
+      end
+      require('ordoch.nvim.nav').show_cursor()
+      vim.cmd('normal! zz')
     else
       require('ordoch.nvim.ops').open_line(it.note.file, it.unit.line or it.unit.first)
     end

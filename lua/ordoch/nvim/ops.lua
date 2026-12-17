@@ -51,8 +51,9 @@ function M.ensure_name(file, unit_line)
   local u
   for _, x in ipairs(note.units) do if x.line == unit_line then u = x end end
   -- 表示用のタイトルと同じ決まり（text.title）。リンクの書式を壊す記号は除く
-  local base = (u and u.excerpt ~= '' and u.excerpt or '名前なし'):gsub('^→ ', ''):gsub('[%[%]%(%)#]', ''):gsub('%s+$', '')
-  if base == '' then base = '名前なし' end
+  -- 本文が無い（名前にできる文字が無い）なら、見出しには何も足さない（「名前なし」のような仮の名前は書かない）
+  local base = ((u and u.excerpt or ''):gsub('^→ ', ''):gsub('[%[%]%(%)#]', ''):gsub('%s+$', ''))
+  if base == '' then return nil end
   local taken = {}
   for _, x in ipairs(note.units) do if x.name then taken[x.name] = true end end
   local name, n = base, 2
@@ -284,6 +285,7 @@ local function resolve_target(h)
   local n, u = h.note, h.unit
   if u.level == 1 then return { text = n.title, file = n.file } end
   local name = u.name or M.ensure_name(n.file, u.line)
+  if not name then return { text = n.title, file = n.file } end -- 名前にできる本文がまだ無い: ノートへのリンク
   return { text = name, file = n.file, anchor = name }
 end
 M.resolve_target = resolve_target
@@ -430,6 +432,12 @@ end
 --- ノートを開いて、その行へ
 function M.open_line(file, line)
   vim.cmd("normal! m'")
+  -- 日記は、その日だけの画面ではなく、日記の全部が続いた画面（gj と同じ）で開く。選んだ印を持ったまま r / l ができる
+  local note = store.index and store.index.notes[file]
+  if note and note.kind == 'diary' and require('ordoch.nvim.go').show_diary(file, line or 1, false) then
+    require('ordoch.nvim.nav').show_cursor()
+    return
+  end
   vim.cmd('edit ' .. vim.fn.fnameescape(store.path(file)))
   if line then pcall(api.nvim_win_set_cursor, 0, { line, 0 }) end
 end

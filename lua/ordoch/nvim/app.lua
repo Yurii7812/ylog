@@ -826,12 +826,11 @@ function M.start(opts)
   if #opts.args > 0 then return end
   local tutorial = require('ordoch.nvim.tutorial')
   if not settings.get('welcome_done') then
-    -- 初めての起動だけ: ylog の大きな文字。Enter で初期設定とチュートリアルへ
+    -- 初めての起動: 大きな画面は出さず、すぐチュートリアル（最初は言語の選択）から。
+    -- 言語・ノートの置き場・同期・MCP などの設定は、チュートリアルの中で決める
     vim.schedule(function()
-      require('ordoch.nvim.start').welcome(function()
-        settings.set('welcome_done', true)
-        tutorial.start({ fresh = true })
-      end)
+      settings.set('welcome_done', true)
+      tutorial.start({ fresh = true })
     end)
   else
     -- ふだんはすぐ今日の日記。チュートリアルの途中で閉じていたら続きから（初回の画面は出さない）

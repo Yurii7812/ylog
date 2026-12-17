@@ -1,0 +1,22 @@
+#!/bin/sh
+# ylog を、画像・アイコンがちゃんと出る端末（WezTerm。install.sh が入れる）の中で始める。
+# 入っていなければ、いまの端末の中でそのまま始める。
+self=$0
+while [ -L "$self" ]; do
+  d=$(cd "$(dirname "$self")" && pwd); self=$(readlink "$self"); case "$self" in /*) ;; *) self=$d/$self ;; esac
+done
+here=$(cd "$(dirname "$self")" && pwd)
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+case "$(uname -s)" in
+  Darwin)
+    wez=$(ls -d "$HOME/Applications/WezTerm.app" 2>/dev/null)/Contents/MacOS/wezterm
+    [ -x "$wez" ] || wez=
+    ;;
+  *)
+    wez=$data/ordoch/wezterm/wezterm.AppImage
+    [ -x "$wez" ] || wez=
+    export APPIMAGE_EXTRACT_AND_RUN=1
+    ;;
+esac
+if [ -z "$wez" ] || [ -n "${ORDOCH_NO_TERM:-}" ]; then exec "$here/ylog" "$@"; fi
+exec "$wez" start --cwd "$HOME" -- "$here/ylog" "$@"

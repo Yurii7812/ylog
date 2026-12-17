@@ -46,6 +46,7 @@ local en = {
   ['開けるノートの画面ではありません'] = 'This screen is not a note', [' で開きました'] = ' opened', ['既定のアプリで開きました'] = 'Opened in the default app',
   ['gm で開くアプリ'] = 'App for gm', ['既定のアプリ'] = 'default app',
   ['画像を取ってこられませんでした'] = 'Could not download the image', ['貼れるもの（画像・文字）がクリップボードにありません'] = 'Nothing to paste (image or text) on the clipboard',
+  ['困った時のよくある質問'] = 'Frequently asked questions',
   ['日本語'] = '日本語', ['Structured Journaling'] = 'Structured Journaling',
   ['（Konsole だけ）'] = '(Konsole only)',
   ['ほかの %s がこのノートを開いています'] = 'Another %s is already using these notes',

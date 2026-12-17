@@ -6,6 +6,7 @@
 #   ・Linux と macOS（Intel / Apple Silicon）に対応。Windows は install.ps1
 #   ・動作確認した版の Neovim を ~/.local/share/ordoch/nvim/ に置く（root・apt・brew 不要。普段の Neovim と設定には混ざらない）
 #   ・ORDOCH 本体を ~/.local/share/ordoch/app/ に置く
+#   ・画像・アイコンがちゃんと出る端末 WezTerm を ylog 専用に置く（root 不要。ORDOCH_NO_TERM=1 なら入れない）
 #   ・アイコン用のフォント（Symbols Nerd Font）を ~/.local/share/fonts/ に置く
 #   ・~/.local/bin/ylog を置く。PATH が通っていなければ ~/.profile（macOS は ~/.zprofile も）に足す
 #   ・デスクトップに「ylog」のショートカットを作る（Linux は ylog.desktop、macOS は ylog.command）
@@ -109,11 +110,45 @@ else
   fi
 fi
 
+# 3b. 画像・アイコンがちゃんと出る端末（WezTerm）。入れられなくても、ylog 自体は今の端末で使える
+wezurl=https://github.com/wezterm/wezterm/releases/download/nightly
+if [ -n "${ORDOCH_NO_TERM:-}" ]; then
+  :
+elif [ "$os" = Darwin ]; then
+  if [ -d "$HOME/Applications/WezTerm.app" ]; then
+    say "WezTerm はもう入っています。"
+  elif command -v unzip >/dev/null 2>&1; then
+    say "端末（WezTerm）を入れています…"
+    if curl -fsSL "$wezurl/WezTerm-macos-nightly.zip" -o "$tmp/wez.zip" && mkdir -p "$tmp/wez" && unzip -q "$tmp/wez.zip" -d "$tmp/wez"; then
+      app=$(find "$tmp/wez" -maxdepth 3 -name WezTerm.app -type d | head -n 1)
+      if [ -n "$app" ]; then mkdir -p "$HOME/Applications" && mv "$app" "$HOME/Applications/WezTerm.app"; fi
+    fi
+    [ -d "$HOME/Applications/WezTerm.app" ] || say "（WezTerm を入れられませんでした。いまの端末で ylog は使えます）"
+  fi
+elif [ "$arch" = x86_64 ]; then
+  wezdir=$base/wezterm
+  if [ -x "$wezdir/wezterm.AppImage" ]; then
+    say "WezTerm はもう入っています。"
+  else
+    say "端末（WezTerm）を入れています…"
+    img=WezTerm-nightly-Ubuntu20.04.AppImage
+    if curl -fsSL "$wezurl/$img" -o "$tmp/$img" && curl -fsSL "$wezurl/$img.sha256" -o "$tmp/$img.sha256" \
+      && [ "$(sha256 "$tmp/$img")" = "$(cut -d' ' -f1 "$tmp/$img.sha256")" ]; then
+      mkdir -p "$wezdir" && mv "$tmp/$img" "$wezdir/wezterm.AppImage" && chmod +x "$wezdir/wezterm.AppImage"
+    else
+      say "（WezTerm を入れられませんでした。いまの端末で ylog は使えます。画像は Konsole・kitty などで出ます）"
+    fi
+  fi
+else
+  say "（この CPU 向けの WezTerm の配布が無いので、いまの端末を使います）"
+fi
+
 # 4. 起動コマンド
 ln -sf "$base/app/bin/ordoch" "$bindir/ordoch"
 ln -sf "$base/app/bin/ordoch-mcp" "$bindir/ordoch-mcp"
 ln -sf "$base/app/bin/ylog" "$bindir/ylog"
 ln -sf "$base/app/bin/ylog-mcp" "$bindir/ylog-mcp"
+ln -sf "$base/app/bin/ylog-term" "$bindir/ylog-term"
 # 前の名前のコマンドがあれば、ORDOCH を起動するものに置き換える
 if [ -L "$bindir/tsuzuri" ]; then
   ln -sf "$base/app/bin/tsuzuri" "$bindir/tsuzuri"
@@ -124,14 +159,18 @@ if [ "$os" = Linux ]; then
   command -v xdg-user-dir >/dev/null 2>&1 && desktop=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")
   appdir=${XDG_DATA_HOME:-$HOME/.local/share}/applications
   mkdir -p "$appdir"
+  icondir=$data/icons/hicolor/256x256/apps
+  mkdir -p "$icondir" && cp "$base/app/assets/ylog.png" "$icondir/ylog.png"
+  command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$data/icons/hicolor" >/dev/null 2>&1 || true
   cat > "$appdir/ylog.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=ylog
 GenericName=Structured journaling
 Comment=Neovim で書く構造化ジャーナリング
-Exec="$bindir/ylog"
-Terminal=true
+Exec="$bindir/ylog-term"
+Icon=ylog
+Terminal=false
 Categories=Utility;TextEditor;
 Keywords=journal;note;ylog;yurii-log;ordoch;日記;ノート;
 StartupNotify=false
@@ -144,7 +183,7 @@ DESKTOP
 else
   # macOS: ダブルクリックでターミナルが開いて始まる
   mkdir -p "$desktop"
-  printf '#!/bin/sh\nexec "%s/ylog"\n' "$bindir" > "$desktop/ylog.command"
+  printf '#!/bin/sh\nexec "%s/ylog-term"\n' "$bindir" > "$desktop/ylog.command"
   chmod +x "$desktop/ylog.command"
 fi
 case ":$PATH:" in

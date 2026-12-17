@@ -104,6 +104,27 @@ try {
     $pathAdded = $true
   }
 
+  # 4b. 画像・アイコンがちゃんと出る端末（WezTerm）。入れられなくても ylog は使える
+  $wezGui = $null
+  if (-not $env:ORDOCH_NO_TERM) {
+    $wezDir = Join-Path $base 'wezterm'
+    $wezGui = Get-ChildItem $wezDir -Recurse -Filter 'wezterm-gui.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $wezGui) {
+      Say '端末（WezTerm）を入れています…'
+      try {
+        $wu = 'https://github.com/wezterm/wezterm/releases/download/nightly'
+        $wz = Join-Path $tmp 'wez.zip'
+        Invoke-WebRequest -UseBasicParsing "$wu/WezTerm-windows-nightly.zip" -OutFile $wz
+        $want = ((Invoke-WebRequest -UseBasicParsing "$wu/WezTerm-windows-nightly.zip.sha256").Content -split '\s+')[0]
+        if ((Get-FileHash $wz -Algorithm SHA256).Hash -ne $want.ToUpper()) { throw 'sha256' }
+        Expand-Archive -Path $wz -DestinationPath $wezDir -Force
+        $wezGui = Get-ChildItem $wezDir -Recurse -Filter 'wezterm-gui.exe' | Select-Object -First 1
+      } catch {
+        Say '（WezTerm を入れられませんでした。いまの端末で ylog は使えます）'
+      }
+    }
+  }
+
   # 5. ショートカット（デスクトップとスタートメニュー）
   $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
   $sh = New-Object -ComObject WScript.Shell
@@ -111,13 +132,17 @@ try {
   foreach ($dir in $targets) {
     if (-not $dir -or -not (Test-Path $dir)) { continue }
     $lnk = $sh.CreateShortcut((Join-Path $dir 'ylog.lnk'))
-    if ($wt) {
+    if ($wezGui) {
+      $lnk.TargetPath = $wezGui.FullName
+      $lnk.Arguments = "start --cwd `"$env:USERPROFILE`" -- cmd /c `"$bin\ylog.cmd`""
+    } elseif ($wt) {
       $lnk.TargetPath = $wt.Source
       $lnk.Arguments = "cmd /c `"$bin\ylog.cmd`""
     } else {
       $lnk.TargetPath = "$env:SystemRoot\System32\cmd.exe"
       $lnk.Arguments = "/c `"$bin\ylog.cmd`""
     }
+    $lnk.IconLocation = "$app\assets\ylog.ico"
     $lnk.WorkingDirectory = $env:USERPROFILE
     $lnk.Description = 'ylog（構造化ジャーナリング）'
     $lnk.Save()

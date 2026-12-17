@@ -294,7 +294,16 @@ function M.heading(d)
   local n = 0
   for i, l in ipairs(rows) do if l == target then n = i end end
   local text = (api.nvim_buf_get_lines(0, target - 1, target, false)[1] or ''):gsub('^%s*#+%s*', '')
-  if text == '' then text = '（名前なし）' end
+  if text == '' then
+    -- 名前の無い見出し: 本文の冒頭 40 文字（ファイルには書かない）
+    local body = {}
+    local all = api.nvim_buf_get_lines(0, target, math.min(target + 30, api.nvim_buf_line_count(0)), false)
+    for _, l in ipairs(all) do
+      if l:match('^%s*#+%s') or l:match('^%s*#+$') then break end
+      body[#body + 1] = l
+    end
+    text = require('ordoch.core.text').title(body, 40)
+  end
   api.nvim_echo({ { ('見出し %d/%d  %s'):format(n, #rows, text), 'OrdochHelp' } }, false, {})
 end
 

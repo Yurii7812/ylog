@@ -86,6 +86,18 @@ local function menu(name, header, items, opts)
       heads[#heads + 1] = true
     end
     lines[#lines + 1] = ''
+    if opts.full_desc and items[idx] and items[idx].desc then
+      -- Q&A など: 選んだ項目の説明（答え）を、一覧の上に全部出す（小さな画面でも見える）
+      local room = math.max(width - 8, 10)
+      local cur = ''
+      local function flush() if cur ~= '' then lines[#lines + 1] = '  ' .. cur; cur = '' end end
+      for _, ch in ipairs(vim.fn.split((items[idx].desc:gsub('\n', ' ')), '\\zs')) do
+        if vim.fn.strdisplaywidth(cur .. ch) > room then flush() end
+        cur = cur .. ch
+      end
+      flush()
+      lines[#lines + 1] = '  ' .. string.rep('─', math.min(width - 4, 60))
+    end
     local label_w = 0
     for _, it in ipairs(items) do label_w = math.max(label_w, vim.fn.strdisplaywidth(it.text)) end
     local marks = {}
@@ -103,7 +115,7 @@ local function menu(name, header, items, opts)
       marks[#lines] = { s = 2 + #num, e = 2 + #num + #it.text, right = right }
     end
     -- 選んでいる項目の説明は1行だけ。全文は ? で右に出す
-    local desc = items[idx] and items[idx].desc
+    local desc = (not opts.full_desc) and items[idx] and items[idx].desc
     local desc_first
     desc_chunks = 1
     if desc and desc ~= '' then
@@ -216,74 +228,6 @@ local function menu(name, header, items, opts)
   return buf, function() return idx end
 end
 M.menu = menu
-
----------------------------------------------------------------------------
--- 初回の画面（初めての起動だけ）
----------------------------------------------------------------------------
-local ART = {
-  ' ██████╗ ██████╗ ██████╗  ██████╗  ██████╗██╗  ██╗',
-  '██╔═══██╗██╔══██╗██╔══██╗██╔═══██╗██╔════╝██║  ██║',
-  '██║   ██║██████╔╝██║  ██║██║   ██║██║     ███████║',
-  '██║   ██║██╔══██╗██║  ██║██║   ██║██║     ██╔══██║',
-  '╚██████╔╝██║  ██║██████╔╝╚██████╔╝╚██████╗██║  ██║',
-  ' ╚═════╝ ╚═╝  ╚═╝╚═════╝  ╚═════╝  ╚═════╝╚═╝  ╚═╝',
-}
-
---- 画面の大きさに合わせた文字（入らなければ小さな形にする）
-function M.art(width, height)
-  local w = vim.fn.strdisplaywidth(ART[1])
-  if false and width >= w + 2 and height >= #ART + 6 then return ART end
-  local spaced = 'y l o g'
-  if width >= #spaced + 2 then return { spaced } end
-  return { brand.name }
-end
-
-function M.welcome(on_enter)
-  local buf = api.nvim_create_buf(false, true)
-  vim.bo[buf].bufhidden = 'wipe'
-  api.nvim_set_current_buf(buf)
-  vim.wo.wrap = false
-  local function draw()
-    if not api.nvim_buf_is_valid(buf) then return end
-    local width, height = api.nvim_win_get_width(0), api.nvim_win_get_height(0)
-    local art = M.art(width, height)
-    local block = { unpack(art) }
-    block[#block + 1] = ''
-    block[#block + 1] = brand.motto
-    block[#block + 1] = ''
-    block[#block + 1] = ''
-    block[#block + 1] = L('Enter で始める', 'Press Enter to begin')
-    local top = math.max(math.floor((height - #block) / 2), 0)
-    local lines = {}
-    for _ = 1, top do lines[#lines + 1] = '' end
-    local first = #lines
-    for _, l in ipairs(block) do
-      local pad = math.max(math.floor((width - vim.fn.strdisplaywidth(l)) / 2), 0)
-      lines[#lines + 1] = string.rep(' ', pad) .. l
-    end
-    vim.bo[buf].modifiable = true
-    api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-    vim.bo[buf].modifiable = false
-    api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-    for i = 1, #art do
-      api.nvim_buf_set_extmark(buf, ns, first + i - 1, 0, { end_col = #lines[first + i], hl_group = 'OrdochMark1' })
-    end
-    api.nvim_buf_set_extmark(buf, ns, #lines - 1, 0, { end_col = #lines[#lines], hl_group = 'OrdochHelp' })
-  end
-  vim.b[buf].ordoch_help = { n = { 'Enter 始める', ':q 終わる' } }
-  local nav = require('ordoch.nvim.nav')
-  nav.hide_cursor()
-  local g = api.nvim_create_augroup('ordoch.welcome', { clear = true })
-  api.nvim_create_autocmd('VimResized', { group = g, buffer = buf, callback = function() vim.schedule(draw) end })
-  vim.keymap.set('n', '<CR>', function()
-    pcall(api.nvim_del_augroup_by_id, g)
-    nav.show_cursor()
-    on_enter()
-  end, { buffer = buf, nowait = true })
-  draw()
-  help.update()
-  return buf
-end
 
 ---------------------------------------------------------------------------
 -- 文字の大きさ
@@ -443,6 +387,11 @@ function M.settings(select)
       desc = L('ノートを失わないための、同期とは別の控えです。消したノート・前の版・ノート全体の控えから戻せます。同期を使っていなくても動きます。Enter で詳しい画面へ。',
         'Copies kept apart from sync, so nothing is lost. Restore deleted notes, older versions, or the whole folder. Works without sync. Enter for details.'),
       action = function() M.backup_screen() end },
+    { text = 'Q&A', right = L('困った時', 'when stuck'),
+      short = L('「あれ、どうするんだっけ」を場面から引けます。', 'Look up "how do I...?" by situation.'),
+      desc = L('「終わりたい」「画像を貼りたい」「AI に使わせたい」など、困った場面から操作を引けます。質問を選ぶと、答えが出ます。',
+        'Look up what to do by situation: quitting, pasting images, letting an AI use your notes... Pick a question to see the answer.'),
+      action = function() M.qa_screen() end },
     { text = L('設定マニュアル', 'Setup manual'),
       desc = L('同期（共有クラウド）や MCP（AI とつなぐ）の設定の手順です。必要なサイトを開く項目もあります。パソコンを起動していなくても AI に読ませる方法も載せています。',
         'Steps for sync (shared cloud) and MCP (connecting AIs), with items that open the sites you need. Also covers letting an AI read your notes while the computer is off.'),
@@ -467,9 +416,10 @@ function M.settings(select)
   })
 end
 
-local function sub(name, header, items, select)
+local function sub(name, header, items, select, extra)
   remember_place()
   menu('sub/' .. name, header, items, {
+    full_desc = extra and extra.full_desc,
     select = select,
     help = SUB_HELP,
     keys = {
@@ -506,6 +456,11 @@ end
 function M.tutorial_screen(select)
   local tut = require('ordoch.nvim.tutorial')
   sub('tutorial', { T('チュートリアル'), tut.status_text() }, tut.screen_items(), select)
+end
+
+function M.qa_screen(select)
+  local qa = require('ordoch.nvim.qa')
+  sub('qa', { 'Q&A', T('困った時のよくある質問') }, qa.screen_items(), select, { full_desc = true })
 end
 
 --- 二重起動のとき: 知らせるだけの画面。どのキーでも終わる

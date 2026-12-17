@@ -126,20 +126,34 @@ end
 local function setup_vault()
   local app = require('ordoch.nvim.app')
   local cur = vim.fn.fnamemodify(S and S.real_vault or app.vault or settings.get('vault'), ':~')
+  local function choose(p)
+    local ok, err = app.switch_vault(p)
+    if not ok then vim.notify(err, vim.log.levels.WARN); return M.show() end
+    if S then S.real_vault = app.vault end
+    M.next()
+  end
   return {
     { text = L('このフォルダを使う', 'Use this folder'), right = cur,
-      desc = L('ノート（Markdown のファイル）を置くフォルダです。ふつうはこのままで大丈夫です。中のファイルはほかのエディタでもそのまま開けます。',
-        'Your notes (Markdown files) live in this folder. The default is fine for most people. Other editors can open the files as they are.'),
+      desc = L('ノート（Markdown のファイル）を置くフォルダです。ふつうはこのままで大丈夫です。無ければ作ります。中のファイルはほかのエディタでもそのまま開けます。',
+        'Your notes (Markdown files) live in this folder. The default is fine for most people; it is created if missing. Other editors can open the files as they are.'),
       action = function() M.next() end },
-    { text = L('ほかのフォルダにする', 'Choose another folder'),
+    { text = L('名前を決めて、新しく作る', 'Name a new folder'),
+      desc = L('Enter でフォルダの名前を打ちます（例: my-notes → ホームの下に作ります）。「/」や「~」で始まる場所も指定できます。すでにあるフォルダなら、それを使います。',
+        'Enter to type a name (e.g. my-notes: created under your home folder). A path starting with / or ~ also works. An existing folder is used as it is.'),
+      action = function()
+        vim.ui.input({ prompt = L('フォルダの名前: ', 'Folder name: '), default = 'ylog-notes' }, function(p)
+          p = p and vim.trim(p) or ''
+          if p == '' then return M.show() end
+          if not p:find('^[/~]') then p = '~/' .. p end
+          choose(p)
+        end)
+      end },
+    { text = L('ほかの場所を指定する', 'Choose another location'),
       desc = L('Enter でフォルダの場所を打ちます（無ければ作ります）。', 'Enter to type a folder path (created if missing).'),
       action = function()
         vim.ui.input({ prompt = L('ノートの置き場: ', 'Notes folder: '), default = cur, completion = 'dir' }, function(p)
           if not p or vim.trim(p) == '' then return M.show() end
-          local ok, err = app.switch_vault(vim.trim(p))
-          if not ok then vim.notify(err, vim.log.levels.WARN); return M.show() end
-          if S then S.real_vault = app.vault end
-          M.next()
+          choose(vim.trim(p))
         end)
       end },
   }
@@ -147,13 +161,13 @@ end
 
 local function setup_later(open_screen, what)
   return {
-    { text = L('あとで（今は使わない）', 'Later (not now)'),
-      desc = L('使わなくても ylog はふつうに使えます。gh の設定からいつでも始められます。', 'ylog works fine without it. You can set it up any time from gh (settings).'),
-      action = function() M.next() end },
     { text = L('今、設定する', 'Set it up now'),
       desc = L('設定の画面を開きます。終わったら q で閉じると、ここに戻ります。', 'Opens the settings screen. Close it with q to come back here.'),
       action = function() require('ordoch.nvim.start')[open_screen]() end },
-    { text = L('次へ', 'Next'), action = function() M.next() end },
+    { text = L('設定した（次へ）', 'Done (next)'), action = function() M.next() end },
+    { text = L('あとで（今は使わない）', 'Later (not now)'),
+      desc = L('使わなくても ylog はふつうに使えます。gh の設定からいつでも始められます。', 'ylog works fine without it. You can set it up any time from gh (settings).'),
+      action = function() M.next() end },
     what,
   }
 end
@@ -163,7 +177,7 @@ local CH = {} -- 章の名前（復習で選ぶ）
 local steps = {
   -- 初期設定 ---------------------------------------------------------------
   { ch = 1, kind = 'setup', title = 'Language / 言語', items = setup_lang,
-    ja = '画面の言葉を選んでください。', en = 'Choose the language of the screens.' },
+    ja = 'あなたの言語を選択してください。\nSelect your language.', en = 'あなたの言語を選択してください。\nSelect your language.' },
   { ch = 1, kind = 'setup', title = { '文字の大きさ', 'Text size' }, items = setup_font,
     ja = '読みやすい文字の大きさにします。', en = 'Make the text comfortable to read.' },
   { ch = 1, kind = 'setup', title = { 'ノートの置き場', 'Notes folder' }, items = setup_vault,
