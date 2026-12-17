@@ -648,6 +648,7 @@ local function keys()
   map('n', '<Esc>', function()
     if not require('ordoch.nvim.search').escape() then vim.cmd('nohlsearch') end
   end, { desc = '戻る' })
+  map('n', 'gz', function() require('ordoch.nvim.linestamps').toggle() end, { desc = '行の時刻を出す・隠す' })
   map('n', 'gC', function() local l = api.nvim_win_get_cursor(0)[1]; M.toggle_checkbox(l, l) end, { desc = 'チェックボックス' })
   map('x', 'gC', function()
     local a, b = vim.fn.line('v'), vim.fn.line('.')

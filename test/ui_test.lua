@@ -553,7 +553,7 @@ local function diaries(n)
   return files
 end
 
-case('行ごとの時刻: 本文は汚さず、別の記録に初回の時刻を持つ・書き換えても初回は変わらない・設定で右端に出る', function()
+case('行ごとの時刻: 本文は汚さず、別の記録に初回の時刻を持つ・書き換えても初回は変わらない・設定と gz で行の先頭に出る', function()
   local s = S.start({ cols = 70, rows = 20, files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 話', '', '最初の文。' } },
     settings = { line_times = true } })
   local function rec()
@@ -569,8 +569,17 @@ case('行ごとの時刻: 本文は汚さず、別の記録に初回の時刻を
   s:keys('<Esc>', 100)
   vim.wait(1500)
   local shown = false
-  for _, l in ipairs(s:screen()) do if l:find('最初の文') and l:find('%d%d:%d%d') then shown = true end end
-  t.ok(shown, '設定がオンなら行の右端に時刻が出る: ' .. table.concat(s:screen(), '|'))
+  for _, l in ipairs(s:screen()) do if l:find('^%d%d:%d%d 最初の文') then shown = true end end
+  t.ok(shown, '設定がオンなら行の先頭に時刻が出る: ' .. table.concat(s:screen(), '|'))
+  s:keys('gz', 500)
+  local hidden = true
+  for _, l in ipairs(s:screen()) do if l:find('%d%d:%d%d 最初の文') then hidden = false end end
+  t.ok(hidden, 'gz で隠れる')
+  s:keys('gz', 500)
+  shown = false
+  for _, l in ipairs(s:screen()) do if l:find('^%d%d:%d%d 最初の文') then shown = true end end
+  t.ok(shown, 'もう一度 gz で出る')
+  t.eq(s:file('2026-11-01.md')[8], '最初の文。（追記）', '本文はそのまま')
   s:stop()
 end)
 

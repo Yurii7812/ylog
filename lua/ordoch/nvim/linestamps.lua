@@ -1,5 +1,6 @@
 -- 行ごとの時刻の保存と表示（仕様 10）。計算は linestamps_core.lua。
--- 記録は .ordoch/lines/<ノート>.json。本文には何も足さない。表示は設定 line_times（既定は出さない）。
+-- 記録は .ordoch/lines/<ノート>.json。本文には何も足さない。表示は設定 line_times（既定は出さない）・gz で切り替え。
+-- 出し方は行の先頭（12:12 文章）。
 local core = require('ordoch.nvim.linestamps_core')
 local fs = require('ordoch.nvim.fs')
 local M = {}
@@ -29,15 +30,28 @@ function M.record(file, lines)
   pcall(fs.write, p, { vim.json.encode(entries) })
 end
 
+--- gz: 行の時刻を出す・隠す（設定 line_times と同じ）
+function M.toggle()
+  local st = require('ordoch.nvim.settings')
+  local on = not st.get('line_times')
+  st.set('line_times', on)
+  for _, b in ipairs(api.nvim_list_bufs()) do
+    if api.nvim_buf_is_loaded(b) then M.refresh(b) end
+  end
+  vim.notify(on and require('ordoch.nvim.i18n').t('行の時刻を出します') or require('ordoch.nvim.i18n').t('行の時刻を隠します'))
+end
+
 --- 画面に出す（設定 line_times が true の時だけ）
 function M.refresh(buf)
   if not api.nvim_buf_is_valid(buf) then return end
   api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   if not require('ordoch.nvim.settings').get('line_times') then return end
   local function put(row, e)
-    if e and e.c then
+    local text = api.nvim_buf_get_lines(buf, row - 1, row, false)[1]
+    -- 行の先頭に、見えるだけの文字として時刻を出す（本文には入らない）。空の行には出さない
+    if e and e.c and text and text:match('%S') then
       pcall(api.nvim_buf_set_extmark, buf, ns, row - 1, 0,
-        { virt_text = { { e.c:sub(12, 16), 'Comment' } }, virt_text_pos = 'right_align' })
+        { virt_text = { { e.c:sub(12, 16) .. ' ', 'Comment' } }, virt_text_pos = 'inline' })
     end
   end
   local go = require('ordoch.nvim.go')
