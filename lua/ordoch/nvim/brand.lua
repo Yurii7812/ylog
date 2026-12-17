@@ -2,7 +2,7 @@
 -- 2026-12-16 から表の名前は ylog（コマンド ylog）。設定・データの置き場は互換のため ordoch のまま。
 -- 正式名称 ylog（Ordo ab Chao）。2026-12-15 tsuzuri から改名。
 local M = {
-  name = 'Ylog',          -- 画面に出す名前
+  name = 'ylog',          -- 画面に出す名前
   motto = 'Ordo ab Chao',     -- 名前の由来（初回の画面に出す）
   command = 'ylog',            -- 起動コマンド
   appname = 'ordoch',         -- 設定・データの置き場の名前（~/.config/ordoch など）

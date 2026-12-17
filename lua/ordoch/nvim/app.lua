@@ -161,8 +161,41 @@ function M.open_today()
 end
 
 -- gj: 今日の日記の最後で書き始める
+--- 今日の日記の一番下の書き始める所（空き行）にいて、もう一度 Ctrl+J を押した時、新しい ## を作って書き始める
+function M.journal_new_block()
+  local buf = api.nvim_get_current_buf()
+  local go = require('ordoch.nvim.go')
+  if not go.state[buf] then return false end
+  local file = journal.find(fs, M.vault, today())
+  local row = api.nvim_win_get_cursor(0)[1]
+  for _, sg in ipairs(go.segments(buf)) do
+    if sg.file == file and row == sg.last then
+      local lines = api.nvim_buf_get_lines(buf, sg.first - 1, sg.last, false)
+      local nb = #lines
+      while nb > 1 and not lines[nb]:match('%S') do nb = nb - 1 end
+      -- 題の行しか無い日、または最後がもう空の区切り・見出しの日には作らない（空の区切りを重ねない）
+      if nb <= 1 or lines[nb]:match('^#+%s*$') or lines[nb]:match('^#+%s') then return false end
+      local top = sg.first - 1 + nb
+      api.nvim_buf_set_lines(buf, top, sg.last, false, { '', '##', '', '' })
+      pcall(api.nvim_win_set_cursor, 0, { top + 4, 0 })
+      vim.cmd('startinsert!')
+      return true
+    end
+  end
+  return false
+end
+
+local armed_buf = nil
+
+--- Ctrl+J: 今日の日記へ。すでに今日の日記の一番下で書いていたなら、新しい ## で書き始める
+function M.journal_twice()
+  if armed_buf and armed_buf == api.nvim_get_current_buf() and M.journal_new_block() then return end
+  M.journal()
+end
+
 function M.journal()
   local buf = M.open_today()
+  armed_buf = buf
   M.blank_gap(buf)
   vim.cmd('startinsert!')
 end
@@ -562,7 +595,7 @@ local function keys()
   map({ 'n', 'x' }, '<Down>', 'gj')
   map({ 'n', 'x' }, '<Up>', 'gk')
   map('n', 'gj', M.journal, { desc = '今日の日記' })
-  map({ 'n', 'i' }, '<C-j>', M.journal, { desc = '今日の日記（gj と同じ）' })
+  map({ 'n', 'i' }, '<C-j>', M.journal_twice, { desc = '今日の日記（gj と同じ）。下で もう一度 = 新しい ##' })
   map('n', 'ga', M.rename_here, { desc = 'カーソル位置の名前を変える' })
   -- Ctrl+K / Ctrl+L はノーマルでもインサートでも。押した時のモードのまま（2026-12-15 利用者）
   map({ 'n', 'i' }, '<C-k>', function() M.separator(2, false) end, { desc = '区切り' })

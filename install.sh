@@ -108,7 +108,7 @@ if [ "$(uname -s)" = "Linux" ]; then
   cat > "$appdir/ylog.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Ylog
+Name=ylog
 GenericName=Structured journaling
 Comment=Neovim で書く構造化ジャーナリング
 Exec="$bindir/ylog"
