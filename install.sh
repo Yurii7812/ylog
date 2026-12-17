@@ -3,29 +3,51 @@
 #   curl -fsSL https://raw.githubusercontent.com/Yurii7812/ylog/main/install.sh | sh
 #
 # すること:
-#   ・動作確認した版の Neovim を ~/.local/share/ordoch/nvim/ に置く（root・apt 不要。普段の Neovim と設定には混ざらない）
+#   ・Linux と macOS（Intel / Apple Silicon）に対応。Windows は install.ps1
+#   ・動作確認した版の Neovim を ~/.local/share/ordoch/nvim/ に置く（root・apt・brew 不要。普段の Neovim と設定には混ざらない）
 #   ・ORDOCH 本体を ~/.local/share/ordoch/app/ に置く
 #   ・アイコン用のフォント（Symbols Nerd Font）を ~/.local/share/fonts/ に置く
-#   ・~/.local/bin/ordoch を置く。PATH が通っていなければ ~/.profile に足す
+#   ・~/.local/bin/ylog を置く。PATH が通っていなければ ~/.profile（macOS は ~/.zprofile も）に足す
+#   ・デスクトップに「ylog」のショートカットを作る（Linux は ylog.desktop、macOS は ylog.command）
 #   ・前の名前（tsuzuri）で入れていれば、tsuzuri と打っても ORDOCH が始まるようにする
 # もう一度動かすと更新する。ノートには触らない（前の名前の設定・ノートは起動した時にそのまま引き継ぐ）。
 set -eu
 
 NVIM_VERSION=v0.12.7
-NVIM_SHA256_X86_64=bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12
+# 配布物の sha256（この版に固定。公式のリリースの digest）
+sha_for() {
+  case "$1" in
+    nvim-linux-x86_64.tar.gz) echo bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12 ;;
+    nvim-linux-arm64.tar.gz) echo 30a7b798b35426f6d3197c6b780f6f3860125c14f8cc12d10df1d43e60aee4eb ;;
+    nvim-macos-arm64.tar.gz) echo 465d836c7a5bf950f026c4f2debc4764f5699a26e56f431da098bcbbfeab2c70 ;;
+    nvim-macos-x86_64.tar.gz) echo 1a50e1483158dd5a12e7ebdbdef194848950e25589e948ddfa00ec02fd49c7b5 ;;
+  esac
+}
 REPO=Yurii7812/ylog
 BRANCH=main
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'ordoch: %s\n' "$*" >&2; exit 1; }
 
-[ "$(uname -s)" = Linux ] || die "今は Linux だけに対応しています。"
+os=$(uname -s)
+case "$os" in
+  Linux) nvos=linux ;;
+  Darwin) nvos=macos ;;
+  *) die "この OS（$os）には対応していません。Windows は install.ps1 を使ってください。" ;;
+esac
 case "$(uname -m)" in
   x86_64 | amd64) arch=x86_64 ;;
   aarch64 | arm64) arch=arm64 ;;
   *) die "この CPU（$(uname -m)）には対応していません。" ;;
 esac
-for c in curl tar sha256sum; do command -v "$c" >/dev/null 2>&1 || die "$c が必要です。"; done
+for c in curl tar; do command -v "$c" >/dev/null 2>&1 || die "$c が必要です。"; done
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256() { sha256sum "$1" | cut -d' ' -f1; }
+elif command -v shasum >/dev/null 2>&1; then
+  sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
+else
+  die "sha256sum か shasum が必要です。"
+fi
 
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 base=$data/ordoch
@@ -45,16 +67,11 @@ if [ -x "$nvim_dir/bin/nvim" ]; then
   say "Neovim $NVIM_VERSION はもう入っています。"
 else
   say "Neovim $NVIM_VERSION を入れています…"
-  tarball=nvim-linux-$arch.tar.gz
+  tarball=nvim-$nvos-$arch.tar.gz
   url=https://github.com/neovim/neovim/releases/download/$NVIM_VERSION
   curl -fsSL "$url/$tarball" -o "$tmp/$tarball"
-  if [ "$arch" = x86_64 ]; then
-    want=$NVIM_SHA256_X86_64
-  else
-    curl -fsSL "$url/shasum.txt" -o "$tmp/shasum.txt"
-    want=$(grep " $tarball\$" "$tmp/shasum.txt" | cut -d' ' -f1)
-  fi
-  got=$(sha256sum "$tmp/$tarball" | cut -d' ' -f1)
+  want=$(sha_for "$tarball")
+  got=$(sha256 "$tmp/$tarball")
   [ -n "$want" ] && [ "$got" = "$want" ] || die "Neovim のファイルが壊れています（sha256 が合いません）。"
   mkdir -p "$tmp/nvim"
   tar -xzf "$tmp/$tarball" -C "$tmp/nvim" --strip-components=1
@@ -78,14 +95,14 @@ mv "$tmp/app" "$base/app"
 rm -rf "$base/app.old"
 
 # 3. アイコン用のフォント
-fontdir=$data/fonts
+if [ "$os" = Darwin ]; then fontdir=$HOME/Library/Fonts; else fontdir=$data/fonts; fi
 if ls "$fontdir"/SymbolsNerdFont*.ttf >/dev/null 2>&1; then
   say "アイコン用のフォントはもう入っています。"
 else
   say "アイコン用のフォントを入れています…"
-  mkdir -p "$fontdir"
+  mkdir -p "$fontdir" "$tmp/sym"
   if curl -fsSL https://github.com/ryanoasis/nerd-fonts/releases/latest/download/NerdFontsSymbolsOnly.tar.xz -o "$tmp/sym.tar.xz" \
-    && tar -xJf "$tmp/sym.tar.xz" -C "$fontdir" --wildcards 'SymbolsNerdFont*.ttf' 2>/dev/null; then
+    && tar -xJf "$tmp/sym.tar.xz" -C "$tmp/sym" 2>/dev/null && cp "$tmp"/sym/SymbolsNerdFont*.ttf "$fontdir"/ 2>/dev/null; then
     command -v fc-cache >/dev/null 2>&1 && fc-cache -f "$fontdir" >/dev/null 2>&1 || true
   else
     say "（フォントを入れられませんでした。アイコンが □ に見えるときは、Nerd Font を入れてください）"
@@ -101,8 +118,10 @@ ln -sf "$base/app/bin/ylog-mcp" "$bindir/ylog-mcp"
 if [ -L "$bindir/tsuzuri" ]; then
   ln -sf "$base/app/bin/tsuzuri" "$bindir/tsuzuri"
 fi
-# アプリの一覧・検索（KRunner・GNOME のアクティビティなど）から開けるように（Linux のみ）
-if [ "$(uname -s)" = "Linux" ]; then
+# アプリの一覧・検索から開けるように、デスクトップにもショートカットを作る
+desktop=$HOME/Desktop
+if [ "$os" = Linux ]; then
+  command -v xdg-user-dir >/dev/null 2>&1 && desktop=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")
   appdir=${XDG_DATA_HOME:-$HOME/.local/share}/applications
   mkdir -p "$appdir"
   cat > "$appdir/ylog.desktop" <<DESKTOP
@@ -117,6 +136,16 @@ Categories=Utility;TextEditor;
 Keywords=journal;note;ylog;yurii-log;ordoch;日記;ノート;
 StartupNotify=false
 DESKTOP
+  if [ -d "$desktop" ]; then
+    cp "$appdir/ylog.desktop" "$desktop/ylog.desktop"
+    chmod +x "$desktop/ylog.desktop"
+    command -v gio >/dev/null 2>&1 && gio set "$desktop/ylog.desktop" metadata::trusted true >/dev/null 2>&1 || true
+  fi
+else
+  # macOS: ダブルクリックでターミナルが開いて始まる
+  mkdir -p "$desktop"
+  printf '#!/bin/sh\nexec "%s/ylog"\n' "$bindir" > "$desktop/ylog.command"
+  chmod +x "$desktop/ylog.command"
 fi
 case ":$PATH:" in
   *":$bindir:"*) path_ok=1 ;;
@@ -124,8 +153,8 @@ case ":$PATH:" in
 esac
 if [ "$path_ok" = 0 ]; then
   line='export PATH="$HOME/.local/bin:$PATH"'
-  for rc in "$HOME/.profile" "$HOME/.bashrc"; do
-    if [ -f "$rc" ] || [ "$rc" = "$HOME/.profile" ]; then
+  for rc in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.zprofile" "$HOME/.zshrc"; do
+    if [ -f "$rc" ] || [ "$rc" = "$HOME/.profile" ] || { [ "$os" = Darwin ] && [ "$rc" = "$HOME/.zprofile" ]; }; then
       grep -qF "$line" "$rc" 2>/dev/null || printf '\n# ordoch\n%s\n' "$line" >> "$rc"
     fi
   done
@@ -138,4 +167,5 @@ if [ "$path_ok" = 1 ]; then
 else
   say "  ターミナルを開き直してから、ylog と打つと始まります（ordoch でも同じです）。"
 fi
+say "  デスクトップの「ylog」からも始められます。"
 say "  初めての起動ではチュートリアルが始まります。"

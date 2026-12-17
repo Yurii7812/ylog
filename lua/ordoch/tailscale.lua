@@ -61,6 +61,9 @@ end
 
 --- 入れる（公式の配布物）。done(ok, message)
 function M.install(done)
+  if require('ordoch.nvim.platform').name ~= 'linux' then
+    return done(false, 'macOS・Windows では、Tailscale のアプリを入れてください（https://tailscale.com/download）。または ngrok を使えます')
+  end
   local machine = uv.os_uname().machine or ''
   local arch = machine:match('aarch64') and 'arm64' or 'amd64'
   vim.fn.mkdir(dir(), 'p')

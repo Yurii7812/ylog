@@ -1340,7 +1340,7 @@ case('MCP: 基本は5項目を独立に入り切り・詳細設定の画面・�
   s:eval('require("ordoch.nvim.start").mcp_screen()')
   vim.wait(500)
   t.ok(row_of(s, '● 読み取り') and row_of(s, '書き足し') and row_of(s, '書き') and row_of(s, 'リンク・リプライ') and row_of(s, 'タグ・グル'), '基本の5項目')
-  t.ok(row_of(s, '● 書き足し') and row_of(s, '○ 書き') and row_of(s, '● リンク・リプライ'), '昔の journal 設定は 書き足し・関係 が入った形で読める')
+  t.ok(row_of(s, '● 書き足し') and row_of(s, '○ 書き') and row_of(s, '○ リンク・リプライ'), '昔の journal 設定は 書き足しだけが入り、リンク・リプライやタグ・グループは切れた形で読める')
   s:eval('require("ordoch.nvim.mcp").policy().basic.rewrite')
   s:eval('require("ordoch.nvim.start").mcp_detail_screen()')
   vim.wait(500)

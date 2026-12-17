@@ -1,3 +1,13 @@
 #!/bin/sh
 # 前の名前。ordoch を起動する（名前を変える前に覚えた人のため）
-exec "$(dirname "$(readlink -f "$0")")/ordoch" "$@"
+# 自分の本当の場所（macOS の古い版には readlink -f が無いので、自分でたどる）
+resolve_self() {
+  p=$1
+  while [ -L "$p" ]; do
+    d=$(cd "$(dirname "$p")" && pwd)
+    l=$(readlink "$p")
+    case $l in /*) p=$l ;; *) p=$d/$l ;; esac
+  done
+  printf '%s/%s\n' "$(cd "$(dirname "$p")" && pwd)" "$(basename "$p")"
+}
+exec "$(dirname "$(resolve_self "$0")")/ordoch" "$@"

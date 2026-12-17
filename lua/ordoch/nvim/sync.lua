@@ -186,7 +186,7 @@ end
 -- rclone
 ---------------------------------------------------------------------------
 function M.rclone_bin()
-  local own = vim.fn.stdpath('data') .. '/rclone/rclone'
+  local own = vim.fn.stdpath('data') .. '/rclone/' .. require('ordoch.nvim.platform').exe('rclone')
   if vim.fn.executable(own) == 1 then return own end
   if vim.fn.executable('rclone') == 1 then return 'rclone' end
   return nil
@@ -474,25 +474,34 @@ end
 
 --- rclone を ylog の置き場に入れる（公式の配布物。コマンドを打たずに済むように）
 local function install_rclone(reopen)
-  local arch = (vim.uv.os_uname().machine or ''):match('aarch64') and 'arm64' or 'amd64'
+  local pf = require('ordoch.nvim.platform')
   local dir = vim.fn.stdpath('data') .. '/rclone'
   vim.fn.mkdir(dir, 'p')
   local zip = dir .. '/rclone.zip'
-  local url = 'https://downloads.rclone.org/rclone-current-linux-' .. arch .. '.zip'
+  local osname = pf.name == 'darwin' and 'osx' or pf.name
+  local url = 'https://downloads.rclone.org/rclone-current-' .. osname .. '-' .. pf.arch() .. '.zip'
   vim.notify(L('rclone を取ってきています…', 'Downloading rclone…'))
   vim.system({ 'curl', '-fsSL', '-o', zip, url }, {}, function(r)
     if r.code ~= 0 then
       vim.schedule(function() vim.notify(L('取ってこられませんでした（ネットにつながっていますか）', 'Download failed (are you online?)'), vim.log.levels.WARN); reopen() end)
       return
     end
-    vim.system({ 'unzip', '-o', '-j', zip, '*/rclone', '-d', dir }, {}, function(u)
+    local function unpacked(u)
       vim.schedule(function()
         os.remove(zip)
-        if u.code ~= 0 then vim.notify(L('展開できませんでした（unzip が要ります）', 'Could not unpack (unzip needed)'), vim.log.levels.WARN)
-        else uv.fs_chmod(dir .. '/rclone', 493); vim.notify(L('rclone を入れました', 'rclone installed')) end
+        local exe = dir .. '/' .. pf.exe('rclone')
+        if pf.is_windows then
+          -- tar.exe は中のフォルダごと開くので、rclone.exe だけを取り出す
+          local found = vim.fn.glob(dir .. '/*/rclone.exe', true, true)[1]
+          if found then vim.uv.fs_rename(found, exe) end
+        end
+        if u.code ~= 0 or vim.fn.filereadable(exe) == 0 then vim.notify(L('展開できませんでした', 'Could not unpack'), vim.log.levels.WARN)
+        else pf.chmod_x(exe); vim.notify(L('rclone を入れました', 'rclone installed')) end
         reopen()
       end)
-    end)
+    end
+    if pf.is_windows then vim.system({ 'tar', '-xf', zip, '-C', dir }, {}, unpacked)
+    else vim.system({ 'unzip', '-o', '-j', zip, '*/rclone', '-d', dir }, {}, unpacked) end
   end)
 end
 

@@ -4,7 +4,17 @@
 #   ordoch-mcp --http    このパソコンの中の HTTP（ORDOCH が起動している間、ORDOCH が動かす）
 #   ordoch-mcp --check   つながるか確かめる
 set -e
-self=$(readlink -f "$0")
+# 自分の本当の場所（macOS の古い版には readlink -f が無いので、自分でたどる）
+resolve_self() {
+  p=$1
+  while [ -L "$p" ]; do
+    d=$(cd "$(dirname "$p")" && pwd)
+    l=$(readlink "$p")
+    case $l in /*) p=$l ;; *) p=$d/$l ;; esac
+  done
+  printf '%s/%s\n' "$(cd "$(dirname "$p")" && pwd)" "$(basename "$p")"
+}
+self=$(resolve_self "$0")
 root=$(dirname "$(dirname "$self")")
 NVIM_VERSION=v0.12.7
 data=${XDG_DATA_HOME:-$HOME/.local/share}

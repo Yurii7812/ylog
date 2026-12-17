@@ -48,8 +48,7 @@ function M.policy_from(c)
     if c.basic.read == nil then basic.read = true end
   else
     basic = { read = true, append = false, rewrite = false, relate = false, organize = false }
-    if c.perm == 'journal' or c.perm == 'organize' then basic.append = true; basic.relate = true end
-    if c.perm == 'organize' then basic.organize = true end
+    if c.perm == 'journal' or c.perm == 'organize' then basic.append = true end
   end
   local d = type(c.detail) == 'table' and c.detail or {}
   return { basic = basic, ops = d.ops, clients = d.clients, deny_groups = d.deny_groups, custom = type(d.custom) == 'string' and d.custom or nil }

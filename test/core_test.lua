@@ -679,6 +679,13 @@ do
   t.ok(#hist > 5 and hist[1].tool, 'MCP: 操作の履歴が残る')
 end
 
+do -- MCP の初期設定: リンク・リプライとタグ・グループの操作は、はじめから切れている
+  local d = Mcp.policy_from(nil).basic
+  t.eq({ d.read, d.append, d.rewrite, d.relate, d.organize }, { true, false, false, false, false }, 'MCP: 初期は読み取りだけ（リンク・リプライもタグ・グループも切れている）')
+  local o = Mcp.policy_from({ perm = 'organize' }).basic
+  t.eq({ o.relate, o.organize }, { false, false }, 'MCP: 昔の設定を読んでも、リンク・リプライとタグ・グループは切れたまま')
+end
+
 do -- 選んだものの集合（Space / v / V が通る規則）
   local Sel = require('ordoch.core.selection')
   local sel = Sel.new()

@@ -296,8 +296,8 @@ local steps = {
     ja = '・gn（資料）: AI の答えやコピーした文章を、クリップボードから新しいノートにして、カーソルの行の下にリンクを入れます。清書は資料ではなく、グループを作ってまとめます。\n・gp（貼る）: クリップボードの画像を attachments フォルダに保存して、その場に入れます。対応する端末（Konsole・kitty・WezTerm・Ghostty）では本文の中に画像が見えます。Enter でほかのアプリで開きます。\n・gC: 行にチェックボックスを付けます（範囲を選んでも）。',
     en = '- gn (material): turns the clipboard (an AI answer, copied text) into a new note and links it below the cursor. Final write-ups go into groups instead.\n- gp (paste): saves a clipboard image into attachments and inserts it. Supported terminals (Konsole, kitty, WezTerm, Ghostty) show it inline. Enter opens it in another app.\n- gC: adds checkboxes to lines (or a selection).' },
   { ch = 7, kind = 'page', title = { '設定と操作説明', 'Settings and hints' },
-    ja = '・gh で設定を開きます（言語・文字の大きさ・操作説明・ノートの置き場・同期・MCP・バックアップ・チュートリアル）。q で元の所に戻ります。\n・一番下の操作説明は、覚えたら「簡易表示」や「非表示」にできます。\n・? でその画面の操作を全部見られます。\n・BS で前の所へ戻ります。\n\nこれでおしまいです。gq で練習を終えて、あなたの日記で書き始めましょう。',
-    en = '- gh opens settings (language, text size, hints, notes folder, sync, MCP, backup, tutorial). q returns.\n- Once learned, switch the bottom hints to "Short" or "Off".\n- ? shows every action on the screen.\n- BS goes back.\n\nThat is all. Press gq to finish and start writing in your own journal.' },
+    ja = '・gh で設定を開きます（言語・文字の大きさ・操作説明・ノートの置き場・同期・MCP・バックアップ・チュートリアル）。q で元の所に戻ります。\n・一番下の操作説明は、覚えたら「簡易表示」や「非表示」にできます。\n・? でその画面の操作を全部見られます。\n・BS で前の所へ戻ります。\n・Ctrl+J で今日の日記の一番下へ行きます。書いている途中でもう一度 Ctrl+J を押すと、新しいブロック（##）で書き始めます。\n\nこれでおしまいです。gq で練習を終えて、あなたの日記で書き始めましょう。',
+    en = '- gh opens settings (language, text size, hints, notes folder, sync, MCP, backup, tutorial). q returns.\n- Once learned, switch the bottom hints to "Short" or "Off".\n- ? shows every action on the screen.\n- BS goes back.\n- Ctrl+J jumps to the bottom of the journal for today. Press Ctrl+J again while writing to start a new block (##).\n\nThat is all. Press gq to finish and start writing in your own journal.' },
 }
 
 CH = {

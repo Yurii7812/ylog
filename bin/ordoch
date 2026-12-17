@@ -1,6 +1,16 @@
 #!/bin/sh
 # ORDOCH を起動する。普段の Neovim とその設定・プラグインとは混ざらない専用の環境で動かす。
 set -e
+# 自分の本当の場所（macOS の古い版には readlink -f が無いので、自分でたどる）
+resolve_self() {
+  p=$1
+  while [ -L "$p" ]; do
+    d=$(cd "$(dirname "$p")" && pwd)
+    l=$(readlink "$p")
+    case $l in /*) p=$l ;; *) p=$d/$l ;; esac
+  done
+  printf '%s/%s\n' "$(cd "$(dirname "$p")" && pwd)" "$(basename "$p")"
+}
 # 更新は Neovim が壊れていても実行できるように、起動処理より先に扱う。
 if [ "${1:-}" = "--update" ]; then
   if [ "$#" -ne 1 ]; then
@@ -21,7 +31,7 @@ if [ "${1:-}" = "--update" ]; then
   sh "$installer"
   exit 0
 fi
-self=$(readlink -f "$0")
+self=$(resolve_self "$0")
 root=$(dirname "$(dirname "$self")")
 NVIM_VERSION=v0.12.7
 data=${XDG_DATA_HOME:-$HOME/.local/share}

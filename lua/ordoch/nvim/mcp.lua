@@ -77,7 +77,13 @@ function M.ask_watch()
 end
 
 local function root() return require('ordoch.nvim.app').root or vim.env.ORDOCH_ROOT end
-function M.command() return root() .. '/bin/ylog-mcp' end
+function M.command() return root() .. (require('ordoch.nvim.platform').is_windows and '/bin/ylog-mcp.cmd' or '/bin/ylog-mcp') end
+
+--- 起動する時の引数の並び（Windows の .cmd は cmd.exe を通す）
+function M.argv(...)
+  local out = require('ordoch.nvim.platform').is_windows and { 'cmd.exe', '/c', M.command() } or { M.command() }
+  return vim.list_extend(out, { ... })
+end
 
 local function secret_file(name) return vim.fn.stdpath('config') .. '/' .. name end
 
@@ -134,7 +140,7 @@ function M.start()
   M.token()
   local env = { ORDOCH_PARENT = tostring(uv.os_getpid()), ORDOCH_VAULT = require('ordoch.nvim.store').vault }
   local me
-  me = vim.system({ M.command(), '--http' }, { env = env, stdout = false, stderr = false }, function() if proc == me then proc = nil end end)
+  me = vim.system(M.argv('--http'), { env = env, stdout = false, stderr = false }, function() if proc == me then proc = nil end end)
   proc = me
 end
 
@@ -189,39 +195,43 @@ local function copy(text, what)
 end
 
 function M.client_config()
-  return vim.json.encode({ mcpServers = { ylog = { command = M.command(), args = {} } } })
+  local a = M.argv()
+  return vim.json.encode({ mcpServers = { ylog = { command = table.remove(a, 1), args = a } } })
 end
 
 function M.check(cb)
-  vim.system({ M.command(), '--check' }, { text = true, env = { ORDOCH_VAULT = require('ordoch.nvim.store').vault } }, function(r)
+  vim.system(M.argv('--check'), { text = true, env = { ORDOCH_VAULT = require('ordoch.nvim.store').vault } }, function(r)
     vim.schedule(function() cb(r.code == 0, vim.trim(r.stdout or '')) end)
   end)
 end
 
 --- ngrok を ylog の置き場に入れる（公式の配布物。パソコン全体には入れない）
 function M.ngrok_path()
-  for _, p in ipairs({ vim.fn.stdpath('data') .. '/ngrok/ngrok', vim.fn.expand('~/.local/bin/ngrok'), '/usr/local/bin/ngrok', '/usr/bin/ngrok' }) do
+  local pf = require('ordoch.nvim.platform')
+  for _, p in ipairs({ vim.fn.stdpath('data') .. '/ngrok/' .. pf.exe('ngrok'), vim.fn.expand('~/.local/bin/ngrok'), '/usr/local/bin/ngrok', '/opt/homebrew/bin/ngrok', '/usr/bin/ngrok' }) do
     if vim.fn.executable(p) == 1 then return p end
   end
 end
 
 local function install_ngrok(done)
-  local arch = (uv.os_uname().machine or ''):match('aarch64') and 'arm64' or 'amd64'
+  local pf = require('ordoch.nvim.platform')
   local dir = vim.fn.stdpath('data') .. '/ngrok'
   vim.fn.mkdir(dir, 'p')
-  local tgz = dir .. '/ngrok.tgz'
-  local url = 'https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-' .. arch .. '.tgz'
+  local ext = pf.is_windows and 'zip' or 'tgz'
+  local pack = dir .. '/ngrok.' .. ext
+  local url = 'https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-' .. pf.name .. '-' .. pf.arch() .. '.' .. ext
   vim.notify(L('ngrok を取ってきています…', 'Downloading ngrok…'))
-  vim.system({ 'curl', '-fsSL', '-o', tgz, url }, {}, function(r)
+  vim.system({ 'curl', '-fsSL', '-o', pack, url }, {}, function(r)
     if r.code ~= 0 then
       vim.schedule(function() vim.notify(L('取ってこられませんでした（ネットにつながっていますか）', 'Download failed (are you online?)'), vim.log.levels.WARN); done() end)
       return
     end
-    vim.system({ 'tar', '-xzf', tgz, '-C', dir }, {}, function(u)
+    -- tar は tgz も zip も開ける（Windows 10 以降は tar.exe が付いている）
+    vim.system({ 'tar', '-xf', pack, '-C', dir }, {}, function(u)
       vim.schedule(function()
-        os.remove(tgz)
+        os.remove(pack)
         if u.code ~= 0 then vim.notify(L('展開できませんでした', 'Could not unpack'), vim.log.levels.WARN)
-        else uv.fs_chmod(dir .. '/ngrok', 493); vim.notify(L('ngrok を入れました', 'ngrok installed')); M.start() end
+        else pf.chmod_x(dir .. '/' .. pf.exe('ngrok')); vim.notify(L('ngrok を入れました', 'ngrok installed')); M.start() end
         done()
       end)
     end)
