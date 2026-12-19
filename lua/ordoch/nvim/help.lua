@@ -205,7 +205,7 @@ end
 -- g? の分け方。項目の最初の語（キー）で、機能ごとに
 local GROUPS = {
   { '動く', { 'gj', 'Tab', 'S-Tab', ']', '[', '{', '}', '{}', 'BS', 'gg', 'G', 'Enter', 'j/k', '→', '←→' } },
-  { '書く', { 'Ctrl+K', 'Ctrl+L', 'Ctrl+J', 'ga', 'gp', 'gP', 'Ctrl+V', 'za', 'y', 'd', 'gH', 'gz', 'ge', 'gE', '書いている' } },
+  { '書く', { 'Ctrl+K', 'Ctrl+L', 'Ctrl+J', 'ga', 'gr', 'gR', 'gp', 'gP', 'Ctrl+V', 'za', 'y', 'd', 'gH', 'gz', 'ge', 'gE', '書いている' } },
   { '選ぶ・つなぐ（go）', { 'v', 'V', 'r', 'l', 't', 'T', 'M', 'X', 'R', 'Space', 'Esc', 'q', '選択' } },
   { '整理する', { 'go', 'gt', 'gT', 'gA', 'gi', 'gC', 'gm', 'gM', 'gx', 'gl', 'gL' } },
   { '探す・取り込む', { 'gs', 'gS', 'gn', 'gN', 'Ctrl+G', 'Ctrl+T' } },

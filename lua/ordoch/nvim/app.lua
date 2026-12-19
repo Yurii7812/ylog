@@ -719,6 +719,8 @@ local function keys()
   map('n', 'gz', function() render.chain_close_all(api.nvim_get_current_buf(), true) end, { desc = '連なりを全部閉じて元のブロックへ' })
   map('n', 'gZ', function() render.chain_close_all(api.nvim_get_current_buf(), true) end, { desc = '連なりを全部閉じる' })
   map('n', 'gu', function() ops.go_up() end, { desc = '上（親）へ' })
+  map('n', 'gr', function() ops.continue_pick() end, { desc = '続きを書く（続き元を選ぶ）' })
+  map('n', 'gR', function() ops.reply_today() end, { desc = 'このブロックの続きを書く' })
   map('n', 'gH', function() require('ordoch.nvim.start').display_screen() end, { desc = '表示設定' })
   map('n', 'gC', function()
     -- チェック付きの tag の行（gl・gL の [ ] で乗った所）なら済み⇔まだ。それ以外は行頭の - [ ]

@@ -711,6 +711,33 @@ function M.reply()
   })
 end
 
+--- gr: 「続き」を書く。続き元のブロックを選んで（先頭はカーソルのブロック）、今日の日記の最後に、そのリプライとして書き始める
+function M.continue_pick()
+  M.save_current()
+  local idx = store.refresh()
+  local here = M.hit_at_cursor()
+  picker.open({
+    prompt = '続き: ',
+    help = { 'Enter 続きを書く', '↑↓ 選ぶ', 'Esc やめる' },
+    items = function(q)
+      local list = unit_items(idx, q, false)
+      if here and vim.trim(q) == '' and here.kind == 'unit' then
+        for i, it in ipairs(list) do
+          local d = it.data
+          if d.kind == 'unit' and d.note.file == here.note.file and d.unit.line == here.unit.line then
+            table.remove(list, i); table.insert(list, 1, it); break
+          end
+        end
+      end
+      return list
+    end,
+    on_choose = function(item)
+      if not item then return end
+      M.reply_today_to(item.data)
+    end,
+  })
+end
+
 --- gR: カーソルの単位へのリプライを、今日の日記の最後に書き始める
 function M.reply_today()
   if require('ordoch.nvim.search').intercept('reply_today') then return end

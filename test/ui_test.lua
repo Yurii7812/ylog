@@ -2368,4 +2368,21 @@ case('連なりの連なり: 開くと、先祖も子孫も全部（1件だけ�
   s:stop()
 end)
 
+case('gr: 続き元を選んで、今日の日記の最後に続きを書く（先頭はカーソルのブロック）', function()
+  local files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 元の話', '', '元の本文。', '', '## 別の話', '', '別の本文。' } }
+  local s = S.start({ cols = 80, rows = 30, files = files })
+  s:eval([[(function() require('ordoch.nvim.ops').open_line('2026-11-01.md', 6); return 1 end)()]])
+  s:keys('', 300)
+  s:keys('gr', 500)
+  t.ok(row_of(s, '続き元') or row_of(s, 'Enter 続きを書く'), '続き元を選ぶ一覧が出る')
+  s:keys('<CR>', 600)
+  s:type('続きの文章')
+  s:keys('<Esc>', 400)
+  s:keys(':w<CR>', 500)
+  local _, tl = today_file(s)
+  local body = table.concat(tl or {}, '\n')
+  t.ok(body:find('reply: [元の話](2026-11-01.md#元の話)', 1, true) and body:find('続きの文章', 1, true), '今日の日記に、元の話へのリプライとして続きが入る: ' .. body)
+  s:stop()
+end)
+
 t.finish('ui')
