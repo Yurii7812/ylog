@@ -90,8 +90,16 @@ end
 function M.save(buf)
   local st = M.state[buf]
   if not st or st.loading then return end
-  local lines = links.reveal(buf)
-  for _, s in ipairs(M.segments(buf)) do
+  -- 1日分を書くと、改名がほかの日のリンクに及び、画面の中身が変わることがある。毎回、今の画面から取り直す
+  local done = {}
+  local function next_seg()
+    for _, sg in ipairs(M.segments(buf)) do if not done[sg.file] then return sg end end
+  end
+  while true do
+    local s = next_seg()
+    if not s then break end
+    done[s.file] = true
+    local lines = links.reveal(buf)
     local body = {}
     for i = s.first, s.last do body[#body + 1] = lines[i] end
     local o = st.orig[s.file]

@@ -77,6 +77,8 @@ end
 --- ノート file の中身を lines にする。開いていればバッファを書き換えて保存、無ければファイルへ。
 --- 見出しの名前が変わっていれば（go の中で書き換えた時など）、リンクも付いてくる
 function M.write(file, lines)
+  -- 書く前のファイルの形。索引は、書いている途中の中身で先に新しくされていることがあるので、改名はディスクの形と比べる
+  local disk_before = fs.read(M.path(file))
   local b = M.buf_of(file)
   if require('ordoch.nvim.go').apply_file(file, lines) then
     fs.write(M.path(file), lines)
@@ -87,6 +89,10 @@ function M.write(file, lines)
   end
   require('ordoch.nvim.linestamps').record(file, lines)
   local before = M.index.snaps[file]
+  if disk_before then
+    local ok, snap = pcall(function() return require('ordoch.core.rename').snapshot(require('ordoch.core.index').summarize(file, disk_before)) end)
+    if ok and snap then before = snap end
+  end
   M.index:update(file, lines)
   if before and not applying then
     local diffs = require('ordoch.core.rename').diff(before, M.index.snaps[file])

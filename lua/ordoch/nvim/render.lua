@@ -198,22 +198,20 @@ local function render_virtual(buf, doc, lines, base, file, ctx)
         local _, last = rel.rels_at(lines, l)
         local r = base + last - 1
         ctx.by_row[r] = ctx.by_row[r] or {}
-        for _, p in ipairs(ch.parents) do
-          table.insert(ctx.by_row[r], { { '↩ ', 'OrdochHelp' }, { chain_title(p.note, p.unit), 'OrdochHelp' } })
-        end
-        if #ch.children > 0 then
-          table.insert(ctx.by_row[r], { { '↪ ' .. require('ordoch.nvim.i18n').t('リプライ') .. ' ' .. #ch.children, 'OrdochHelp' } })
-        end
+        -- 返信先は、見出しの下の reply: の行（リンクの行）に出ているので、ここでは出さない（二重になる）
+        -- リプライの件数の行は出さない（リプライは下の一覧に名前で出ている）
         if opened[chain_key(file, l + fm_n)] then
           local function show(list, mark, above)
             local out = {}
             for _, c in ipairs(list) do
               local date = c.note.date and (' ' .. c.note.date:sub(6):gsub('%-', '/')) or ''
-              out[#out + 1] = { { mark .. ' ', 'OrdochMark2' }, { chain_title(c.note, c.unit), 'OrdochMark2' }, { date, 'OrdochHelp' } }
-              for i, b in ipairs(block_body(c.note, c.unit)) do
-                if i > 6 then out[#out + 1] = { { '    …', 'OrdochHelp' } }; break end
-                out[#out + 1] = { { '    ' .. b, 'Normal' } }
+              -- 普通のブロックと同じ見た目: ## 題 / 本文（字下げ・省略なし）
+              out[#out + 1] = { { string.rep('#', c.unit.level or 2) .. ' ', 'OrdochMark' .. math.min(c.unit.level or 2, 3) }, { chain_title(c.note, c.unit), 'Normal' }, { date, 'OrdochHelp' } }
+              out[#out + 1] = { { '', 'Normal' } }
+              for _, b in ipairs(block_body(c.note, c.unit)) do
+                out[#out + 1] = { { b, 'Normal' } }
               end
+              out[#out + 1] = { { '', 'Normal' } }
             end
             return out
           end

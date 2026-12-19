@@ -2121,8 +2121,8 @@ case('連なり（段階7）: ▸ の印・↩ ↪ の仮想行・Enter で親�
   local marks = 0
   for _, l in ipairs(s:screen()) do if l:find('▸', 1, true) then marks = marks + 1 end end
   t.eq(marks, 2, '元の話と返事だけに ▸（無関係には付かない）')
-  t.ok(row_of(s, '↩ 元の話'), '返事の下に ↩ 返信先')
-  t.ok(row_of(s, '↪ リプライ 1'), '元の話の下に ↪ リプライ 1')
+  t.ok(not row_of(s, '↩ 元の話'), '返信先は reply: の行に出ているので、↩ の行は二重に出さない')
+  t.ok(not row_of(s, '↪ リプライ 1'), '「リプライ 1」の行は出さない')
   s:keys('/## 返事<CR>', 300)
   s:keys('<CR>', 500)
   t.ok(row_of(s, '▾'), '開くと ▾')
@@ -2332,6 +2332,23 @@ case('グループの中: ← で親へ（複数なら候補）・→ で小グ�
   s:keys('', 300)
   s:keys('j', 100); s:keys('<Right>', 400)
   t.ok(row_of(s, '子'), '→ で小グループの中へ')
+  s:stop()
+end)
+
+case('見出しを書き換えると、リプライ・リンクの行き先も付いてくる（go の流れの中でも）', function()
+  local files = {
+    ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 元の話', '', '元の本文' },
+    ['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 続き', 'reply: [元の話](2026-11-01.md#元の話)', '', '続きの本文 [元の話](2026-11-01.md#元の話)' } }
+  local s = S.start({ cols = 80, rows = 30, files = files })
+  s:keys('<Esc>gj', 600); s:keys('<Esc>', 200)
+  s:keys('/## 元の話<CR>', 200)
+  s:keys('A', 100); s:type('を変えた'); s:keys('<Esc>', 300)
+  s:keys(':w<CR>', 600)
+  local f1 = table.concat(s:file('2026-11-01.md'), '\n')
+  local f2 = table.concat(s:file('2026-11-02.md'), '\n')
+  t.ok(f1:find('## 元の話を変えた', 1, true), '見出しが変わる: ' .. f1)
+  t.ok(f2:find('reply: [元の話を変えた](2026-11-01.md#元の話を変えた)', 1, true), 'リプライの行き先が付いてくる: ' .. f2)
+  t.ok(f2:find('本文 [元の話を変えた](2026-11-01.md#元の話を変えた)', 1, true), '本文のリンクも付いてくる: ' .. f2)
   s:stop()
 end)
 
