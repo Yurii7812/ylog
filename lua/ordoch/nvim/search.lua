@@ -3,9 +3,10 @@
 --   左: 検索結果（1件1行・下から積む・良いものほど下の入力欄の近く）＋ 一番下に入力欄
 --   右: 選んだ結果のノート（普通のノートの画面そのもの。当たった語に色）
 --
--- 入力モード: 文字は検索語 / ↑↓ 選ぶ / Enter 開く / Tab か Esc で操作モードへ
--- 操作モード: 文字はコマンド・数字はフィルター（1 全部⇔このノート・2 グループ・3 題・4 本文）/ j/k 選ぶ / Tab で入力モードへ
--- 一覧:    j/k 選ぶ / Enter 開く / l リンク / r リプライ / R 今日にリプライ / → 本文へ / i 入力欄 / q 終わる（Esc では閉じない）
+-- 開く時は操作モード（gH で入力モードにもできる）
+-- 入力モード: 文字は検索語 / ↑↓ 選ぶ / Enter 右のノートへ / Tab か Esc で操作モードへ
+-- 操作モード: 文字はコマンド・数字はフィルター（1 全部⇔このノート・2 グループ・3 題・4 本文・5 自分が書いたものだけ）/ j/k 選ぶ / Tab で入力モードへ
+-- 一覧:    j/k 選ぶ / Space 複数選ぶ / Enter 右のノートへ（gs は閉じない）/ l リンク / r リプライ / R 今日にリプライ / t グループへ / ga 名前 / gm・gM 絞り込み / → 本文へ / i 入力欄 / q 一段戻る / Ctrl+X か Q で閉じる
 -- 本文（右）: 普通に動いて、gl / gr / gR でその場所をリンク・リプライの相手にする / Esc 一覧へ
 --
 -- 新しいタブの中に作るので、閉じると gs を開いた元の場所にそのまま戻る（元の窓の移動の履歴も汚さない）。
@@ -42,6 +43,29 @@ local function row_text(it)
   end
   local date = n.date and n.date:sub(6):gsub('%-', '/') or nil
   return prefix .. label, date, #prefix
+end
+
+local function pick_key(it) return (it.note.file or '') .. ':' .. tostring(it.unit and (it.unit.line or it.unit.first) or 0) end
+
+--- 自分が書いた文章か。AI が作ったノート（by: ai）・外から取り込んだ資料（source: external）・
+--- 自分以外の話者（### 「話者: 題」の話者が「自分」でないもの）は、自分の文章ではない。話者のないものは本人の言葉
+function M.is_mine(note, unit)
+  if note.by == 'ai' or note.source == 'external' then return false end
+  if unit.level == 3 and unit.name then
+    local who = unit.name:match('^(.-)%s*[:：]')
+    if who and who ~= '' and who ~= '自分' and who:lower() ~= 'me' then return false end
+  end
+  return true
+end
+
+--- 単位の所属の状態: grouped（tag あり）| excluded（tag: -）| ungrouped（tag なし）
+function M.unit_state(unit)
+  local state = 'ungrouped'
+  for _, r in ipairs(unit.rels or {}) do
+    if r.kind == 'tag' then return 'grouped' end
+    if r.kind == 'notag' then state = 'excluded' end
+  end
+  return state
 end
 
 --- 一覧を描く
@@ -132,6 +156,9 @@ local function draw()
         end
       end
     end
+    if it.kind ~= 'group' and S.picked[pick_key(it)] then
+      api.nvim_buf_set_extmark(S.buf, ns, r0, 0, { virt_text = { { '● ', 'OrdochMark2' } }, virt_text_pos = 'inline' })
+    end
     if rows[row] == S.sel then
       api.nvim_buf_set_extmark(S.buf, ns, r0, 0, { line_hl_group = 'OrdochFocus', priority = 10 })
     end
@@ -153,8 +180,9 @@ function M.draw_filters()
     '2 ' .. t('グループ') .. mark(f.groups),
     '3 ' .. t('題') .. mark(f.titles),
     '4 ' .. t('本文') .. mark(f.body),
+    '5 ' .. t('自分') .. mark(f.mine),
   }
-  local line = table.concat(parts, '  ')
+  local line = table.concat(parts, ' ')
   vim.bo[S.fbuf].modifiable = true
   api.nvim_buf_set_lines(S.fbuf, 0, -1, false, { line })
   vim.bo[S.fbuf].modifiable = false
@@ -164,9 +192,9 @@ function M.draw_filters()
   api.nvim_buf_set_extmark(S.ibuf, ns, 0, 0, { virt_text = { { #S.items .. ' ' .. t('件'), 'OrdochHelp' } }, virt_text_pos = 'right_align' })
   local col = 0
   for i, p in ipairs(parts) do
-    local on = (i == 1 and f.scope == 'note') or (i == 2 and f.groups) or (i == 3 and f.titles) or (i == 4 and f.body)
+    local on = (i == 1 and f.scope == 'note') or (i == 2 and f.groups) or (i == 3 and f.titles) or (i == 4 and f.body) or (i == 5 and f.mine)
     api.nvim_buf_set_extmark(S.fbuf, ns, 0, col, { end_col = col + #p, hl_group = on and 'OrdochFocus' or 'OrdochHelp' })
-    col = col + #p + 2
+    col = col + #p + 1
   end
 end
 
@@ -245,6 +273,17 @@ local function refresh()
   if S.f.scope == 'note' or S.query:match('^%s*$') then opts.file = S.origin_file end
   opts.groups, opts.titles, opts.body = S.f.groups, S.f.titles, S.f.body
   S.items, S.words = idx:search(S.query, opts)
+  -- 5: 自分が書いた文章だけ。gm / gM: 未所属だけ / 外したものだけ（右のジャーナルも同じ絞り込み）
+  if S.f.mine or S.f.shown then
+    local keep = {}
+    for _, it in ipairs(S.items) do
+      local ok = it.kind ~= 'group'
+      if ok and S.f.mine then ok = M.is_mine(it.note, it.unit) end
+      if ok and S.f.shown then ok = M.unit_state(it.unit) == S.f.shown end
+      if ok then keep[#keep + 1] = it end
+    end
+    S.items = keep
+  end
   S.sel = 1
   S.off = 0
   -- 検索語が空（アウトライン）なら、今いる単位を選んでおく
@@ -291,54 +330,91 @@ function M.close(then_fn)
   if then_fn then vim.schedule(then_fn) end
 end
 
---- Enter: 選んだものを元の窓で開く
-local function open_selected()
-  local it = current()
-  if not it then return end
-  -- 検索語が空（このノートのアウトライン）・このノートの中の当たり: 元の窓のまま、その所へ
-  if S.goto_line and it.kind ~= 'group' and it.note.file == S.origin_file then
-    local s = S
-    return M.close(function()
-      vim.cmd("normal! m'")
-      s.goto_line(it.unit.line or it.unit.first)
-    end)
+--- 選んだもの（Space で選んだもの。無ければ今の1件）の当たりの並び
+local function targets()
+  local out = {}
+  for _, it in ipairs(S.items) do
+    if S.picked[pick_key(it)] then out[#out + 1] = it end
   end
-  local hit_line = it.kind ~= 'group' and it.note.kind == 'diary' and diary_hit_line(it) or nil
-  M.close(function()
-    if it.kind == 'group' then
-      require('ordoch.nvim.views').open_group(it.note.file)
-    elseif hit_line then
-      vim.cmd("normal! m'")
-      -- 日記は、その日だけの画面ではなく、日記の全部が続いた画面（gj と同じ）で開く。
-      -- go で選んでから gs で探して移動しても、そのまま r / l などができる
-      if not require('ordoch.nvim.go').show_diary(it.note.file, hit_line, false) then
-        require('ordoch.nvim.ops').open_line(it.note.file, hit_line)
-      end
-      require('ordoch.nvim.nav').show_cursor()
-      vim.cmd('normal! zz')
-    else
-      require('ordoch.nvim.ops').open_line(it.note.file, it.unit.line or it.unit.first)
-    end
-  end)
+  if #out == 0 and current() then out = { current() } end
+  return out
 end
 
---- l / r / R を、h（索引の当たり）を相手にして、元の場所で行う
-local function act(kind, h)
-  if not h then return end
+--- l / r / R を、選んだもの（hs）を相手にして、元の場所で行う
+local function act(kind, hs)
+  if not hs or #hs == 0 then return end
   local s = S
   M.close(function()
     local ops = require('ordoch.nvim.ops')
     if kind == 'link' then
       if api.nvim_buf_is_valid(s.origin_buf) then
-        ops.insert_link(s.origin_buf, s.origin_win, s.origin_pos, h)
+        local pos = s.origin_pos
+        for i, h in ipairs(hs) do
+          ops.insert_link(s.origin_buf, s.origin_win, pos, h)
+          pos = api.nvim_win_get_cursor(s.origin_win)
+          if i < #hs then
+            -- つづけて入れるリンクの間に空白を1つ
+            local line = api.nvim_buf_get_lines(s.origin_buf, pos[1] - 1, pos[1], false)[1] or ''
+            local at = pos[2] + #vim.fn.strcharpart(line:sub(pos[2] + 1), 0, 1)
+            api.nvim_buf_set_text(s.origin_buf, pos[1] - 1, at, pos[1] - 1, at, { ' ' })
+            pos = { pos[1], at }
+          end
+        end
       end
     elseif kind == 'reply' then
       api.nvim_win_set_cursor(0, s.origin_pos)
-      ops.reply_here(s.origin_buf, h)
+      for _, h in ipairs(hs) do ops.reply_here(s.origin_buf, h) end
     else
-      ops.reply_today_to(h)
+      for _, h in ipairs(hs) do ops.reply_today_to(h) end
     end
   end)
+end
+
+--- t: 選んだ文章を、選んだグループに入れる（gs は閉じない）
+local function tag_selected()
+  local ops = require('ordoch.nvim.ops')
+  local ts = targets()
+  local units = {}
+  for _, it in ipairs(ts) do
+    if it.kind ~= 'group' and it.unit and it.unit.line then units[#units + 1] = { file = it.note.file, line = it.unit.line } end
+  end
+  if #units == 0 then return end
+  ops.pick_group(function(gfile)
+    table.sort(units, function(x, y) if x.file ~= y.file then return x.file < y.file end return x.line > y.line end)
+    for _, u in ipairs(units) do ops.add_rel(u.file, u.line, ops.tag_rel(gfile)) end
+    S.picked = {}
+    refresh()
+  end)
+end
+
+--- ga: 今の1件の名前を変える
+local function rename_current()
+  local it = current()
+  if not it then return end
+  local views = require('ordoch.nvim.views')
+  local again = function() if S then refresh() end end
+  if it.kind == 'group' then return views.rename_group(it.note.file, again) end
+  if it.unit.level == 1 then return views.rename_note(it.note.file, again) end
+  views.rename_heading({ note = it.note, unit = it.unit }, it.unit.level == 2, again)
+end
+
+--- gm / gM: 未所属だけ / 外したものだけ（もう一度で解除）。右のジャーナルも同じ絞り込みにする
+local function toggle_shown(which)
+  S.f.shown = S.f.shown ~= which and which or nil
+  refresh()
+  if valid(S.right) then
+    local rb = api.nvim_win_get_buf(S.right)
+    local go = require('ordoch.nvim.go')
+    local st = go.state[rb]
+    if st then
+      local want = S.f.shown and (S.f.shown == 'ungrouped' and 'ungrouped' or 'excluded') or nil
+      api.nvim_win_call(S.right, function()
+        if st.mode ~= want then
+          if want then go.toggle_mode(want) elseif st.mode then go.toggle_mode(st.mode) end
+        end
+      end)
+    end
+  end
 end
 
 --- gs の右の本文で go: 右の普通のノートの上で go（選択・基準・関係付け）。gs の右でなければ false
@@ -390,8 +466,8 @@ function to_right()
   api.nvim_set_current_win(S.right)
 end
 
-local LIST_HELP = { '操作', '1-4 フィルター', 'j/k 選ぶ', 'Enter 開く', 'l リンク', 'r リプライ', 'R 今日にリプライ', '→ 本文へ', 'Tab 入力へ', 'q 終わる' }
-local INPUT_HELP = { '入力', 'Enter 開く', '↑↓ 選ぶ', 'Tab 操作へ' }
+local LIST_HELP = { '操作', '1-5 フィルター', 'j/k 選ぶ', 'Space 複数', 'Enter 右へ', 'l リンク', 'r リプライ', 'R 今日にリプライ', 't グループへ', 'ga 名前', 'gm・gM 絞る', 'Tab 入力へ', 'q 戻る', 'Q 閉じる' }
+local INPUT_HELP = { '入力', 'Enter 右へ', '↑↓ 選ぶ', 'Tab 操作へ' }
 --- 右の窓の操作説明: go に入っていれば go の説明（q で go を終われる）、そうでなければ gs の右の説明
 function M.refresh_help()
   if not S or api.nvim_get_current_win() ~= S.right then return end
@@ -421,20 +497,13 @@ function M.open()
     origin_pos = pos,
     origin_file = store.file_of_buf(origin_buf),
     origin_line = pos[1],
-    query = '', f = { scope = 'all', groups = false, titles = false, body = true }, sel = 1, items = {},
-    goto_line = function(l)
-      if valid(origin_win) then pcall(api.nvim_win_set_cursor, origin_win, { l, 0 }) end
-    end,
+    query = '', f = { scope = 'all', groups = false, titles = false, body = true, mine = false, shown = nil }, sel = 1, items = {}, picked = {},
   }
   -- go の中: 今の日のノートを相手にし、行は go の画面の行に直す
   local go = require('ordoch.nvim.go')
   if go.state[origin_buf] then
     local file, fline = go.file_pos(origin_buf, pos[1])
     S.origin_file, S.origin_line = file, fline
-    S.goto_line = function(l)
-      local row = go.buf_line(origin_buf, file, l)
-      if row and valid(origin_win) then pcall(api.nvim_win_set_cursor, origin_win, { row, 0 }) end
-    end
   end
   -- 新しいタブ: 右は今のノート、左に一覧
   vim.cmd('tab split')
@@ -445,7 +514,7 @@ function M.open()
   vim.bo[buf].bufhidden = 'wipe'
   S.buf = buf
   local LIST = LIST_HELP
-  local width = math.max(38, math.floor(vim.o.columns * 0.42))
+  local width = math.max(42, math.floor(vim.o.columns * 0.42))
   vim.cmd('topleft vertical ' .. width .. 'split')
   S.list = api.nvim_get_current_win()
   api.nvim_win_set_buf(S.list, buf)
@@ -482,7 +551,7 @@ function M.open()
   local o = { buffer = S.ibuf, nowait = true }
   local map = vim.keymap.set
   -- 入力モード（Neovim のインサート）: 文字は検索語・数字は数字・上下は結果を動く・Tab で操作モードへ
-  map('i', '<CR>', open_selected, o)
+  map('i', '<CR>', to_right, o)
   map('i', '<Up>', function() move(1) end, o)
   map('i', '<Down>', function() move(-1) end, o)
   map('i', '<C-p>', function() move(1) end, o)
@@ -499,10 +568,11 @@ function M.open()
     if n == 1 then f.scope = f.scope == 'all' and 'note' or 'all'
     elseif n == 2 then f.groups = not f.groups
     elseif n == 3 then f.titles = not f.titles
-    else f.body = not f.body end
+    elseif n == 4 then f.body = not f.body
+    else f.mine = not f.mine end
     refresh()
   end
-  for n = 1, 4 do map('n', tostring(n), function() filter(n) end, o) end
+  for n = 1, 5 do map('n', tostring(n), function() filter(n) end, o) end
   map('n', 'k', function() move(1) end, o)
   map('n', 'j', function() move(-1) end, o)
   map('n', '<Up>', function() move(1) end, o)
@@ -511,16 +581,35 @@ function M.open()
   map('n', '<C-d>', function() page(-1) end, o)
   map('n', 'gg', function() move(#S.items) end, o)
   map('n', 'G', function() move(-#S.items) end, o)
-  map('n', '<CR>', open_selected, o)
-  map('n', 'l', function() act('link', current()) end, o)
-  map('n', 'r', function() act('reply', current()) end, o)
-  map('n', 'R', function() act('reply_today', current()) end, o)
+  -- Enter: 右のノートへ移る（gs は閉じない）。Space: 複数選ぶ
+  map('n', '<CR>', to_right, o)
+  map('n', '<Space>', function()
+    local it = current()
+    if not it or it.kind == 'group' then return end
+    local k = pick_key(it)
+    S.picked[k] = not S.picked[k] or nil
+    move(1)
+  end, o)
+  map('n', 'l', function() act('link', targets()) end, o)
+  map('n', 'r', function() act('reply', targets()) end, o)
+  map('n', 'R', function() act('reply_today', targets()) end, o)
+  map('n', 't', tag_selected, o)
+  map('n', 'ga', rename_current, o)
+  map('n', 'gm', function() toggle_shown('ungrouped') end, o)
+  map('n', 'gM', function() toggle_shown('excluded') end, o)
+  map('n', 'gs', function() M.switch_pane() end, o)
   map('n', '<Right>', to_right, o)
   map('n', '<Tab>', to_input, o)
   map('n', 'i', to_input, o)
   map('n', 'a', to_input, o)
   map('n', '<Esc>', function() end, o)
-  map('n', 'q', function() M.close() end, o)
+  -- q: 一段戻る（選んでいれば選択を解除・絞り込み中なら解除・そうでなければ入力欄へ）。閉じるのは Ctrl+X か Q
+  map('n', 'q', function()
+    if next(S.picked) then S.picked = {}; return draw() end
+    if S.f.shown then return toggle_shown(S.f.shown) end
+    to_input()
+  end, o)
+  map('n', 'Q', function() M.close() end, o)
 
   local g = api.nvim_create_augroup('ordoch.search', { clear = true })
   -- 入力欄の文字が変わったら検索する（入力欄の文字は、検索の結果の描き直しで変わらない）
@@ -558,7 +647,7 @@ function M.open()
 
   help.push(INPUT_HELP)
   refresh()
-  to_input()
+  if require('ordoch.nvim.settings').get('gs_start') == 'input' then to_input() else to_ops() end
 end
 
 --- 右の本文で Esc: 一覧へ戻る。gs の右でなければ false

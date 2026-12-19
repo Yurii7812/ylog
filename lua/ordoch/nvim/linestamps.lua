@@ -30,17 +30,6 @@ function M.record(file, lines)
   pcall(fs.write, p, { vim.json.encode(entries) })
 end
 
---- gz: 行の時刻を出す・隠す（設定 line_times と同じ）
-function M.toggle()
-  local st = require('ordoch.nvim.settings')
-  local on = not st.get('line_times')
-  st.set('line_times', on)
-  for _, b in ipairs(api.nvim_list_bufs()) do
-    if api.nvim_buf_is_loaded(b) then M.refresh(b) end
-  end
-  vim.notify(on and require('ordoch.nvim.i18n').t('行の時刻を出します') or require('ordoch.nvim.i18n').t('行の時刻を隠します'))
-end
-
 --- 画面に出す（設定 line_times が true の時だけ）
 function M.refresh(buf)
   if not api.nvim_buf_is_valid(buf) then return end

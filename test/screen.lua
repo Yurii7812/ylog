@@ -37,7 +37,7 @@ function M.start(opts)
     vim.fn.writefile(lines, vault .. '/' .. name)
   end
   -- 設定: 試験では起動画面・チュートリアルを飛ばして今日の日記から（opts.settings で変えられる）
-  local conf = vim.tbl_extend('force', { welcome_done = true, tutorial_done = true }, opts.settings or {})
+  local conf = vim.tbl_extend('force', { welcome_done = true, tutorial_done = true, gs_start = 'input' }, opts.settings or {})
   if not opts.no_settings and not opts.keep_settings then
     vim.fn.mkdir(home .. '/config/ordoch', 'p')
     vim.fn.writefile({ vim.json.encode(conf) }, home .. '/config/ordoch/settings.json')

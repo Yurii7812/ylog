@@ -7,6 +7,7 @@ M.defaults = {
   lang = 'ja',                -- 画面の言葉: ja / en
   font_size = 0,              -- 文字の大きさ（0 は端末のまま）。Konsole だけ変えられる
   help = 'full',              -- 下の操作説明: full（全表示）/ short（簡易表示）/ off（非表示）
+  gs_start = 'ops',           -- gs を開いた時の状態: ops（操作モード）/ input（入力モード）
   line_times = false,         -- 各行に書いた時刻を右端に薄く出す（記録は常に取る）
   open_app = '',              -- ge で開くアプリ（コマンドやアプリ名。空なら、その OS の既定のアプリ）
   export_dir = '~/ylog-exports', -- gE で書き出した HTML を置くフォルダ

@@ -255,8 +255,8 @@ local steps = {
       return l:match('^##') ~= nil and api.nvim_win_get_cursor(0)[1] > 1
     end },
   -- つなぐ -------------------------------------------------------------------
-  { ch = 5, kind = 'do', ja = 'gs で過去の文章を探します。「説明」と打って、Enter で開いてください。（j/k で結果を選び、右に中身が見えます）',
-    en = 'Press gs to search. Type "Explaining" and open it with Enter. (j/k pick a result; the right side shows it.)',
+  { ch = 5, kind = 'do', ja = 'gs で過去の文章を探します。i を押して「説明」と打ち、Enter で右のノートへ移ってください。（j/k で結果を選び、右に中身が見えます。閉じるのは Ctrl+X）',
+    en = 'Press gs to search. Press i, type "Explaining" and press Enter to move to the note on the right. (j/k pick a result; close with Ctrl+X.)',
     done = function() return bufname():find(stamp(days_ago(2)), 1, true) ~= nil end },
   { ch = 5, kind = 'do', ja = 'リンク: go に入り、リンク先にしたい過去の文章のブロックで Space（行だけなら v）を押して選びます。次に、今日の日記のリンクを入れたい位置へ動いて l。そのカーソルの位置にリンクが入ります。q で go を終わります。',
     en = 'Link: press go, select the past text to link to with Space (v for a single line), move to where the link goes in your journal for today and press l. The link is inserted at the cursor. q leaves go.',

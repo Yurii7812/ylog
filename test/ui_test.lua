@@ -499,15 +499,17 @@ case('gs: 下から積む結果・右にノート・Enter で開く・閉じる�
   t.ok(row_of(s, '声に出す。'), '右に選んだ結果のノート')
   s:keys('<Up>', 400)
   s:keys('<CR>', 600)
-  t.eq(s:eval('(function() local b = vim.api.nvim_get_current_buf(); local f = require("ordoch.nvim.go").file_pos(b, vim.api.nvim_win_get_cursor(0)[1]); return f end)()'), '"2026-12-14.md"', 'Enter で開く（日記は続いた画面で、その日の所へ）')
-  t.eq(s:eval('#vim.api.nvim_list_tabpages()'), '1', '検索の画面は片付く')
-  s:keys('<BS>', 400)
-  t.ok(row_of(s, '前置き'), 'BS で元の所へ')
+  t.ok(row_of(s, '1 全部'), 'Enter でも gs は閉じない（右のノートへ移るだけ）')
+  s:keys('<C-x>', 500)
+  t.eq(s:eval('#vim.api.nvim_list_tabpages()'), '1', 'Ctrl+X で閉じると、検索の画面は片付く')
+  t.ok(row_of(s, '前置き'), '閉じると元の所')
   s:keys('gs', 500)
   s:keys('<Esc>', 300)
   t.ok(row_of(s, '1 全部'), 'Esc では gs は閉じない')
   s:keys('q', 400)
-  t.ok(row_of(s, '前置き') and not row_of(s, '1 全部'), 'q で閉じると元の所')
+  t.ok(row_of(s, '1 全部'), 'q は一段戻るだけ（入力欄へ）。gs は閉じない')
+  s:keys('<Esc>Q', 400)
+  t.ok(row_of(s, '前置き') and not row_of(s, '1 全部'), 'Q で閉じると元の所')
   s:stop()
 end)
 
@@ -530,7 +532,7 @@ case('gs: 入力の順序が崩れない・フィルターは Tab → 数字 →
   t.ok(lrow('^##  今日は読書') == nil, '4: 本文の当たりが外れる')
   t.ok(lrow('^## 読書方法について') ~= nil, '本文検索を切っても、グループ名で所属の文章は出る')
   t.ok(s:peek([[vim.api.nvim_buf_get_lines(vim.api.nvim_get_current_buf(), 0, -1, false)[1] ]]):find('読書', 1, true) ~= nil, '検索語は消えない')
-  s:keys('q', 300)
+  s:keys('Q', 300)
   s:stop()
 end)
 
@@ -551,12 +553,12 @@ case('gs: l でリンク・R で今日にリプライ・Tab でこのノート�
   t.eq({ l[#l - 2], l[#l] }, { 'reply: [理解と記憶](2026-12-12.md#理解と記憶)', '思った' }, 'R: 今日の最後にリプライ')
   s:keys('gs', 500)
   s:type('読書', 500)
-  s:keys('<Tab>1', 500)
+  s:keys('<Esc>1', 500)
   t.ok(row_of(s, '1 このノート'), '範囲の表示（操作モードで 1）')
   local others
   for _, l in ipairs(s:screen()) do if l:find('^## 読書方法について') or l:find('^##  今日は') then others = l end end
   t.ok(not others, 'このノートだけ（左の結果に、ほかのノートは出ない）: ' .. s:text())
-  s:keys('q', 300)
+  s:keys('Q', 300)
   s:stop()
 end)
 
@@ -570,7 +572,7 @@ local function diaries(n)
   return files
 end
 
-case('行ごとの時刻: 本文は汚さず、別の記録に初回の時刻を持つ・書き換えても初回は変わらない・設定と gz で行の先頭に出る', function()
+case('行ごとの時刻: 本文は汚さず、別の記録に初回の時刻を持つ・書き換えても初回は変わらない・設定と gH で行の先頭に出る', function()
   local s = S.start({ cols = 70, rows = 20, files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 話', '', '最初の文。' } },
     settings = { line_times = true } })
   local function rec()
@@ -588,14 +590,14 @@ case('行ごとの時刻: 本文は汚さず、別の記録に初回の時刻を
   local shown = false
   for _, l in ipairs(s:screen()) do if l:find('^%d%d:%d%d 最初の文') then shown = true end end
   t.ok(shown, '設定がオンなら行の先頭に時刻が出る: ' .. table.concat(s:screen(), '|'))
-  s:keys('gz', 500)
+  s:keys('gH', 500); s:keys('<CR>', 500); s:keys('<Esc>', 800)
   local hidden = true
   for _, l in ipairs(s:screen()) do if l:find('%d%d:%d%d 最初の文') then hidden = false end end
-  t.ok(hidden, 'gz で隠れる')
-  s:keys('gz', 500)
+  t.ok(hidden, 'gH の「行の時刻」で隠れる')
+  s:keys('gH', 500); s:keys('<CR>', 500); s:keys('<Esc>', 800)
   shown = false
   for _, l in ipairs(s:screen()) do if l:find('^%d%d:%d%d 最初の文') then shown = true end end
-  t.ok(shown, 'もう一度 gz で出る')
+  t.ok(shown, 'もう一度で出る')
   t.eq(s:file('2026-11-01.md')[8], '最初の文。（追記）', '本文はそのまま')
   s:stop()
 end)
@@ -2071,6 +2073,37 @@ case('gl の絞り込み中は [ ] が次・前のチェックボックスへ動
   s:keys(']', 300)
   s:keys('gC', 400)
   t.eq(s:file('2026-11-02.md')[7], 'tag: [読書](20261201000000.md) [x]', '次のチェックボックスも gC で')
+  s:stop()
+end)
+
+case('gs（段階6）: 既定は操作モード・Space で複数選んで t・5 は自分の文章だけ・gm で未所属だけ・Ctrl+X で閉じる・gH', function()
+  local files = {
+    ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' },
+    ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 甲', '', '共通の甲。', '', '###  AI: 返答', '', '共通のAIの返答。', '',
+      '## 乙', 'tag: [読書](20261201000000.md)', '', '共通の乙。' } }
+  local s = S.start({ cols = 90, rows = 24, files = files, settings = { gs_start = 'ops' } })
+  s:keys('<Esc>gj', 500); s:keys('<Esc>', 200)
+  s:keys('gs', 600)
+  s:keys('i', 200); s:type('共通', 600); s:keys('<Esc>', 300)
+  t.ok(row_of(s, '1 全部') and row_of(s, '5 自分'), '5 の絞り込みが出る')
+  s:keys('5', 400)
+  local left_ai
+  for _, l in ipairs(s:screen()) do if l:find('^### AI') then left_ai = true end end
+  t.ok(not left_ai, '5: 自分以外の話者は外れる')
+  s:keys('5', 300)
+  s:keys('gm', 500)
+  t.ok(row_of(s, '甲') and not row_of(s, '乙'), 'gm: 未所属だけ（tag の付いた乙は外れる）')
+  s:keys('q', 300)
+  t.ok(row_of(s, '乙'), 'q: 絞り込みが一段戻る')
+  s:keys('<Space>', 200); s:keys('<Space>', 200)
+  s:keys('t', 600); s:type('読書', 300); s:keys('<CR>', 800)
+  local text = table.concat(s:file('2026-11-01.md'), '\n')
+  t.ok(select(2, text:gsub('tag: %[読書%]', '')) >= 2, 'Space で選んだ複数に t で同じグループが付く: ' .. text)
+  t.ok(row_of(s, '1 全部'), 't のあとも gs は開いたまま')
+  s:keys('<C-x>', 500)
+  t.ok(not row_of(s, '1 全部'), 'Ctrl+X で閉じる')
+  s:keys('<Esc>gH', 500)
+  t.ok(row_of(s, '行の時刻') and row_of(s, 'gs を開いた時の状態'), 'gH: 表示設定')
   s:stop()
 end)
 

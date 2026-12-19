@@ -677,7 +677,7 @@ local function keys()
   end, { desc = '分類しない（外す）' })
   map('n', 'ge', function() M.open_external() end, { desc = '外のアプリで開く' })
   map('n', 'gE', function() require('ordoch.nvim.export').export_html() end, { desc = '選んだ所を1つの HTML に書き出す' })
-  map('n', 'gz', function() require('ordoch.nvim.linestamps').toggle() end, { desc = '行の時刻を出す・隠す' })
+  map('n', 'gH', function() require('ordoch.nvim.start').display_screen() end, { desc = '表示設定' })
   map('n', 'gC', function()
     -- チェック付きの tag の行（gl・gL の [ ] で乗った所）なら済み⇔まだ。それ以外は行頭の - [ ]
     if require('ordoch.nvim.go_sel').toggle_tag_check(api.nvim_get_current_buf()) then return end

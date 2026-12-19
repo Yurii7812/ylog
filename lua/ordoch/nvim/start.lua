@@ -340,12 +340,10 @@ function M.settings(select)
       action = function() cycle_help(1); reopen(3) end,
       rightkey = function() cycle_help(1); reopen(3) end,
       left = function() cycle_help(-1); reopen(3) end },
-    { text = T('行の時刻'), right = v.line_times and T('出す') or T('出さない'),
-      desc = L('各行に書いた時刻（初回に書いた時刻）を、行の先頭に薄く出します（gz でも切り替えられます）。時刻の記録はこの設定に関係なく取っていて、ノートの本文には混ざりません。←→ か Enter で切り替えます。',
-        'Shows when each line was first written, faintly at the start of each line (gz also toggles it). The times are recorded either way and never mixed into the note text. ←→ or Enter toggles.'),
-      action = function() settings.set('line_times', not v.line_times); reopen(4) end,
-      left = function() settings.set('line_times', not v.line_times); reopen(4) end,
-      rightkey = function() settings.set('line_times', not v.line_times); reopen(4) end },
+    { text = T('表示設定'), right = 'gH',
+      desc = L('各行の時刻の表示、gs を開いた時の状態を決めます（gH でも開けます）。Enter で開きます。',
+        'Line times, and what state gs opens in (gH also opens this). Enter to open.'),
+      action = function() M.display_screen() end },
     { text = T('ge で開くアプリ'), right = (v.open_app or '') ~= '' and v.open_app or T('既定のアプリ'),
       desc = L('ge でノートを開くアプリです（例: typora / code / obsidian、macOS は Typora のようなアプリ名）。アプリを選ぶ画面が出ないよう、ここで決めておきます。空にすると、その OS の既定のアプリ。Enter で入力。',
         'The app ge opens the note in (e.g. typora / code / obsidian; on macOS an app name such as Typora). Set it here so no "choose an app" dialog appears. Empty = the OS default app. Enter to edit.'),
@@ -429,6 +427,31 @@ local function sub(name, header, items, select, extra)
   })
 end
 M.sub = sub
+
+--- gH: 表示設定（行の時刻・gs を開いた時の状態）
+function M.display_screen(select)
+  local settings = require('ordoch.nvim.settings')
+  local function again(i) vim.schedule(function() M.display_screen(i) end) end
+  local v = settings.values
+  local function toggle_times(i)
+    settings.set('line_times', not v.line_times)
+    for _, b in ipairs(api.nvim_list_bufs()) do
+      if api.nvim_buf_is_loaded(b) then pcall(require('ordoch.nvim.linestamps').refresh, b) end
+    end
+    again(i)
+  end
+  local function toggle_gs(i) settings.set('gs_start', v.gs_start == 'input' and 'ops' or 'input'); again(i) end
+  sub('display', { T('表示設定') }, {
+    { text = T('行の時刻'), right = v.line_times and T('出す') or T('出さない'),
+      desc = L('各行に書いた時刻（初回に書いた時刻）を、行の先頭に薄く出します。時刻の記録はこの設定に関係なく取り、ノートの本文には混ざりません。←→ か Enter で切り替えます。',
+        'Shows when each line was first written, faintly at the start of each line. The times are recorded either way and never mixed into the note text. ←→ or Enter toggles.'),
+      action = function() toggle_times(1) end, left = function() toggle_times(1) end, rightkey = function() toggle_times(1) end },
+    { text = T('gs を開いた時の状態'), right = v.gs_start == 'input' and T('入力モード') or T('操作モード'),
+      desc = L('gs を開いた時に、操作モード（キーで動かす。ふつう）か入力モード（すぐ検索語を打てる）のどちらで始めるかです。←→ か Enter で切り替えます。',
+        'Whether gs opens in operation mode (keys act as commands; default) or input mode (type a query right away). ←→ or Enter toggles.'),
+      action = function() toggle_gs(2) end, left = function() toggle_gs(2) end, rightkey = function() toggle_gs(2) end },
+  }, select)
+end
 
 function M.sync_screen(select)
   local ok, sync = pcall(require, 'ordoch.nvim.sync')
