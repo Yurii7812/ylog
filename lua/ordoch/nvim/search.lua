@@ -29,7 +29,7 @@ local function valid(w) return w and api.nvim_win_is_valid(w) end
 local function row_text(it)
   local n, u = it.note, it.unit
   if it.kind == 'group' then
-    return icons.char('group') .. ' ' .. store.index:path(n.file), nil, #icons.char('group') + 1
+    return icons.char('group') .. ' ' .. store.index:group_label(n.file), nil, #icons.char('group') + 1
   end
   local mark = string.rep('#', u.level)
   local label, prefix

@@ -211,24 +211,29 @@ local function today_file(s)
   end
 end
 
-case('gt: 新しいグループを親/子で作ってタグを付ける・既存は選ぶだけ', function()
+case('gt: 新しいグループを作ってタグを付ける・/ は使えない・既存は選ぶだけ', function()
   local s = S.start({ cols = 80, rows = 20, files = Y })
   s:type('言語化の話')
   s:keys('<C-k>')
   s:type('本文')
   s:keys('<Esc>gt', 400)
   t.ok(row_of(s, 'Enter 付ける'), '候補表示の操作説明')
-  s:type('PKM/紙のPKM', 300)
+  local nfiles = #s:files()
+  s:type('PKM/紙', 300)
+  s:keys('<CR>', 500)
+  t.eq(#s:files(), nfiles, '/ の入った名前ではグループを作らない')
+  s:keys('gt', 400)
+  s:type('紙のPKM', 300)
   t.ok(row_of(s, '新しく作る'), '無いものは「新しく作る」')
   s:keys('<CR>', 600)
   local f, l = today_file(s)
-  t.eq({ l[8], l[9] }, { '##', 'tag: [PKM/紙のPKM](' .. (s:files()[#s:files()]) .. ')' }, '## のすぐ下に tag の行')
-  -- 作ったグループは PKM の下
+  t.eq({ l[8], l[9] }, { '##', 'tag: [紙のPKM](' .. (s:files()[#s:files()]) .. ')' }, '## のすぐ下に tag の行')
+  -- 作ったグループは親なし（名前は全体で1つ）
   local g = s:file(s:files()[#s:files()])
-  t.eq(g, { '---', 'type: group', '---', '# 紙のPKM', 'tag: [PKM](20261201000000.md)' }, 'グループのファイル')
+  t.eq(g, { '---', 'type: group', '---', '# 紙のPKM' }, 'グループのファイル')
   -- 画面ではアイコン＋パス（ファイル名は見えない）
   t.ok(not s:text():find('.md', 1, true), 'ファイル名は画面に出ない')
-  t.ok(row_of(s, '\u{f04fc} PKM/紙のPKM'), 'タグのアイコン＋パス')
+  t.ok(row_of(s, '\u{f04fc} 紙のPKM'), 'タグのアイコン＋名前')
   -- 既存のグループを選ぶ
   s:keys('gt', 400)
   s:type('PKM', 300)
@@ -1161,7 +1166,7 @@ case('グループの整理: t 入れる・M 移す（新しい名前で細分�
   s:type('方法', 300)
   s:keys('<CR>', 800)
   local l = s:file('2026-11-01.md')
-  t.ok(l[7]:match('^tag: %[読書/方法%]%('), '移した文章の tag は 読書/方法: ' .. l[7])
+  t.ok(l[7]:match('^tag: %[方法%]%('), '移した文章の tag は 方法: ' .. l[7])
   t.ok(row_of(s, '\u{f0256} 方法'), '小グループができた')
   -- 2つ目を T で外す
   s:keys('/話2<CR>', 200)
@@ -1219,14 +1224,14 @@ case('整理: Space で選んだものは、階層を動いても残る（Index 
   s:type('まとめ', 300)
   s:keys('<CR>', 900)
   local l = s:file('2026-11-01.md')
-  t.ok(l[7]:match('^tag: %[読書/まとめ%]%('), '話1 は 小説 から まとめ へ移った: ' .. l[7])
-  t.ok(s:file('20261202000000.md')[5] and s:file('20261202000000.md')[5]:match('^tag: %[読書/まとめ%]'), '哲学 は まとめ の下へ')
+  t.ok(l[7]:match('^tag: %[まとめ%]%('), '話1 は 小説 から まとめ へ移った: ' .. l[7])
+  t.ok(s:file('20261202000000.md')[5] and s:file('20261202000000.md')[5]:match('^tag: %[まとめ%]'), '哲学 は まとめ の下へ')
   t.ok(not row_of(s, '選んだもの'), '使ったら選んだものは消える')
   s:stop()
 end)
 
 
-case('整理: 題の行を Space で選んで、今開いているグループ自身を M で移せる・自分の下には移せない・t はグループに効かない・カーソルが見える', function()
+case('整理: 題の行を Space で選んで、今開いているグループ自身を M で移せる・自分の下には移せない・t でグループにも親を足せる（複数の親）・カーソルが見える', function()
   local files = {}
   files['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' }
   files['20261201000001.md'] = { '---', 'type: group', '---', '# 小説', 'tag: [読書](20261201000000.md)' }
@@ -1239,7 +1244,7 @@ case('整理: 題の行を Space で選んで、今開いているグループ�
   t.eq(s:peek('vim.api.nvim_win_get_cursor(0)[1]'), '1', '題の行にカーソルが乗る')
   s:keys('<Space>', 200)
   s:keys('t', 400); s:type('哲学', 200); s:keys('<CR>', 800)
-  t.ok(not table.concat(s:file('20261201000001.md'), '\n'):find('哲学', 1, true), 't はグループに親を足さない')
+  t.ok(table.concat(s:file('20261201000001.md'), '\n'):find('tag: [哲学](20261202000000.md)', 1, true), 't でグループに2つ目の親を足せる')
   s:keys('gg', 200); s:keys('<Space>', 200)
   s:keys('M', 400); s:type('哲学', 200); s:keys('<CR>', 900)
   local f = table.concat(s:file('20261201000001.md'), '\n')
@@ -1684,7 +1689,7 @@ case('見出しを直接書き換えた改名: ノートのタイトル・グル
   -- グループのタイトルを直接書き換える → タグのパスも
   s:keys(':e $ORDOCH_VAULT/20261201000000.md<CR>', 400)
   s:keys('gg0C# 知識管理<Esc>', 800)
-  t.eq(s:file('2026-12-10.md')[8], 'tag: [知識管理/紙](20261202000000.md)', 'グループの名前を直接変えると、子のタグのパスも')
+  t.eq(s:file('2026-12-10.md')[8], 'tag: [紙](20261202000000.md)', '昔のパスの文字は、名前だけに直る')
   t.eq(s:file('20261202000000.md')[5], 'tag: [知識管理](20261201000000.md)', 'グループの親の文字も')
   s:stop()
 end)

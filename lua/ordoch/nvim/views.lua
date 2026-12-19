@@ -243,7 +243,7 @@ function M.open_group(gfile, vopts)
     rows[#rows + 1] = { icon = 'parent', text = 'Index', up = 'index', action = M.open_index }
   else
     for _, p in ipairs(g.parents) do
-      rows[#rows + 1] = { icon = 'parent', text = idx:path(p), up = p, action = function() M.open_group(p) end }
+      rows[#rows + 1] = { icon = 'parent', text = idx:group_label(p), up = p, action = function() M.open_group(p) end }
     end
   end
   local subs = idx:subgroups(gfile)
@@ -364,6 +364,8 @@ function M.rename_group(gfile, after)
   vim.ui.input({ prompt = T('新しい名前: '), default = g.title }, function(name)
     name = name and vim.trim(name) or ''
     if name == '' or name == g.title then return end
+    if name:find('/', 1, true) then return vim.notify(T('グループの名前に / は使えません'), vim.log.levels.WARN) end
+    if store.index:find_group(name, gfile) then return vim.notify(T('同じ名前のグループがあります'), vim.log.levels.WARN) end
     local lines = store.read(gfile)
     local doc = require('ordoch.core.parse').parse(lines)
     if doc.title then lines[doc.title.line] = '# ' .. name end
@@ -625,14 +627,14 @@ function M.organize(buf)
   local function warn_blocked(n)
     if n > 0 then vim.notify(I.f('%d 件は、自分自身・自分の下・グループの親を増やす操作のため、動かしませんでした', n), vim.log.levels.INFO) end
   end
-  -- t: 文章に所属グループを足す。グループには使えない（グループの親は1つ。移すなら M）
+  -- t: 所属グループを足す（グループにも使える。親は複数可。自分・自分の下には入れない）
   map('n', 't', function()
     local rows = selected_rows(buf)
     if #rows == 0 then return end
     local blocked = 0
     ops.pick_group(function(to)
       for _, r in ipairs(rows) do
-        if r.group or not put_in(r, to) then blocked = blocked + 1 end
+        if not put_in(r, to) then blocked = blocked + 1 end
       end
       warn_blocked(blocked)
       done()
@@ -672,7 +674,7 @@ function M.organize(buf)
     end
     if #targets == 0 then return end
     local names = {}
-    for _, f in ipairs(targets) do names[#names + 1] = store.index:path(f) end
+    for _, f in ipairs(targets) do names[#names + 1] = store.index.notes[f].title end
     vim.ui.input({ prompt = I.f('%s を解体する？ 中身は 1 つ上へ戻る。yes: ', table.concat(names, ', ')) }, function(a)
       if a ~= 'yes' then return end
       local leaving_self = false

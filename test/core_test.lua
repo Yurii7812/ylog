@@ -308,7 +308,10 @@ local vfs = {
 }
 local idx = Index.new(vfs, '/v')
 idx:refresh()
-t.eq(idx:path('20261202000000.md'), 'PKM/紙', 'グループのパス')
+t.eq(idx:group_label('20261202000000.md'), '(PKM)紙', 'グループの表示は (親)名前')
+t.eq(idx:group_label('20261201000000.md'), 'PKM', '親なしは名前だけ')
+t.eq(idx:find_group(' ｐｋｍ '), '20261201000000.md', '名前は全角半角・大文字小文字・前後の空白を同じとみなす')
+t.eq(idx:find_group('PKM', '20261201000000.md'), nil, '自分自身は除く')
 local tops = {}
 for _, g in ipairs(idx:top_groups()) do tops[#tops + 1] = g.title end
 t.eq(tops, { 'PKM', '哲学' }, '一番上のグループは作った順')
@@ -327,7 +330,7 @@ t.eq(Index.label(cands[1].note, cands[1].unit), '読書', '名前に当たった
 vault['20261204000000.md'] = { '---', 'type: group', '---', '# A', 'tag: [B](20261205000000.md)' }
 vault['20261205000000.md'] = { '---', 'type: group', '---', '# B', 'tag: [A](20261204000000.md)' }
 idx:refresh()
-t.eq(idx:path('20261204000000.md'), 'B/A', '循環しても止まる')
+t.ok(idx:group_label('20261204000000.md'):find('A', 1, true), '循環していても表示は止まる')
 
 -- 検索（優先と並び）
 do

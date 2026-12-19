@@ -154,16 +154,37 @@ function M:groups()
   return out
 end
 
---- グループの正式なパス（最初の親をたどる。循環しても止まる）
-function M:path(file)
-  local parts, seen = {}, {}
-  local cur = file
-  while cur and self.notes[cur] and not seen[cur] do
-    seen[cur] = true
-    table.insert(parts, 1, self.notes[cur].title)
-    cur = self.notes[cur].parents[1]
+--- グループ名の同一視用（前後の空白・全角半角・大文字小文字をそろえる）
+function M.norm(s)
+  s = (s or ''):gsub('\227\128\128', ' ')
+  s = s:gsub('\239([\188\189])([\128-\191])', function(b2, b3)
+    local cp = 0xFF00 + (b2 == '\188' and 0 or 64) + (b3:byte() - 128)
+    if cp >= 0xFF01 and cp <= 0xFF5E then return string.char(cp - 0xFEE0) end
+    return nil
+  end)
+  return (s:gsub('^%s+', ''):gsub('%s+$', ''):lower())
+end
+
+--- 名前（同一視したもの）が同じグループ。無ければ nil
+function M:find_group(name, except)
+  local want = M.norm(name)
+  if want == '' then return nil end
+  for _, g in ipairs(self:groups()) do
+    if g.file ~= except and M.norm(g.title) == want then return g.file end
   end
-  return table.concat(parts, '/')
+  return nil
+end
+
+--- 画面に出すグループの名前: 「(親)名前」。親が複数なら「(親1, 親2)名前」。検索の判定には使わない
+function M:group_label(file)
+  local n = self.notes[file]
+  if not n then return file end
+  local ps = {}
+  for _, p in ipairs(n.parents or {}) do
+    if self.notes[p] then ps[#ps + 1] = self.notes[p].title end
+  end
+  if #ps == 0 then return n.title end
+  return '(' .. table.concat(ps, ', ') .. ')' .. n.title
 end
 
 --- 一番上のグループ（親の無いもの）。作った順
@@ -296,7 +317,7 @@ function M:search(query, opts)
   local hit_groups = {}
   if not opts.file then
     for _, g in ipairs(self:groups()) do
-      if all_in(self:path(g.file)) then
+      if all_in(g.title) then
         hit_groups[g.file] = true
         if opts.groups ~= false then out[#out + 1] = { kind = 'group', note = g, unit = g.units[1], rank = 1, title_hit = true, key = g.created } end
       end
@@ -346,7 +367,7 @@ function M:candidates(query, opts)
   local function score(s) return s and s:lower():find(q, 1, true) ~= nil end
   for _, n in pairs(self.notes) do
     if n.kind == 'group' then
-      if opts.groups and (q == '' or score(self:path(n.file))) then
+      if opts.groups and (q == '' or score(n.title)) then
         hits[#hits + 1] = { kind = 'group', note = n, unit = n.units[1], rank = 0, key = n.created }
       end
     elseif opts.units then

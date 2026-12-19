@@ -245,7 +245,7 @@ T.search = { ro = true, desc = 'ノートを探す。空白で区切った語を
     for i = 1, math.min(#hits, limit) do
       local h = hits[i]
       if h.kind == 'group' then
-        out[#out + 1] = '- グループ ' .. idx:path(h.note.file) .. ' — ' .. h.note.file
+        out[#out + 1] = '- グループ ' .. idx:group_label(h.note.file) .. ' — ' .. h.note.file
       else
         out[#out + 1] = '- ' .. label(h.note, h.unit) .. ' — ' .. ref(h.note, h.unit) .. ' — ' .. (h.unit.excerpt or '')
       end
@@ -277,18 +277,18 @@ T.groups = { ro = true, desc = 'グループの一覧（木の形。中の文章
   return table.concat(out, '\n')
 end }
 
-T.members = { ro = true, desc = 'グループの中の文章（書いた順）。group はグループのファイル名か、グループの名前・道（例 PKM/紙）。',
+T.members = { ro = true, desc = 'グループの中の文章（書いた順）。group はグループのファイル名か、グループの名前。',
   props = { group = { type = 'string' } }, req = { 'group' }, run = function(self, a)
     local idx = self:idx()
     local g = idx.notes[a.group]
     if not g then
       for _, x in ipairs(idx:groups()) do
-        if x.title == a.group or idx:path(x.file) == a.group then g = x end
+        if idx.norm(x.title) == idx.norm(a.group) then g = x end
       end
     end
     if not g or g.kind ~= 'group' then error('グループがありません: ' .. tostring(a.group)) end
     if hidden(self, g) then error('このグループは利用者が AI に見せない設定です') end
-    local out = { idx:path(g.file) }
+    local out = { idx:group_label(g.file) }
     for _, s in ipairs(idx:subgroups(g.file)) do out[#out + 1] = '- グループ ' .. s.title .. ' — ' .. s.file end
     for _, m in ipairs(idx:members(g.file)) do
       if not hidden(self, m.note, m.unit) then out[#out + 1] = '- ' .. label(m.note, m.unit) .. ' — ' .. ref(m.note, m.unit) .. ' — ' .. (m.unit.excerpt or '') end
@@ -437,16 +437,17 @@ T.add_tag = { cat = 'organize', desc = 'ある文章を、今あるグループ�
     local idx, n, u = find(self, a.file, a.heading)
     local g = idx.notes[a.group]
     if not g then
-      for _, x in ipairs(idx:groups()) do if x.title == a.group or idx:path(x.file) == a.group then g = x end end
+      for _, x in ipairs(idx:groups()) do if idx.norm(x.title) == idx.norm(a.group) then g = x end end
     end
     if not g or g.kind ~= 'group' then error('グループがありません: ' .. tostring(a.group) .. '（新しいグループは利用者が作ります）') end
+    if n.kind == 'group' then error('グループの親は AI には決められません（利用者がします）') end
     if not u.line then error('見出しの無い所にはタグを付けられません') end
     for _, r in ipairs(u.rels) do if r.kind == 'tag' and r.file == g.file then return 'もう入っています' end end
     local path = self.vault .. '/' .. n.file
     local before = self.fs.read(path) or {}
-    local after = rel.add(before, u.line, { kind = 'tag', text = idx:path(g.file), file = g.file })
+    local after = rel.add(before, u.line, { kind = 'tag', text = g.title, file = g.file })
     self:cas_write(n.file, before, after)
-    return '「' .. label(n, u) .. '」を ' .. idx:path(g.file) .. ' に入れました'
+    return '「' .. label(n, u) .. '」を ' .. g.title .. ' に入れました'
   end }
 
 T.rewrite = { cat = 'rewrite', desc = 'ある見出しの下の文章（その見出しのブロックだけ）を、新しい文章に置き換える。利用者のノートも、利用者が明示的に頼んだ時だけ（改行だけの直しも含む）。見出し・関係の行（reply:/tag:）・ほかのブロックは変わらない。',

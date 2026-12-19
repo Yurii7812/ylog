@@ -98,26 +98,25 @@ function M.retag(file, unit_line, gfile, to)
   if changed then store.write(file, lines) end
 end
 
---- グループを作る（なければ）。"親/子" と打てば親の下に作る。ファイル名を返す
-function M.ensure_group(path)
+--- グループを作る（なければ）。名前は全体で一意（空白・全角半角・大文字小文字は同じとみなす）。
+--- parent があれば、その小グループとして作る。ファイル名を返す。使えない名前なら nil
+function M.ensure_group(name, parent)
   local idx = store.refresh()
-  local parts = vim.split(path, '/', { trimempty = true })
-  local parent
-  for i = 1, #parts do
-    local want = table.concat(parts, '/', 1, i)
-    local found
-    for _, g in ipairs(idx:groups()) do
-      if idx:path(g.file) == want then found = g.file end
-    end
-    if not found then
-      found = store.new_name()
-      local lines = { '---', 'type: group', '---', '# ' .. parts[i] }
-      if parent then lines[#lines + 1] = rel.format_line({ kind = 'tag', text = idx:path(parent), file = parent }) end
-      store.create(found, lines)
-    end
-    parent = found
+  name = vim.trim(name or '')
+  if name == '' then return nil end
+  if name:find('/', 1, true) then
+    vim.notify(require('ordoch.nvim.i18n').t('グループの名前に / は使えません'), vim.log.levels.WARN)
+    return nil
   end
-  return parent
+  local found = idx:find_group(name)
+  if found then return found end
+  found = store.new_name()
+  local lines = { '---', 'type: group', '---', '# ' .. name }
+  if parent and idx.notes[parent] then
+    lines[#lines + 1] = rel.format_line({ kind = 'tag', text = idx.notes[parent].title, file = parent })
+  end
+  store.create(found, lines)
+  return found
 end
 
 --- グループの先頭（YAML）に check: true があるか。索引が古い（gC の直後など）ことがあるので、ファイルを見る
@@ -133,7 +132,7 @@ end
 
 local function tag_rel(gfile)
   local idx = store.index
-  local r = { kind = 'tag', text = idx:path(gfile), file = gfile }
+  local r = { kind = 'tag', text = idx.notes[gfile].title, file = gfile }
   if group_is_check(gfile) then r.check = false end
   return r
 end
@@ -144,30 +143,27 @@ function M.pick_group(on_choose, opts)
   local idx = store.refresh()
   picker.open({
     prompt = opts.prompt or 'タグ: ',
-    help = { 'Enter 付ける（無ければ作る）', '↑↓ 選ぶ', 'Tab 候補を入れる', 'Esc やめる', '親/子 で階層' },
+    help = { 'Enter 付ける（無ければ作る）', '↑↓ 選ぶ', 'Tab 候補を入れる', 'Esc やめる' },
     items = function(q)
       local out = {}
       for _, h in ipairs(idx:candidates(q, { groups = true })) do
         if not (opts.exclude and opts.exclude[h.note.file]) then
-          out[#out + 1] = { icon = 'group', text = idx:path(h.note.file), data = h.note.file }
+          out[#out + 1] = { icon = 'group', text = idx:group_label(h.note.file), title = h.note.title, data = h.note.file }
         end
       end
       local q2 = vim.trim(q)
       if q2 ~= '' then
         local exact = false
-        for _, it in ipairs(out) do if it.text == q2 then exact = true end end
+        for _, it in ipairs(out) do if it.title and Index.norm(it.title) == Index.norm(q2) then exact = true end end
         if not exact then out[#out + 1] = { icon = 'group', text = q2, detail = require('ordoch.nvim.i18n').t('新しく作る'), new = q2 } end
       end
       return out
     end,
     on_choose = function(item)
       if not item then return end
-      local new = item.new
-      if new and opts.base and not new:find('/', 1, true) then
-        -- 「移す」で新しい名前だけ打ったら、今いるグループの下に作る（細分化）
-        new = store.index:path(opts.base) .. '/' .. new
-      end
-      local gfile = new and M.ensure_group(new) or item.data
+      -- 「移す」で新しい名前だけ打ったら、今いるグループの下に作る（細分化）
+      local gfile = item.new and M.ensure_group(item.new, opts.base) or item.data
+      if not gfile then return end
       store.refresh()
       on_choose(gfile)
     end,
@@ -262,7 +258,7 @@ local function unit_items(idx, q, with_groups)
   local out = {}
   for _, h in ipairs(idx:candidates(q, { units = true, groups = with_groups })) do
     if h.kind == 'group' then
-      out[#out + 1] = { icon = 'group', text = idx:path(h.note.file), data = h }
+      out[#out + 1] = { icon = 'group', text = idx:group_label(h.note.file), data = h }
     else
       local n, u = h.note, h.unit
       local icon = u.level == 1 and (n.kind == 'diary' and 'diary' or 'note') or nil
@@ -280,7 +276,7 @@ end
 --- 行き先 h（候補）へのリンクの {text, file, anchor}。名前の無いブロックには名前を付ける
 local function resolve_target(h)
   if h.kind == 'group' then
-    return { text = store.index:path(h.note.file), file = h.note.file }
+    return { text = store.index.notes[h.note.file].title, file = h.note.file }
   end
   local n, u = h.note, h.unit
   if u.level == 1 then return { text = n.title, file = n.file } end
@@ -577,7 +573,7 @@ function M.retext_groups()
     local need = false
     for _, u in ipairs(n.units) do
       for _, r in ipairs(u.rels) do
-        if r.kind == 'tag' and idx.notes[r.file] and idx:path(r.file) ~= r.text then need = true end
+        if r.kind == 'tag' and idx.notes[r.file] and idx.notes[r.file].title ~= r.text then need = true end
       end
     end
     if need then
@@ -585,7 +581,7 @@ function M.retext_groups()
       for i, l in ipairs(lines) do
         local r = rel.parse_line(l)
         if r and r.kind == 'tag' and idx.notes[r.file] then
-          lines[i] = rel.retext_tag_line(l, r.file, idx:path(r.file))
+          lines[i] = rel.retext_tag_line(l, r.file, idx.notes[r.file].title)
         end
       end
       store.write(f, lines)
