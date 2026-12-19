@@ -247,7 +247,7 @@ function M.setup_keys()
   put(api.nvim_get_current_buf())
 end
 
---- gl / gL の絞り込み中は、[ ] が次・前のチェックボックス（チェック付きの tag の行）へ動く
+--- gb / gB の絞り込み中は、[ ] が次・前のチェックボックス（チェック付きの tag の行）へ動く
 local function checkbox_rows(buf)
   local st = require('ordoch.nvim.go').state[buf]
   local want = st and require('ordoch.nvim.go').CHECK_MODES[st.mode]

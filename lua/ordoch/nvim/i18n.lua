@@ -5,7 +5,7 @@ local M = {}
 local en = {
   -- 操作説明（キー＋説明はまとめて1つ）
   ['gj 今日'] = 'gj today', ['gj 今日（Ctrl+J も）'] = 'gj today (Ctrl+J too)', ['gk 区切り'] = 'gk block', ['gK 小区切り'] = 'gK sub-block',
-  ['ga 名前'] = 'ga name', ['gt タグ'] = 'gt tag', ['gl リンク'] = 'gl link', ['gr リプライ'] = 'gr reply',
+  ['ga 名前'] = 'ga name', ['gt タグ'] = 'gt tag', ['gb リンク'] = 'gb link', ['gr リプライ'] = 'gr reply',
   ['gs 検索'] = 'gs search', ['go 整理'] = 'go organize', ['gc 連なり'] = 'gc thread',
   ['gi Index'] = 'gi Index', ['Tab 次のリンク'] = 'Tab next link', ['Enter 開く'] = 'Enter open',
   ['BS 戻る'] = 'BS back', ['gA 大ブロックの名前'] = 'gA outer block name', ['gN ノートの名前'] = 'gN note name', ['ga 見出しの名前'] = 'ga heading name', ['gN グループの名前'] = 'gN group name', ['gT 所属の編集'] = 'gT edit groups', ['gA 表示名'] = 'gA display name', ['gT 所属'] = 'gT groups', ['表示名を付ける所属（tag の行）の上で押します'] = 'Press this on a tag line (a membership)', ['このグループの中での表示名: '] = 'Name inside this group: ',
@@ -44,7 +44,7 @@ local en = {
   ['起動画面'] = 'Start screen', ['行の時刻'] = 'Line times', ['動く'] = 'Move', ['書く'] = 'Write', ['選ぶ・つなぐ（go）'] = 'Select and relate (go)', ['整理する'] = 'Organize', ['探す・取り込む'] = 'Search and import', ['設定・ヘルプ'] = 'Settings and help', ['そのほか'] = 'Other', ['c 連なり'] = 'c chains', ['c 本文'] = 'c bodies', ['C 連なり'] = 'C chains', ['連なり表示'] = 'chain view', ['余分な空行の整理'] = 'Tidy blank lines', ['する'] = 'on', ['しない'] = 'off', ['出す'] = 'show', ['出さない'] = 'skip', ['端末のまま'] = 'terminal default',
   ['行の時刻を出します'] = 'Line times shown', ['行の時刻を隠します'] = 'Line times hidden',
   ['開けるノートの画面ではありません'] = 'This screen is not a note', [' で開きました'] = ' opened', ['既定のアプリで開きました'] = 'Opened in the default app',
-  ['gm 未所属だけ'] = 'gm ungrouped only', ['gM 外したものだけ'] = 'gM excluded only', ['gl 未チェックだけ'] = 'gl unchecked only', ['gL チェック全部'] = 'gL all checks', ['gL 済みだけ'] = 'gL done only', ['gx 外す'] = 'gx exclude', ['q 戻る'] = 'q back', ['gn 新しいノート'] = 'gn new note', ['ジャーナルの画面で使います'] = 'Use this in the journal screen', ['ノートの名前: '] = 'Note name: ', ['グループの名前に / | [ ] は使えません'] = 'A group name cannot contain / | [ ]', ['同じ名前のグループがあります'] = 'A group with that name already exists',
+  ['gm 未所属だけ'] = 'gm ungrouped only', ['gM 外したものだけ'] = 'gM excluded only', ['gb 未チェックだけ'] = 'gb unchecked only', ['gB チェック全部'] = 'gB all checks', ['gB 済みだけ'] = 'gB done only', ['gx 外す'] = 'gx exclude', ['q 戻る'] = 'q back', ['gn 新しいノート'] = 'gn new note', ['ジャーナルの画面で使います'] = 'Use this in the journal screen', ['ノートの名前: '] = 'Note name: ', ['グループの名前に / | [ ] は使えません'] = 'A group name cannot contain / | [ ]', ['同じ名前のグループがあります'] = 'A group with that name already exists',
   ['ge で開くアプリ'] = 'App for ge', ['既定のアプリ'] = 'default app',
   ['画像を取ってこられませんでした'] = 'Could not download the image', ['貼れるもの（画像・文字）がクリップボードにありません'] = 'Nothing to paste (image or text) on the clipboard',
   ['困った時のよくある質問'] = 'Frequently asked questions',

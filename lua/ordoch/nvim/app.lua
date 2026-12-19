@@ -707,8 +707,8 @@ local function keys()
   local function go_mod() return require('ordoch.nvim.go') end
   map('n', 'gm', function() go_mod().toggle_mode('ungrouped') end, { desc = '未所属だけ表示' })
   map('n', 'gM', function() go_mod().toggle_mode('excluded') end, { desc = '外したものだけ表示' })
-  map('n', 'gl', function() go_mod().toggle_mode('unchecked') end, { desc = 'チェックしていないものだけ' })
-  map('n', 'gL', function() go_mod().cycle_check() end, { desc = 'チェックしたもの・済みだけ' })
+  map('n', 'gb', function() go_mod().toggle_mode('unchecked') end, { desc = 'チェックしていないものだけ' })
+  map('n', 'gB', function() go_mod().cycle_check() end, { desc = 'チェックしたもの・済みだけ' })
   map('n', 'gx', function()
     local buf = api.nvim_get_current_buf()
     if not go_mod().state[buf] then return vim.notify(require('ordoch.nvim.i18n').t('ジャーナルの画面で使います'), vim.log.levels.WARN) end
@@ -719,11 +719,16 @@ local function keys()
   map('n', 'gz', function() render.chain_close_all(api.nvim_get_current_buf(), true) end, { desc = '連なりを全部閉じて元のブロックへ' })
   map('n', 'gZ', function() render.chain_close_all(api.nvim_get_current_buf(), true) end, { desc = '連なりを全部閉じる' })
   map('n', 'gu', function() ops.go_up() end, { desc = '上（親）へ' })
+  map('n', 'gl', function() ops.link() end, { desc = 'リンクを選んで入れる（検索。何も打たなければ新しい順）' })
+  map('n', 'gr', function() ops.continue_pick() end, { desc = 'リプライ: 続き元を選んで、日記の一番下から書く' })
+  map('n', 'gR', function() ops.reply_today() end, { desc = 'リプライ: このブロックの続きを日記の一番下から書く' })
+  map('n', ']c', function() ops.chain_jump(1) end, { desc = '連なりの一番先へ' })
+  map('n', '[c', function() ops.chain_jump(-1) end, { desc = '連なりの最初へ' })
   map('n', 'gr', function() ops.continue_pick() end, { desc = '続きを書く（続き元を選ぶ）' })
   map('n', 'gR', function() ops.reply_today() end, { desc = 'このブロックの続きを書く' })
   map('n', 'gH', function() require('ordoch.nvim.start').display_screen() end, { desc = '表示設定' })
   map('n', 'gC', function()
-    -- チェック付きの tag の行（gl・gL の [ ] で乗った所）なら済み⇔まだ。それ以外は行頭の - [ ]
+    -- チェック付きの tag の行（gb・gB の [ ] で乗った所）なら済み⇔まだ。それ以外は行頭の - [ ]
     if require('ordoch.nvim.go_sel').toggle_tag_check(api.nvim_get_current_buf()) then return end
     local l = api.nvim_win_get_cursor(0)[1]; M.toggle_checkbox(l, l)
   end, { desc = 'チェックボックス' })

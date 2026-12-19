@@ -4,7 +4,7 @@
 --   ・本文はそのまま書き直せる。保存は日ごとに、元の日記のファイルへ戻す（表示のつながりでファイルを書き換えない）。
 --     どの行がどの日記かは、各日の1行目に付けた印（extmark）で覚える。
 --   ・キー（go の中）: Space・v・V で選ぶ / gt 入れる / l r R つなぐ / y コピー / q 一段戻る（選択を解除→go を終える）
---     絞り込み gm（未所属だけ）・gM（外したものだけ）・gl・gL と、gx（外す）は go の外でも使える。
+--     絞り込み gm（未所属だけ）・gM（外したものだけ）・gb・gB と、gx（外す）は go の外でも使える。
 local links = require('ordoch.nvim.links')
 local parse = require('ordoch.core.parse')
 local rel = require('ordoch.core.rel')
@@ -348,7 +348,7 @@ local function has_check(rels, want) -- want: false = まだ（[ ]）・true = �
   return false
 end
 
---- チェックの絞り込み（gl / gL）の名前 → 見るチェックの状態
+--- チェックの絞り込み（gb / gB）の名前 → 見るチェックの状態
 local CHECK_MODES = { unchecked = false, checked = true, checkall = 'any' }
 M.CHECK_MODES = CHECK_MODES
 
@@ -641,7 +641,7 @@ function M.enter(buf)
   pcall(function() require('ordoch.nvim.search').refresh_help() end)
 end
 
---- gm / gM / gl: 絞り込みの切り替え（もう一度で解除）。go の外でも使える（使うと go に入る）
+--- gm / gM / gb: 絞り込みの切り替え（もう一度で解除）。go の外でも使える（使うと go に入る）
 function M.toggle_mode(mode)
   local buf = api.nvim_get_current_buf()
   local st = M.state[buf]
@@ -652,7 +652,7 @@ function M.toggle_mode(mode)
   require('ordoch.nvim.go_sel').set_help(buf)
 end
 
---- gL: チェックの付いたもの全部 → 済みだけ → 全部
+--- gB: チェックの付いたもの全部 → 済みだけ → 全部
 function M.cycle_check()
   local buf = api.nvim_get_current_buf()
   local st = M.state[buf]

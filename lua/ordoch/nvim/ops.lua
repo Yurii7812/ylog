@@ -596,7 +596,6 @@ end
 
 --- gl: カーソルの所にリンクを入れる
 function M.link()
-  if require('ordoch.nvim.search').intercept('link') then return end
   M.save_current()
   local idx = store.refresh()
   local win = api.nvim_get_current_win()
@@ -696,7 +695,6 @@ end
 
 --- gr: リプライ先を選んで、今のブロックの後ろにリプライを書き始める
 function M.reply()
-  if require('ordoch.nvim.search').intercept('reply') then return end
   M.save_current()
   local idx = store.refresh()
   local buf = api.nvim_get_current_buf()
@@ -738,9 +736,20 @@ function M.continue_pick()
   })
 end
 
+--- ]c / [c: 連なりの一番先 / 最初のブロックへ飛ぶ
+function M.chain_jump(dir)
+  local unit = M.unit_at_cursor()
+  if not unit then return end
+  local n, u = require('ordoch.nvim.render').chain_edge(unit.file, unit.line, dir)
+  if not n then
+    vim.notify(require('ordoch.nvim.i18n').t('連なりがありません'), vim.log.levels.INFO)
+    return
+  end
+  M.open_line(n.file, u.line or u.first)
+end
+
 --- gR: カーソルの単位へのリプライを、今日の日記の最後に書き始める
 function M.reply_today()
-  if require('ordoch.nvim.search').intercept('reply_today') then return end
   local h = M.hit_at_cursor()
   if h then M.reply_today_to(h) end
 end

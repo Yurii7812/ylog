@@ -116,7 +116,7 @@ M.icon_len = {}
 M.rows = {}
 M.kind = {}
 M.organizing = {}
-M.check_mode = {} -- グループごとのチェックの絞り込み（gl / gL）: unchecked | checkall | checked
+M.check_mode = {} -- グループごとのチェックの絞り込み（gb / gB）: unchecked | checkall | checked
 local fns = api.nvim_create_namespace('ordoch.views.focus')
 
 
@@ -232,7 +232,7 @@ function M.open_group(gfile, vopts)
     end
   end
   local members = idx:members(gfile)
-  -- gl / gL: チェックの絞り込み（未チェックだけ / 付いたもの全部 / 済みだけ）
+  -- gb / gB: チェックの絞り込み（未チェックだけ / 付いたもの全部 / 済みだけ）
   local cm = M.check_mode[gfile]
   if cm and is_check then
     local keep = {}
@@ -272,7 +272,7 @@ function M.open_group(gfile, vopts)
   local help = { 'Enter 開く', 'Tab 次', 'BS 戻る', 'go 整理', 'ga 名前', 'gi Index', 'gj 今日' }
   if is_check then
     table.insert(help, 2, 'Space 済み⇔まだ')
-    table.insert(help, 3, ({ unchecked = 'gl 未チェックだけ', checkall = 'gL チェック全部', checked = 'gL 済みだけ' })[cm] or 'gl・gL 絞り込み')
+    table.insert(help, 3, ({ unchecked = 'gb 未チェックだけ', checkall = 'gB チェック全部', checked = 'gB 済みだけ' })[cm] or 'gb・gB 絞り込み')
   end
   local buf = show('group/' .. gfile, rows, help, vim.tbl_extend('force', vopts or {}, { kind = gfile }))
   local o = { buffer = buf, nowait = true }
@@ -293,18 +293,18 @@ function M.open_group(gfile, vopts)
     if row and row.group and row.group ~= gfile and row.action then row.action() end
   end, o)
   if is_check then
-    vim.keymap.set('n', 'gl', function()
+    vim.keymap.set('n', 'gb', function()
       M.check_mode[gfile] = M.check_mode[gfile] ~= 'unchecked' and 'unchecked' or nil
       M.open_group(gfile)
     end, o)
-    vim.keymap.set('n', 'gL', function()
+    vim.keymap.set('n', 'gB', function()
       local c = M.check_mode[gfile]
       M.check_mode[gfile] = (c == 'checkall' and 'checked') or (c == 'checked' and nil) or 'checkall'
       M.open_group(gfile)
     end, o)
   else
-    pcall(vim.keymap.del, 'n', 'gl', { buffer = buf })
-    pcall(vim.keymap.del, 'n', 'gL', { buffer = buf })
+    pcall(vim.keymap.del, 'n', 'gb', { buffer = buf })
+    pcall(vim.keymap.del, 'n', 'gB', { buffer = buf })
   end
   if is_check then
     vim.keymap.set('n', '<Space>', function()

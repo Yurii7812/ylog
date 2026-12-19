@@ -153,6 +153,16 @@ local function chain_all(n, unit)
 end
 M.chain_of = chain_of
 
+--- 連なりの端: dir>0 は一番先（子孫の最後）、dir<0 は最初（先祖の一番古い）。無ければ nil
+function M.chain_edge(file, fline, dir)
+  local ch = chain_of(file, fline)
+  if not ch then return nil end
+  local ups, downs = chain_all(ch.note, ch.unit)
+  local list = dir > 0 and downs or ups
+  local x = dir > 0 and list[#list] or list[1]
+  if x then return x.note, x.unit end
+end
+
 --- ブロックの本文（rel の行・空行を除く）
 local function block_body(note, unit)
   local lines = vim.fn.filereadable(store().path(note.file)) == 1 and vim.fn.readfile(store().path(note.file)) or {}

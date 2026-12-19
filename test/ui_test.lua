@@ -293,7 +293,7 @@ case('グループの画面: 親・小グループ・文章（時間の順）・
   s:stop()
 end)
 
-case('「タスク」グループ: 作ると印が付く・その下は全部チェック付き（場所で決まる）・Space で済み・gl gL で絞る', function()
+case('「タスク」グループ: 作ると印が付く・その下は全部チェック付き（場所で決まる）・Space で済み・gb gB で絞る', function()
   local d = os.date('%Y-%m-%d')
   local files = { [d .. '.md'] = { '---', 'diary: ' .. d, '---', '# ' .. d, '', '## 話1', '', '本文1', '', '## 話2', '', '本文2' } }
   local s = S.start({ cols = 80, rows = 24, files = files })
@@ -314,11 +314,11 @@ case('「タスク」グループ: 作ると印が付く・その下は全部チ
   s:keys('/話1<CR>', 200)
   s:keys('<Space>', 500)
   t.ok(table.concat(s:file(d .. '.md'), '\n'):find('tag: [タスク](' .. root .. ') [x]', 1, true), 'Space で済み')
-  s:keys('gl', 500)
-  t.ok(not table.concat({ unpack(s:screen(), 1, 20) }, '\n'):find('話1', 1, true), 'gl: 済みは隠れる')
-  s:keys('gl', 400)
-  s:keys('gL', 500)
-  t.ok(table.concat({ unpack(s:screen(), 1, 20) }, '\n'):find('話1', 1, true), 'gL: チェックの付いたもの全部')
+  s:keys('gb', 500)
+  t.ok(not table.concat({ unpack(s:screen(), 1, 20) }, '\n'):find('話1', 1, true), 'gb: 済みは隠れる')
+  s:keys('gb', 400)
+  s:keys('gB', 500)
+  t.ok(table.concat({ unpack(s:screen(), 1, 20) }, '\n'):find('話1', 1, true), 'gB: チェックの付いたもの全部')
   s:stop()
 end)
 
@@ -925,25 +925,25 @@ case('go: Space で日をまたいで選んで gt・gx で外す・gm で未所�
   s:stop()
 end)
 
-case('go: gl で未チェックだけ・gL でチェックの付いたもの全部 → 済みだけ → 全部（Vim の u などは使わない）', function()
+case('go: gb で未チェックだけ・gB でチェックの付いたもの全部 → 済みだけ → 全部（Vim の u などは使わない）', function()
   local files = diaries(3)
   files['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 話1', 'tag: [読書](20261201000000.md) [x]', '', '本文1' }
   files['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 話2', 'tag: [読書](20261201000000.md) [ ]', '', '本文2' }
   local s = S.start({ cols = 70, rows = 22, files = files })
   local function screen() return table.concat({ unpack(s:screen(), 1, 20) }, '\n') end
   s:keys('<Esc>go', 600)
-  s:keys('gl', 500)
+  s:keys('gb', 500)
   local b = screen()
-  t.ok(b:find('本文2', 1, true) and not b:find('本文1', 1, true) and not b:find('本文3', 1, true), 'gl でチェックしていないものだけ: ' .. b)
-  t.ok(row_of(s, 'gl 未チェックだけ'), '下に絞り込みの名前が出る')
-  s:keys('gl', 400)
-  s:keys('gL', 500)
+  t.ok(b:find('本文2', 1, true) and not b:find('本文1', 1, true) and not b:find('本文3', 1, true), 'gb でチェックしていないものだけ: ' .. b)
+  t.ok(row_of(s, 'gb 未チェックだけ'), '下に絞り込みの名前が出る')
+  s:keys('gb', 400)
+  s:keys('gB', 500)
   b = screen()
-  t.ok(b:find('本文1', 1, true) and b:find('本文2', 1, true) and not b:find('本文3', 1, true), 'gL でチェックの付いたもの全部: ' .. b)
-  s:keys('gL', 500)
+  t.ok(b:find('本文1', 1, true) and b:find('本文2', 1, true) and not b:find('本文3', 1, true), 'gB でチェックの付いたもの全部: ' .. b)
+  s:keys('gB', 500)
   b = screen()
   t.ok(b:find('本文1', 1, true) and not b:find('本文2', 1, true), 'もう一度で済みだけ: ' .. b)
-  s:keys('gL', 400)
+  s:keys('gB', 400)
   s:keys('gg', 300)
   t.ok(row_of(s, '本文1'), 'もう一度で全部（上）')
   s:keys('G', 300)
@@ -1935,7 +1935,7 @@ case('チェック付きグループに gt で入れると、tag の行にも [ 
   s:stop()
 end)
 
-case('gm・gl は go に入らなくても使える・q で戻る（選択 → 絞り込み）・gn は新しいノートを開くだけ', function()
+case('gm・gb は go に入らなくても使える・q で戻る（選択 → 絞り込み）・gn は新しいノートを開くだけ', function()
   local files = diaries(2)
   files['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 話1', 'tag: [読書](20261201000000.md)', '', '本文1' }
   files['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' }
@@ -1952,8 +1952,8 @@ case('gm・gl は go に入らなくても使える・q で戻る（選択 → �
   t.ok(not row_of(s, '選択 1') and row_of(s, 'gm 未所属だけ'), 'q 1回目: 選択だけ解除（絞り込みは残る）')
   s:keys('q', 300)
   t.ok(not row_of(s, 'gm 未所属だけ') and row_of(s, '本文1'), 'q 2回目: 終わって全部に戻る')
-  s:keys('gl', 400)
-  t.ok(row_of(s, 'gl 未チェックだけ'), 'gl も go の外から使える')
+  s:keys('gb', 400)
+  t.ok(row_of(s, 'gb 未チェックだけ'), 'gb も go の外から使える')
   s:keys('q', 300)
   local before = #s:files()
   s:eval([[(function() vim.ui.input = function(o, cb) cb('新しい話') end; return 1 end)()]])
@@ -2063,14 +2063,14 @@ case('gA: グループの中だけの表示名（元のタイトルは変えな�
   s:stop()
 end)
 
-case('gl の絞り込み中は [ ] が次・前のチェックボックスへ動き、gC で済み⇔まだ（go の外でも）', function()
+case('gb の絞り込み中は [ ] が次・前のチェックボックスへ動き、gC で済み⇔まだ（go の外でも）', function()
   local files = diaries(3)
   files['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 話1', 'tag: [読書](20261201000000.md) [ ]', '', '本文1' }
   files['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 話2', 'tag: [読書](20261201000000.md) [ ]', '', '本文2' }
   files['20261201000000.md'] = { '---', 'type: group', 'task: true', '---', '# 読書' }
   local s = S.start({ cols = 70, rows = 22, files = files })
   s:keys('<Esc>gj', 500); s:keys('<Esc>gg', 200)
-  s:keys('gl', 500)
+  s:keys('gb', 500)
   s:keys(']', 300)
   t.eq(s:eval('vim.api.nvim_get_current_line()'), '"読書"', '[ ] で最初のチェックボックスの行に乗る（見える形は名前）')
   s:keys('gC', 400)
@@ -2399,6 +2399,30 @@ case('選んでいる行のアイコンは塗らない（文字の所だけ Visu
   local function cell(str, row, col) return str:match(row .. ':(%d+),(%d+)') and select(col, str:match(row .. ':(%d+),(%d+)')) end
   t.eq(cell(after, 5, 1), cell(before, 5, 1), 'アイコンの色は選んでも変わらない（塗られない）')
   t.ok(cell(after, 5, 2) ~= cell(before, 5, 2), '文字の所は選んだ色になる')
+  s:stop()
+end)
+
+case(']c / [c: 連なりの一番先・最初へ飛ぶ。gl はリンクを選ぶ', function()
+  local files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '',
+      '## 一番目', '', '一番目の本文。', '',
+      '## 二番目', 'reply: [一番目](2026-11-01.md#一番目)', '', '二番目の本文。', '',
+      '## 三番目', 'reply: [二番目](2026-11-01.md#二番目)', '', '三番目の本文。' } }
+  local s = S.start({ cols = 80, rows = 30, files = files })
+  s:keys('<Esc>gj', 500); s:keys('<Esc>', 200)
+  s:keys('/## 一番目<CR>', 300)
+  s:keys(']c', 500)
+  t.ok(s:eval('vim.api.nvim_get_current_line()'):find('三番目', 1, true) or s:peek([[vim.fn.getline(vim.fn.search('^## ', 'bcnW'))]]):find('三番目', 1, true), ']c で一番先（三番目）へ')
+  s:keys('[c', 500)
+  t.ok(s:peek([[vim.fn.getline(vim.fn.search('^## ', 'bcnW'))]]):find('一番目', 1, true), '[c で最初（一番目）へ')
+  s:keys('gl', 500)
+  t.ok(row_of(s, 'リンク:') or row_of(s, 'Enter リンク'), 'gl でリンクの一覧が出る')
+  s:keys('<Esc>', 300)
+  s:keys('/## 二番目<CR>', 300)
+  s:keys('gR', 600)
+  s:type('二番目の続き')
+  s:keys('<Esc>', 300); s:keys(':w<CR>', 400)
+  local _, tl = today_file(s)
+  t.ok(table.concat(tl or {}, '\n'):find('reply: [二番目](2026-11-01.md#二番目)', 1, true), 'gR: 二番目の続きが今日の日記の一番下に入る')
   s:stop()
 end)
 
