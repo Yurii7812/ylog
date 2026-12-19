@@ -23,10 +23,11 @@ M.__index = M
 --   policy() -> { basic = {read=,append=,rewrite=,relate=,organize=}, ops = {道具名 = 'allow'|'deny'|'ask'},
 --                 clients = { ['local'|'remote'] = { basic = {...} } }, deny_groups = {グループのファイル名...},
 --                 custom = '利用者のカスタム指示' }
-M.CATS = { 'read', 'append', 'rewrite', 'relate', 'organize' }
+M.CATS = { 'read', 'append', 'chat', 'rewrite', 'relate', 'organize' }
 M.CAT_NAMES = {
   read = '読み取り（探す・読む・つながりをたどる）',
   append = '書き足し（今日の日記の最後に足す・新しいノートを作る）',
+  chat = 'AI の資料のノートにだけ追記（AI チャットの記録・AI 向けマニュアル）',
   rewrite = '書き換え（今ある文章を直す）',
   relate = 'リンク・リプライ関係の操作',
   organize = 'タグ・グループの操作',
@@ -37,7 +38,7 @@ function M.cat_short(cat)
   local i = name:find('（', 1, true)
   return i and name:sub(1, i - 1) or name
 end
-M.DEFAULT_BASIC = { read = true, append = false, rewrite = false, relate = false, organize = false }
+M.DEFAULT_BASIC = { read = true, append = false, chat = false, rewrite = false, relate = false, organize = false }
 
 --- 保存した設定（mcp の表）から policy を作る。昔の perm（read/journal/organize）も読める
 function M.policy_from(c)
@@ -47,7 +48,7 @@ function M.policy_from(c)
     for _, k in ipairs(M.CATS) do basic[k] = c.basic[k] == true end
     if c.basic.read == nil then basic.read = true end
   else
-    basic = { read = true, append = false, rewrite = false, relate = false, organize = false }
+    basic = { read = true, append = false, chat = false, rewrite = false, relate = false, organize = false }
     if c.perm == 'journal' or c.perm == 'organize' then basic.append = true end
   end
   local d = type(c.detail) == 'table' and c.detail or {}
@@ -66,6 +67,8 @@ function M:decide(name)
   local op = pol.ops and pol.ops[name]
   if op == 'allow' or op == 'deny' or op == 'ask' then return op end
   if t.cat == 'read' or not t.cat then return basic.read ~= false and 'allow' or 'deny' end
+  -- 「書き足し」を許していれば、それより狭い「AI の資料のノートにだけ追記」も許している
+  if t.cat == 'chat' and basic.append then return 'allow' end
   return basic[t.cat] and 'allow' or 'deny'
 end
 
@@ -143,6 +146,8 @@ M.MANUAL = [[# ylog の AI向けマニュアル（組み込み）
 - 書き込む文章は、改行と空白以外は1文字も変えない（変わる場合は ylog が書き込みを断る）。
 - journal: 利用者が「日記に書いておいて」「メモして」と頼んだ時だけ。内容も表現も変えずに書く。意味のまとまり（話題・文の切れ目）ごとに適切に改行を入れる。
 - set_custom_instructions: 利用者が「カスタム指示をこう変えて」と頼んだ時だけ。今の内容は上に出ている。頼まれた変更だけを入れ、ほかは変えない。許されていない権限や道具の設定は、これでは変えられない。
+- append_chat（AI チャットの記録。資料のノート）: 利用者との AI チャットだけ、資料のノートに記録する。資料のノートには、AI の発言も利用者の発言も、話者を付けた小ブロック（`### 話者: 題`）で、言ったとおりに入れる（直すのは音声入力の改行と空白だけ）。題は質問ごと・要点ごとに付ける。項目（ai・role・text・title・reply_to）だけを渡し、見出しは ylog が組み立てる。同じチャットは同じノートの末尾に追記する（作ったノートは覚えている。覚えていなければ、直近の AI チャットの一覧が返るので、利用者に「このノートの続きですか」と確かめてから note を渡す。続きでなければ new=true）。人との会話は特別扱いせず、日記の普通のブロックにする。AI の出した文章は全部「資料」（話者は AI）。利用者の言葉は、利用者が「これ書いといて」と頼んだ時だけ、話者を本人にして書く。日記には、資料の見出しへのリンクと利用者自身の言葉だけを書く。
+- write_manual: 利用者が頼んだ時だけ。題が「AI向けマニュアル」のノート（無ければ作る）の本文を丸ごと置き換える。このノート以外は書けない（AI に書かせる唯一の例外）。変えたら read_manual を読み直す。
 - new_note: 利用者が「新しいノートを作って」と明示的に頼んだ時だけ。日記とは別のノート（gn と同じ）。題と本文を、言い換えずに書く。改行は journal と同じ。新しいブロック（`##`）として今日の日記の最後に入る。
 - reply: 利用者が、ある文章の続きを日記に書いてと頼んだ時だけ。今日の日記に、その文章へのリプライとして入る。
 - add_tag: 利用者が、ある文章をあるグループに入れてと頼んだ時だけ。グループは今あるものだけ（新しいグループは利用者が作る）。
@@ -422,6 +427,131 @@ T.new_note = { cat = 'append', desc = '日記とは別の新しいノートを�
     return '新しいノート「' .. title .. '」（' .. file .. '）を作りました'
   end }
 
+-- AI チャットの資料のノート（K-1〜K-6）-------------------------------------
+local function clean_label(x, fallback)
+  x = (x or ''):gsub('[%c]', ' '):gsub('[%[%]|]', ''):gsub('%s+', ' '):gsub('^ ', ''):gsub(' $', '')
+  return x ~= '' and x or fallback
+end
+
+--- 先頭の n 文字（文字の途中で切らない）
+local function first_chars(text, n)
+  local out, k = {}, 0
+  for ch in (text:match('^[^\n]*') or ''):gmatch('[%z\1-\127\194-\244][\128-\191]*') do
+    k = k + 1
+    if k > n then break end
+    out[#out + 1] = ch
+  end
+  return table.concat(out)
+end
+
+local function chat_notes(self)
+  local out = {}
+  for f, n in pairs(self:idx().notes) do
+    if n.chat then out[#out + 1] = n end
+  end
+  table.sort(out, function(a, b) return (a.chat_at or a.file) > (b.chat_at or b.file) end)
+  return out
+end
+
+T.append_chat = { cat = 'chat', desc = 'AI との会話を、資料のノート（AI チャット）の末尾に、話者つきの小ブロック（### 話者: 題）として追記する。利用者が頼んだ時だけ。項目だけを渡す（見出しは ylog が作る）。同じチャットは同じノートに続ける。',
+  props = { ai = { type = 'string', description = 'AI の名前（話者）' }, role = { type = 'string', description = "'ai' か 'user'（user は利用者が頼んだ時だけ）" },
+    text = { type = 'string' }, title = { type = 'string', description = '小ブロックの題（質問ごと・要点ごと）' },
+    note = { type = 'string', description = '続けるノートのファイル名（省くと、このチャットで作ったノート）' },
+    new = { type = 'boolean', description = '新しいチャットのノートを作る' },
+    reply_to = { type = 'string', description = '返事の相手（ファイル.md#見出し）。省ける' } },
+  req = { 'ai', 'role', 'text' }, run = function(self, a)
+    check_text(a.text)
+    if a.role ~= 'ai' and a.role ~= 'user' then error("role は 'ai' か 'user' です") end
+    local who = a.role == 'user' and '自分' or clean_label(a.ai, 'AI')
+    local title = clean_label(a.title, nil) or clean_label(first_chars(a.text, 20), '発言')
+    self.chats = self.chats or {}
+    local file = a.note and a.note:gsub('^.*/', '') or nil
+    if file then
+      local n = self:idx().notes[file]
+      if not n or not n.chat then error('AI チャットの資料のノートではありません: ' .. file) end
+      if hidden(self, n) then error('このノートは利用者が AI に見せない設定です') end
+    elseif not a.new and self.chats[self.client or ''] then
+      file = self.chats[self.client or '']
+    elseif not a.new then
+      local list = chat_notes(self)
+      if #list > 0 then
+        local out = { 'このチャットで作ったノートを覚えていません。直近の AI チャットは次のとおりです。利用者に「このノートの続きですか」と確かめて、続きなら note にファイル名を渡して、もう一度呼んでください。続きでなければ new=true で呼んでください。' }
+        for i, n in ipairs(list) do
+          if i > 5 then break end
+          out[#out + 1] = '- ' .. n.file .. '（' .. n.title .. '）'
+        end
+        error(table.concat(out, '\n'))
+      end
+    end
+    local block = { '### ' .. who .. ': ' .. title }
+    if a.reply_to and a.reply_to ~= '' then
+      local _, rn, ru = find(self, a.reply_to)
+      block[#block + 1] = rel.format_line({ kind = 'reply', text = anchor_of(ru) or rn.title, file = rn.file, anchor = anchor_of(ru) })
+    end
+    local body = split(a.text)
+    same_chars(a.text, body)
+    for _, l in ipairs(body) do block[#block + 1] = l end
+    local created
+    if not file then
+      local t = self.now and self.now() or os.time()
+      while true do
+        file = os.date('%Y%m%d%H%M%S', t) .. '.md'
+        if not self.fs.exists(self.vault .. '/' .. file) then break end
+        t = t + 1
+      end
+      local when = os.date('%Y-%m-%d %H:%M:%S', t)
+      local lines = { '---', 'by: ai', 'chat: ' .. clean_label(a.ai, 'AI'), 'chat_at: ' .. when, '---', '# ' .. clean_label(a.title, 'AI チャット') .. ' ' .. os.date('%Y-%m-%d', t), '' }
+      self.fs.write(self.vault .. '/' .. file, lines)
+      self.index:update(file, lines)
+      created = true
+    end
+    local before = self.fs.read(self.vault .. '/' .. file) or {}
+    local after = {}
+    for _, l in ipairs(before) do after[#after + 1] = l end
+    while #after > 0 and not after[#after]:match('%S') do after[#after] = nil end
+    after[#after + 1] = ''
+    for _, l in ipairs(block) do after[#after + 1] = l end
+    after[#after + 1] = ''
+    self:cas_write(file, before, after)
+    self.chats[self.client or ''] = file
+    return (created and '新しいチャットの資料のノート（' or '資料のノート（') .. file .. '）に、「' .. who .. ': ' .. title .. '」を追記しました'
+  end }
+
+T.write_manual = { cat = 'chat', desc = '利用者の「AI向けマニュアル」のノート（無ければ作る）の本文を、丸ごと置き換える。利用者が頼んだ時だけ。AI が書いてよい唯一の例外（ほかの文章は書き換えない）。変えたら read_manual を読み直す。',
+  props = { text = { type = 'string' } }, req = { 'text' }, run = function(self, a)
+    if not a.text or not a.text:match('%S') then error('text が空です') end
+    for l in (a.text .. '\n'):gmatch('(.-)\n') do
+      if l:match('^%-%-%-%s*$') or l:match('^#%s') then error('--- の行と # の題の行は書けません') end
+    end
+    local file
+    for f, n in pairs(self:idx().notes) do
+      if n.title == 'AI向けマニュアル' then file = f end
+    end
+    if not file then
+      local t = self.now and self.now() or os.time()
+      while true do
+        file = os.date('%Y%m%d%H%M%S', t) .. '.md'
+        if not self.fs.exists(self.vault .. '/' .. file) then break end
+        t = t + 1
+      end
+      local lines = { '---', 'by: ai', '---', '# AI向けマニュアル', '' }
+      self.fs.write(self.vault .. '/' .. file, lines)
+      self.index:update(file, lines)
+    end
+    local before = self.fs.read(self.vault .. '/' .. file) or {}
+    local after, keep = {}, 0
+    for i, l in ipairs(before) do
+      after[#after + 1] = l
+      if l:match('^#%s') then keep = i; break end
+    end
+    if keep == 0 then error('題の行が見つかりません') end
+    after[#after + 1] = ''
+    for _, l in ipairs(split(a.text)) do after[#after + 1] = l end
+    after[#after + 1] = ''
+    self:cas_write(file, before, after)
+    return 'AI向けマニュアル（' .. file .. '）を書き換えました。read_manual を読み直してください'
+  end }
+
 T.set_custom_instructions = { cat = 'rewrite', desc = '利用者のカスタム指示を置き換える（空文字で消す）。利用者が頼んだ時だけ。今の内容は read_manual に出ている。変えたら、マニュアルを読み直す。',
   props = { text = { type = 'string' } }, req = { 'text' }, run = function(self, a)
     if not self.set_custom then error('この接続では変えられません') end
@@ -539,7 +669,7 @@ T.delete_block = { cat = 'rewrite', desc = 'ある見出し（## / ###）のブ�
   end }
 
 M.TOOLS = T
-M.ORDER = { 'read_manual', 'search', 'read_note', 'groups', 'members', 'related', 'thread', 'journal', 'new_note', 'reply', 'rewrite', 'delete_block', 'set_custom_instructions', 'add_tag' }
+M.ORDER = { 'read_manual', 'search', 'read_note', 'groups', 'members', 'related', 'thread', 'journal', 'new_note', 'append_chat', 'write_manual', 'reply', 'rewrite', 'delete_block', 'set_custom_instructions', 'add_tag' }
 
 function M.tool_list()
   local out = {}

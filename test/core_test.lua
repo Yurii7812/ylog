@@ -681,6 +681,37 @@ do
   local nn = call('new_note', { title = '新しい考え', text = '一行目\n二行目' })
   local nf = nn:match('%d+%.md')
   t.ok(nf and table.concat(files['/v/' .. nf], '\n'):find('# 新しい考え\n\n一行目\n二行目', 1, true), 'MCP: 日記と別の新しいノートを作れる')
+  -- AI チャットの資料のノート（K-1〜K-6）
+  local saved_basic = pol.basic
+  pol.basic = { read = true, chat = true }
+  local c1 = call('append_chat', { ai = 'Claude', role = 'user', text = '質問です\n二行目', title = '最初の質問' })
+  local cf = c1:match('%d+%.md')
+  t.ok(cf, 'MCP: append_chat は「AI の資料のノートにだけ追記」だけで通る（書き足しは不要）')
+  local ctext = table.concat(files['/v/' .. cf], '\n')
+  t.ok(ctext:find('chat: Claude', 1, true) and ctext:find('by: ai', 1, true) and ctext:find('chat_at: ', 1, true), 'MCP: チャットの印と作った時刻が付く')
+  t.ok(ctext:find('### 自分: 最初の質問\n質問です\n二行目', 1, true), 'MCP: 利用者の発言は話者「自分」の小ブロックで、言ったとおりに入る')
+  call('append_chat', { ai = 'Claude', role = 'ai', text = '答えです', title = '答え' })
+  ctext = table.concat(files['/v/' .. cf], '\n')
+  t.ok(ctext:find('### Claude: 答え\n答えです', 1, true), 'MCP: 同じチャットは同じノートの末尾に追記（作ったノートを覚えている）')
+  srv.chats = {}
+  local _, e_ask = call('append_chat', { ai = 'Claude', role = 'ai', text = '続き' })
+  t.eq(e_ask, true, 'MCP: 覚えていなければ、確かめるまで書かない')
+  local ok_note = call('append_chat', { ai = 'Claude', role = 'ai', text = '続き', note = cf })
+  t.ok(table.concat(files['/v/' .. cf], '\n'):find('### Claude: 続き', 1, true) and ok_note, 'MCP: ノートを指せば続けられる')
+  local _, e_rel = call('append_chat', { ai = 'Claude', role = 'ai', text = 'tag: [x](a.md)', note = cf })
+  t.eq(e_rel, true, 'MCP: 本文に tag: / reply: の行は書けない')
+  local _, e_plain = call('append_chat', { ai = 'Claude', role = 'ai', text = 'x', note = '20261213000000.md' })
+  t.eq(e_plain, true, 'MCP: AI チャットでないノートには追記できない')
+  local _, e_jr = call('journal', { text = 'x' })
+  t.eq(e_jr, true, 'MCP: 「資料のノートにだけ追記」では、日記には書けない')
+  call('write_manual', { text = 'いつも日本語で答える' })
+  local mf
+  for f, l in pairs(files) do if table.concat(l, '\n'):find('# AI向けマニュアル', 1, true) then mf = f end end
+  t.ok(mf and table.concat(files[mf], '\n'):find('いつも日本語で答える', 1, true), 'MCP: AI 向けマニュアルだけは AI が書ける（L-5）')
+  pol.basic = { read = true }
+  local _, e_off = call('append_chat', { ai = 'Claude', role = 'ai', text = 'x', note = cf })
+  t.eq(e_off, true, 'MCP: 許していなければ追記できない')
+  pol.basic = saved_basic
   pol.custom = 'いつも敬語で'
   srv.seen = {}
   t.ok(call('read_manual', {}):find('いつも敬語で', 1, true), 'MCP: カスタム指示がマニュアルに入る')

@@ -267,7 +267,7 @@ function M.screen_items(reopen)
   for _, k in ipairs(core().CATS) do
     local idx
     local function toggle() set_basic(k, not M.policy().basic[k]); reopen(idx) end
-    idx = add({ text = '  ' .. (pol.basic[k] and '● ' or '○ ') .. L(core().cat_short(k), ({ read = 'Read', append = 'Append to journal', rewrite = 'Rewrite', relate = 'Links and replies', organize = 'Tags and groups' })[k]),
+    idx = add({ text = '  ' .. (pol.basic[k] and '● ' or '○ ') .. L(core().cat_short(k), ({ read = 'Read', append = 'Append to journal', chat = 'Append to AI chat notes only', rewrite = 'Rewrite', relate = 'Links and replies', organize = 'Tags and groups' })[k]),
       desc = L(core().CAT_NAMES[k] .. '。Enter か ←→ で入り切り。', core().CAT_NAMES[k] .. ' Enter or ←→ toggles.'),
       action = toggle, rightkey = toggle, left = toggle })
   end

@@ -48,7 +48,7 @@ function M.summarize(file, lines)
     title = doc.title and doc.title.text or file:gsub('%.md$', ''),
     kind = fm.type == 'group' and 'group' or (ddate and 'diary' or 'note'),
     date = ddate,
-    by = fm.by, source = fm.source,
+    by = fm.by, source = fm.source, chat = fm.chat, chat_at = fm.chat_at,
     organize = fm.organize, -- 整理グループの印（値は親のファイル名）
     task = fm.task == 'true', -- 「タスク」グループの印（この下にあるグループは、全部チェック付き）
     created = created_of(file),
