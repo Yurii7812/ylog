@@ -723,6 +723,65 @@ end
 ---------------------------------------------------------------------------
 --- file の見出し anchor（nil ならノートの先頭）を開く
 --- ノートを開いて、その行へ
+--- gu: 上（親）へ行く。親が複数なら、ポップアップで選ぶ。
+---   グループの画面 → 親のグループ（無ければ Index）/ ブロック → リプライ元 / 資料（日記でもグループでもないノート）→ ジャーナル
+function M.go_up()
+  local buf = api.nvim_get_current_buf()
+  local views = require('ordoch.nvim.views')
+  local idx = store.refresh()
+  local choices = {}
+  local function choose(list)
+    if #list == 0 then return vim.notify(require('ordoch.nvim.i18n').t('上がありません'), vim.log.levels.INFO) end
+    if #list == 1 then return list[1].go() end
+    picker.open({
+      no_input = true,
+      help = { 'Enter ' .. require('ordoch.nvim.i18n').t('上へ'), 'Esc ' .. require('ordoch.nvim.i18n').t('やめる') },
+      items = function() return list end,
+      on_choose = function(it) if it then it.go() end end,
+    })
+  end
+  local kind = views.kind[buf]
+  if kind == 'index' then return end
+  if kind then
+    local g = idx.notes[kind]
+    for _, p in ipairs(g and g.parents or {}) do
+      choices[#choices + 1] = { icon = 'group', text = idx:group_label(p), go = function() views.open_group(p) end }
+    end
+    if #choices == 0 then return views.open_index() end
+    return choose(choices)
+  end
+  local unit = M.unit_at_cursor()
+  local file = unit and unit.file or store.file_of_buf(buf)
+  local n = file and idx.notes[file]
+  if not n then return end
+  -- リプライ元（reply: の相手）
+  if unit then
+    for _, u in ipairs(n.units) do
+      if u.line == unit.line then
+        for _, r in ipairs(u.rels or {}) do
+          if r.kind == 'reply' then
+            local pn, pu = idx:find_unit(r.file, r.anchor)
+            if pn and pu then
+              choices[#choices + 1] = { icon = 'reply', text = Index.label(pn, pu), go = function() M.open_line(pn.file, pu.line or pu.first) end }
+            end
+          end
+        end
+      end
+    end
+  end
+  if #choices == 0 and n.kind == 'note' then
+    -- 資料はジャーナルへ: その資料を指している日記のブロック。無ければ今日のジャーナル
+    for _, b in ipairs(idx:backlinks(n.file, nil)) do
+      if b.note.kind == 'diary' then
+        local f, l = b.note.file, b.unit.line or b.unit.first
+        choices[#choices + 1] = { icon = 'diary', text = Index.label(b.note, b.unit) .. (b.note.date and ('  ' .. b.note.date:sub(6):gsub('%-', '/')) or ''), go = function() M.open_line(f, l) end }
+      end
+    end
+    if #choices == 0 then choices[1] = { icon = 'diary', text = require('ordoch.nvim.i18n').t('今日のジャーナル'), go = function() require('ordoch.nvim.app').open_today() end } end
+  end
+  choose(choices)
+end
+
 function M.open_line(file, line)
   vim.cmd("normal! m'")
   -- 日記は、その日だけの画面ではなく、日記の全部が続いた画面（gj と同じ）で開く。選んだ印を持ったまま r / l ができる

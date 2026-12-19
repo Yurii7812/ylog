@@ -377,6 +377,42 @@ function M.tidy_blank(buf)
       n = n + 1
     end
   end
+  -- 日記: 「# 日付」の下に、## の前に直接書かれた文章があれば、## を足してブロックにする（上下の空行は次の処理が足す）
+  do
+    local store = require('ordoch.nvim.store')
+    local go = require('ordoch.nvim.go')
+    local parts = {}
+    if go.state[buf] then
+      for _, sg in ipairs(go.segments(buf)) do parts[#parts + 1] = { first = sg.first, last = sg.last, file = sg.file } end
+    else
+      local f = store.file_of_buf(buf)
+      if f then parts[1] = { first = 1, last = api.nvim_buf_line_count(buf), file = f } end
+    end
+    local adds = {}
+    for _, pt in ipairs(parts) do
+      local note = store.index and store.index.notes[pt.file]
+      if note and note.kind == 'diary' then
+        local part = api.nvim_buf_get_lines(buf, pt.first - 1, pt.last, false)
+        local doc = parse.parse(part)
+        if doc.title then
+          local stop = #part + 1
+          for l, h in pairs(doc.headings) do if h.level >= 2 and l < stop then stop = l end end
+          for i = doc.title.line + 1, stop - 1 do
+            local l = part[i]
+            if l:match('%S') and not l:match('^tag:') and not l:match('^reply:') and not l:match('^%-%-%-') then
+              adds[#adds + 1] = pt.first - 1 + i
+              break
+            end
+          end
+        end
+      end
+    end
+    table.sort(adds, function(x, y) return x > y end)
+    for _, row in ipairs(adds) do
+      api.nvim_buf_set_lines(buf, row - 1, row - 1, false, { '##' })
+      n = n + 1
+    end
+  end
   -- ## と ### の上下には、空行を必ず1行ずつ置く。見出しの直下の tag: / reply: は見出しと一体なので、その下に置く
   lines = require('ordoch.nvim.links').reveal(buf) -- tag: / reply: の行は、画面では名前だけなので元の形で見る
   local function is_head(l) return l:match('^ ? ? ?###?$') or l:match('^ ? ? ?###? ') end
@@ -680,6 +716,7 @@ local function keys()
   map('n', 'gE', function() require('ordoch.nvim.export').export_html() end, { desc = '選んだ所を1つの HTML に書き出す' })
   map('n', 'gz', function() render.chain_close_all(api.nvim_get_current_buf(), true) end, { desc = '連なりを全部閉じて元のブロックへ' })
   map('n', 'gZ', function() render.chain_close_all(api.nvim_get_current_buf(), true) end, { desc = '連なりを全部閉じる' })
+  map('n', 'gu', function() ops.go_up() end, { desc = '上（親）へ' })
   map('n', 'gH', function() require('ordoch.nvim.start').display_screen() end, { desc = '表示設定' })
   map('n', 'gC', function()
     -- チェック付きの tag の行（gl・gL の [ ] で乗った所）なら済み⇔まだ。それ以外は行頭の - [ ]

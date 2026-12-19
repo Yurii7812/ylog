@@ -342,7 +342,19 @@ function M:search(query, opts)
   for w in (query or ''):lower():gmatch('%S+') do words[#words + 1] = w end
   local out = {}
   if #words == 0 then
-    local n = opts.file and self.notes[opts.file]
+    -- ノートの指定が無ければ、全部のノート（日記・資料・グループ）を新しい順に。題だけ
+    if not opts.file then
+      for _, n in pairs(self.notes) do
+        if n.kind == 'group' then
+          if opts.groups ~= false then out[#out + 1] = { kind = 'group', note = n, unit = n.units[1], rank = 0, key = n.created or '' } end
+        elseif n.units[1] then
+          out[#out + 1] = { kind = 'unit', note = n, unit = n.units[1], rank = 0, key = time_key(n) }
+        end
+      end
+      table.sort(out, function(a, b) return a.key > b.key end)
+      return out
+    end
+    local n = self.notes[opts.file]
     if not n then return out end
     for i = #n.units, 1, -1 do
       local u = n.units[i]

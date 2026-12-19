@@ -270,7 +270,7 @@ end
 local function refresh()
   local idx = store.refresh()
   local opts = {}
-  if S.f.scope == 'note' or S.query:match('^%s*$') then opts.file = S.origin_file end
+  if S.f.scope == 'note' then opts.file = S.origin_file end
   opts.groups, opts.titles, opts.body = S.f.groups, S.f.titles, S.f.body
   S.items, S.words = idx:search(S.query, opts)
   -- 5: 自分が書いた文章だけ。gm / gM: 未所属だけ / 外したものだけ（右のジャーナルも同じ絞り込み）
@@ -286,11 +286,13 @@ local function refresh()
   end
   S.sel = 1
   S.off = 0
-  -- 検索語が空（アウトライン）なら、今いる単位を選んでおく
+  -- 検索語が空なら、今いるノート（このノートだけの時は、今いる単位）を選んでおく
   if S.query:match('^%s*$') and S.origin_line then
     for i, it in ipairs(S.items) do
       local u = it.unit
-      if S.origin_line >= (u.first or 1) and S.origin_line <= (u.stop or u.first or 1) then S.sel = i end
+      if S.f.scope == 'all' then
+        if it.note.file == S.origin_file and u.level == 1 then S.sel = i end
+      elseif S.origin_line >= (u.first or 1) and S.origin_line <= (u.stop or u.first or 1) then S.sel = i end
     end
   end
   draw()

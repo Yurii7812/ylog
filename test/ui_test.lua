@@ -516,8 +516,13 @@ case('gs: 入力の順序が崩れない・フィルターは Tab → 数字 →
   s:eval([[(function() require('ordoch.nvim.ops').open_line('2026-12-14.md', 1); return 1 end)()]])
   s:keys('gs', 500)
   local function lrow(pat) for i, l in ipairs(s:screen()) do if l:find(pat) then return i end end end
-  t.ok(lrow('^## 読書方法について') and lrow('^### 独り言'), '検索語が空: このノートのアウトライン（タイトルだけ・記述の順）')
+  local titles = 0
+  for _, l in ipairs(s:screen()) do if l:match('^# ') then titles = titles + 1 end end
+  t.ok(titles >= 3 and not lrow('^## 読書方法について'), '検索語が空: 日付のノートだけでなく、全部のノートが題で出る（新しい順）')
+  s:keys('<Esc>1', 400)
+  t.ok(lrow('^## 読書方法について') and lrow('^### 独り言'), '1 でこのノートだけにすると、アウトライン（記述の順）')
   t.ok(not lrow('^##  今日は読書'), 'ほかのノートのものは出ない')
+  s:keys('1i', 400)
   s:type('PKM読書あ', 100)
   s:keys('<Left><Left>X', 600)
   t.eq(s:eval([[vim.api.nvim_buf_get_lines(vim.api.nvim_get_current_buf(), 0, -1, false)[1] ]]), '"PKM読X書あ"', '連続して打っても・途中に挿入しても、順序が崩れない（「/」も付かない）')
@@ -2193,6 +2198,44 @@ case('版（I-3 ◐）: 同じ名前の結論を同じ整理グループに続�
   end
   t.eq(s:file('2026-11-01.md')[6], '## 書評', '最初のものは番号なし')
   t.eq(s:file('2026-11-02.md')[6], '## 書評-2', '2つ目から -2')
+  s:stop()
+end)
+
+case('gu: 上（親）へ。グループは親のグループ（複数ならポップアップ）・ブロックはリプライ元・資料はジャーナル', function()
+  local files = {
+    ['20261201000000.md'] = { '---', 'type: group', '---', '# 甲' },
+    ['20261201000100.md'] = { '---', 'type: group', '---', '# 乙' },
+    ['20261201000200.md'] = { '---', 'type: group', '---', '# 子', 'tag: [甲](20261201000000.md)', 'tag: [乙](20261201000100.md)' },
+    ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 元の話', '', '元の本文。', '', '## 返事', 'reply: [元の話](2026-11-01.md#元の話)', '', '返事の本文。' },
+    ['20261202000000.md'] = { '# 資料のノート', '', '資料の本文。' },
+    ['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 資料を読んだ', '', '[資料のノート](20261202000000.md)' } }
+  local s = S.start({ cols = 80, rows = 24, files = files })
+  s:keys('<Esc>', 200)
+  s:eval([[(function() require('ordoch.nvim.views').open_group('20261201000200.md'); return 1 end)()]])
+  s:keys('gu', 500)
+  t.ok(row_of(s, '甲') and row_of(s, '乙') and row_of(s, '上へ'), '親が複数ならポップアップで選ぶ')
+  s:keys('<Down><CR>', 600)
+  t.ok(row_of(s, '# 乙') or row_of(s, '乙'), '選んだ親のグループへ')
+  s:eval([[(function() require('ordoch.nvim.ops').open_line('2026-11-01.md', 10); return 1 end)()]])
+  s:keys('', 300)
+  s:keys('gu', 500)
+  t.ok(s:eval('vim.api.nvim_get_current_line()'):find('元の話', 1, true) ~= nil, 'ブロックの上はリプライ元')
+  s:eval([[(function() require('ordoch.nvim.ops').open_line('20261202000000.md', 3); return 1 end)()]])
+  s:keys('', 300)
+  s:keys('gu', 600)
+  t.ok(row_of(s, '資料を読んだ'), '資料の上はジャーナル（その資料を指している日記のブロック）')
+  s:stop()
+end)
+
+case('日記: 「# 日付」の下に直接書いた文章は、## を足してブロックにする（今ある日記も）', function()
+  local files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '直接書いた文章。', '', '## 名前のある話', '', '本文。' } }
+  local s = S.start({ cols = 80, rows = 24, files = files, settings = { tidy_blank = true } })
+  s:keys('<Esc>gj', 500); s:keys('<Esc>', 200)
+  s:eval("require('ordoch.nvim.app').tidy_blank(vim.api.nvim_get_current_buf())")
+  s:eval("require('ordoch.nvim.app').tidy_blank(vim.api.nvim_get_current_buf())")
+  s:keys(':w<CR>', 600)
+  t.eq({ s:file('2026-11-01.md')[5], s:file('2026-11-01.md')[6], s:file('2026-11-01.md')[7], s:file('2026-11-01.md')[8], s:file('2026-11-01.md')[9] },
+    { '', '##', '', '直接書いた文章。', '' }, '## が足され、上下に空行が入る: ' .. table.concat(s:file('2026-11-01.md'), '|'))
   s:stop()
 end)
 
