@@ -512,6 +512,7 @@ local function setup_buffer(buf)
   end })
   vim.keymap.set('n', '<CR>', function()
     if nav.open_focus() then return end
+    if render.chain_toggle(buf) then return end
     ops.follow() -- リンク以外の Enter では何もしない
   end, { buffer = buf, desc = '開く' })
   -- Tab / Shift+Tab はリンクからリンクへ、] / [ はアウトライン（見出しから見出しへ）。別々の機能（2026-12-15 利用者）
@@ -677,6 +678,8 @@ local function keys()
   end, { desc = '分類しない（外す）' })
   map('n', 'ge', function() M.open_external() end, { desc = '外のアプリで開く' })
   map('n', 'gE', function() require('ordoch.nvim.export').export_html() end, { desc = '選んだ所を1つの HTML に書き出す' })
+  map('n', 'gz', function() render.chain_close_all(api.nvim_get_current_buf(), true) end, { desc = '連なりを全部閉じて元のブロックへ' })
+  map('n', 'gZ', function() render.chain_close_all(api.nvim_get_current_buf(), true) end, { desc = '連なりを全部閉じる' })
   map('n', 'gH', function() require('ordoch.nvim.start').display_screen() end, { desc = '表示設定' })
   map('n', 'gC', function()
     -- チェック付きの tag の行（gl・gL の [ ] で乗った所）なら済み⇔まだ。それ以外は行頭の - [ ]

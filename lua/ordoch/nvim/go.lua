@@ -740,6 +740,7 @@ function M.open(opts)
   local map = vim.keymap.set
   map('n', '<CR>', function()
     if require('ordoch.nvim.nav').open_focus() then return end
+    if render.chain_toggle(buf) then return end
     ops_follow()
   end, o)
   local g = api.nvim_create_augroup('ordoch.go.' .. buf, { clear = true })

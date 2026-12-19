@@ -93,6 +93,58 @@ local function render_links(buf, row, line)
   end
 end
 
+-- 連なり（返信の親と子）。画面だけの表示で、ファイルは変えない（仕様書 D-1〜D-3）
+M.chain_open = {}   -- [buf] = { [file .. ':' .. 行] = true }
+M.chain_origin = {} -- [buf] = { file, line }（最初に開いたブロック）
+local function chain_key(file, line) return file .. ':' .. line end
+
+--- 見出しの行（ファイルの行）の単位の、親と子。{ unit, parents = { {note, unit} }, children = { {note, unit} } }
+local function chain_of(file, fline)
+  local idx = store().index
+  local n = idx and idx.notes[file]
+  if not n then return nil end
+  local unit
+  for _, u in ipairs(n.units) do if u.line == fline and u.level >= 2 then unit = u end end
+  if not unit then return nil end
+  local parents, children = {}, {}
+  for _, r in ipairs(unit.rels or {}) do
+    if r.kind == 'reply' then
+      local pn, pu = idx:find_unit(r.file, r.anchor)
+      if pn and pu then parents[#parents + 1] = { note = pn, unit = pu } end
+    end
+  end
+  if unit.name then
+    for _, b in ipairs(idx:backlinks(file, unit.name)) do
+      if b.kind == 'reply' then children[#children + 1] = { note = b.note, unit = b.unit } end
+    end
+  end
+  if #parents == 0 and #children == 0 then return nil end
+  return { unit = unit, parents = parents, children = children }
+end
+M.chain_of = chain_of
+
+--- ブロックの本文（rel の行・空行を除く）
+local function block_body(note, unit)
+  local lines = vim.fn.filereadable(store().path(note.file)) == 1 and vim.fn.readfile(store().path(note.file)) or {}
+  local out = {}
+  for i = unit.body_first or (unit.line + 1), unit.body_last or unit.stop or unit.line do
+    local l = lines[i]
+    if l and l:match('%S') and not l:match('^tag:') and not l:match('^reply:') and not l:match('^#+%s') and l ~= '###' and l ~= '##' then out[#out + 1] = l end
+  end
+  return out
+end
+
+local function cut40(text)
+  text = text:gsub('%s+', ' ')
+  return vim.fn.strcharpart(text, 0, 40)
+end
+
+local function chain_title(note, unit)
+  if unit.name then return unit.name end
+  local body = block_body(note, unit)
+  return cut40(body[1] or note.title or '')
+end
+
 -- 画面だけにある行（上へ・バックリンク）。Tab で選べるように nav に渡す
 -- base: この部分の1行目のバッファの行（0始まり）。file: この部分のノート
 local function render_virtual(buf, doc, lines, base, file, ctx)
@@ -130,6 +182,47 @@ local function render_virtual(buf, doc, lines, base, file, ctx)
     end
   end
   if doc.title then show_under(doc.title.line, nil) end
+  -- 連なり: ↩ 返信先 / ↪ リプライ N（見出しの下）。開いていれば親（上）と子（下）の中身も画面だけで出す
+  local fm_n = 0
+  if ctx.stream then
+    local o = require('ordoch.nvim.go').state[buf]
+    fm_n = (o and o.orig[file] and o.orig[file].fm and #o.orig[file].fm) or 0
+  end
+  local opened = M.chain_open[buf] or {}
+  for l, h in pairs(doc.headings) do
+    if h.level >= 2 then
+      local ch = chain_of(file, l + fm_n)
+      if ch then
+        local _, last = rel.rels_at(lines, l)
+        local r = base + last - 1
+        ctx.by_row[r] = ctx.by_row[r] or {}
+        for _, p in ipairs(ch.parents) do
+          table.insert(ctx.by_row[r], { { '↩ ', 'OrdochHelp' }, { chain_title(p.note, p.unit), 'OrdochHelp' } })
+        end
+        if #ch.children > 0 then
+          table.insert(ctx.by_row[r], { { '↪ ' .. require('ordoch.nvim.i18n').t('リプライ') .. ' ' .. #ch.children, 'OrdochHelp' } })
+        end
+        if opened[chain_key(file, l + fm_n)] then
+          local function show(list, mark, above)
+            local out = {}
+            for _, c in ipairs(list) do
+              local date = c.note.date and (' ' .. c.note.date:sub(6):gsub('%-', '/')) or ''
+              out[#out + 1] = { { mark .. ' ', 'OrdochMark2' }, { chain_title(c.note, c.unit), 'OrdochMark2' }, { date, 'OrdochHelp' } }
+              for i, b in ipairs(block_body(c.note, c.unit)) do
+                if i > 6 then out[#out + 1] = { { '    …', 'OrdochHelp' } }; break end
+                out[#out + 1] = { { '    ' .. b, 'Normal' } }
+              end
+            end
+            return out
+          end
+          local up = show(ch.parents, '↩', true)
+          if #up > 0 then ctx.above[base + l - 1] = up end
+          local down = show(ch.children, '↪', false)
+          for _, v in ipairs(down) do table.insert(ctx.by_row[r], v) end
+        end
+      end
+    end
+  end
   local hs = {}
   for l, h in pairs(doc.headings) do if h.level >= 2 and h.name then hs[#hs + 1] = l end end
   table.sort(hs)
@@ -151,10 +244,20 @@ local function decorate(buf, lines, full, base, file, ctx)
     local s = l:find('#', 1, true)
     set(buf, base + doc.title.line - 1, s - 1, { end_col = s, hl_group = 'OrdochMark1' })
   end
+  local fm_n = 0
+  if ctx.stream then
+    local o = require('ordoch.nvim.go').state[buf]
+    fm_n = (o and o.orig[file] and o.orig[file].fm and #o.orig[file].fm) or 0
+  end
   for lnum, h in pairs(doc.headings) do
     if h.level == 2 or h.level == 3 then
       local s, e = lines[lnum]:find('#+')
       set(buf, base + lnum - 1, s - 1, { end_col = e, hl_group = h.level == 2 and 'OrdochMark2' or 'OrdochMark3' })
+      -- 連なりのあるブロックには ▸（開いていれば ▾）を # の位置に
+      if file and chain_of(file, lnum + fm_n) then
+        local on = (M.chain_open[buf] or {})[chain_key(file, lnum + fm_n)]
+        set(buf, base + lnum - 1, s - 1, { virt_text = { { on and '▾ ' or '▸ ', 'OrdochMark' .. h.level } }, virt_text_pos = 'inline' })
+      end
     end
   end
   -- コードと YAML の中は飾らない
@@ -218,7 +321,7 @@ function M.render(buf)
   if not inserting and vim.bo[buf].modifiable then links.hide(buf, true) end
   local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
   local full = links.reveal(buf)
-  local ctx = { items = {}, by_row = {}, insert_line = -1, marks = links.list(buf) }
+  local ctx = { items = {}, by_row = {}, above = {}, insert_line = -1, marks = links.list(buf) }
   if inserting then ctx.insert_line = vim.api.nvim_win_get_cursor(0)[1] end
   local st = store()
   local seg = M.segments[buf]
@@ -238,11 +341,58 @@ function M.render(buf)
   end
   -- 同じ行の下に出すものはまとめて1つの印にする
   for row, virt in pairs(ctx.by_row) do set(buf, row, 0, { virt_lines = virt }) end
+  for row, virt in pairs(ctx.above) do set(buf, row, 0, { virt_lines = virt, virt_lines_above = true }) end
   -- 画像の高さぶんの空いた行（画像は images.draw が描く）
   local images = require('ordoch.nvim.images')
   images.reserve(buf, ctx.marks)
   images.schedule()
   require('ordoch.nvim.nav').virtual[buf] = ctx.items
+end
+
+--- カーソルの見出し（ファイルの行）。連なりのある見出しなら file, fline
+local function heading_here(buf)
+  local row = vim.api.nvim_win_get_cursor(0)[1]
+  local file, fline
+  local go = require('ordoch.nvim.go')
+  if go.state[buf] then file, fline = go.file_pos(buf, row) else file, fline = store().file_of_buf(buf), row end
+  if not file or not fline then return nil end
+  if not chain_of(file, fline) then return nil end
+  return file, fline, row
+end
+
+--- 見出しで Enter: 連なりを開閉する。リンクの上の Enter は今までどおり（false を返す）。開閉したら true
+function M.chain_toggle(buf)
+  if vim.api.nvim_get_mode().mode:sub(1, 1) == 'i' then return false end
+  local file, fline, row = heading_here(buf)
+  if not file then return false end
+  for _, m in ipairs(links.list(buf)) do if m.row == row - 1 then return false end end
+  local o = M.chain_open[buf] or {}
+  M.chain_open[buf] = o
+  local key = chain_key(file, fline)
+  if o[key] then
+    o[key] = nil
+  else
+    o[key] = true
+    M.chain_origin[buf] = M.chain_origin[buf] or { file = file, line = fline }
+  end
+  if not next(o) then M.chain_origin[buf] = nil end
+  M.render(buf)
+  return true
+end
+
+--- gz: 連なりを全部閉じて、開いた元のブロックへ戻る。gZ: 全部閉じる（連なりの外なら閉じるだけ）
+function M.chain_close_all(buf, go_back)
+  local o = M.chain_open[buf]
+  if not o or not next(o) then return end
+  local origin = M.chain_origin[buf]
+  M.chain_open[buf], M.chain_origin[buf] = nil, nil
+  M.render(buf)
+  if go_back and origin then
+    local go = require('ordoch.nvim.go')
+    local row
+    if go.state[buf] then row = go.buf_line(buf, origin.file, origin.line) else row = origin.line end
+    if row then pcall(vim.api.nvim_win_set_cursor, 0, { row, 0 }) end
+  end
 end
 
 function M.doc(buf)

@@ -2107,4 +2107,30 @@ case('gs（段階6）: 既定は操作モード・Space で複数選んで t・5
   s:stop()
 end)
 
+case('連なり（段階7）: ▸ の印・↩ ↪ の仮想行・Enter で親と子が開く・gz で閉じて元のブロックへ', function()
+  local files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 元の話', '', '元の本文です。', '',
+      '## 返事', 'reply: [元の話](2026-11-01.md#元の話)', '', '返事の本文です。', '', '## 無関係', '', '無関係の本文。' } }
+  local s = S.start({ cols = 80, rows = 30, files = files })
+  s:keys('<Esc>gj', 500); s:keys('<Esc>', 200)
+  t.ok(row_of(s, '▸ ## 元の話') or row_of(s, '▸ ##'), '連なりのあるブロックに ▸')
+  local marks = 0
+  for _, l in ipairs(s:screen()) do if l:find('▸', 1, true) then marks = marks + 1 end end
+  t.eq(marks, 2, '元の話と返事だけに ▸（無関係には付かない）')
+  t.ok(row_of(s, '↩ 元の話'), '返事の下に ↩ 返信先')
+  t.ok(row_of(s, '↪ リプライ 1'), '元の話の下に ↪ リプライ 1')
+  s:keys('/## 返事<CR>', 300)
+  s:keys('<CR>', 500)
+  t.ok(row_of(s, '▾'), '開くと ▾')
+  local n = 0
+  for _, l in ipairs(s:screen()) do if l:find('元の本文です。', 1, true) then n = n + 1 end end
+  t.ok(n >= 2, '親の本文が画面だけで上に出る（ファイルは変わらない）')
+  t.eq(s:file('2026-11-01.md')[8], '元の本文です。', 'ファイルは変えない')
+  s:keys('<CR>', 500)
+  t.ok(not row_of(s, '▾'), 'もう一度 Enter で閉じる')
+  s:keys('<CR>', 400); s:keys('G', 200); s:keys('gz', 500)
+  t.ok(not row_of(s, '▾'), 'gz で全部閉じる')
+  t.ok(s:eval('vim.api.nvim_get_current_line()'):find('返事', 1, true) ~= nil, 'gz で開いた元のブロックへ戻る')
+  s:stop()
+end)
+
 t.finish('ui')
