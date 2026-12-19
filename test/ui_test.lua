@@ -2385,4 +2385,21 @@ case('gr: 続き元を選んで、今日の日記の最後に続きを書く（�
   s:stop()
 end)
 
+case('選んでいる行のアイコンは塗らない（文字の所だけ Visual の色）', function()
+  local files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 話', 'tag: [読書](20261201000000.md)', '', '本文' }, ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' } }
+  local s = S.start({ cols = 80, rows = 20, files = files })
+  s:keys('<Esc>gj', 500); s:keys('<Esc>go', 500)
+  s:keys('/## 話<CR>', 200)
+  local function attrs()
+    return s:peek([[(function() local out = {}; for r = 1, 12 do local l = vim.fn.getline(r); if l:find('読書', 1, true) or true then out[#out + 1] = r .. ':' .. vim.fn.screenattr(r, 1) .. ',' .. vim.fn.screenattr(r, 4) end end return table.concat(out, ' ') end)()]])
+  end
+  local before = attrs()
+  s:keys('<Space>', 400)
+  local after = attrs()
+  local function cell(str, row, col) return str:match(row .. ':(%d+),(%d+)') and select(col, str:match(row .. ':(%d+),(%d+)')) end
+  t.eq(cell(after, 5, 1), cell(before, 5, 1), 'アイコンの色は選んでも変わらない（塗られない）')
+  t.ok(cell(after, 5, 2) ~= cell(before, 5, 2), '文字の所は選んだ色になる')
+  s:stop()
+end)
+
 t.finish('ui')

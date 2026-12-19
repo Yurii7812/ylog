@@ -193,7 +193,15 @@ function M.redraw(buf)
     local file, line = split_key(k)
     if have[file] then
       local row = go.buf_line(buf, file, line)
-      if row then pcall(api.nvim_buf_set_extmark, buf, ns, row - 1, 0, { line_hl_group = 'OrdochSelected', priority = 90 }) end
+      if row then
+        -- アイコン（画面だけの文字）は塗らない。文字の所だけ Visual と同じ色にする
+        local text = api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ''
+        if text ~= '' then
+          pcall(api.nvim_buf_set_extmark, buf, ns, row - 1, 0, { end_col = #text, hl_group = 'OrdochSelected', hl_eol = true, priority = 90 })
+        else
+          pcall(api.nvim_buf_set_extmark, buf, ns, row - 1, 0, { line_hl_group = 'OrdochSelected', priority = 90 })
+        end
+      end
     end
   end
   for _, k in ipairs(M.S.order) do paint(NS, k) end

@@ -461,7 +461,10 @@ function M.paint_picked(buf)
   api.nvim_buf_clear_namespace(buf, pns, 0, -1)
   for i, r in ipairs(M.rows[buf] or {}) do
     if (r.group or r.member or r.selfgroup) and (row_selected(r) or (M.vstart and M.vstart.buf == buf and M.vstart.row == i)) then
-      api.nvim_buf_set_extmark(buf, pns, i - 1, 0, { line_hl_group = 'OrdochSelected', priority = 90 })
+      -- アイコンは塗らない（アイコンの後ろから行の終わりまで）
+      local text = api.nvim_buf_get_lines(buf, i - 1, i, false)[1] or ''
+      local from = math.min((M.icon_len[buf] or {})[i] or 0, #text)
+      api.nvim_buf_set_extmark(buf, pns, i - 1, from, { end_col = #text, hl_group = 'OrdochSelected', hl_eol = true, priority = 90 })
     end
   end
   if M.organizing[buf] then

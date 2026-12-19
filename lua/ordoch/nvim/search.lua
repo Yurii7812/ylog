@@ -160,7 +160,9 @@ local function draw()
       api.nvim_buf_set_extmark(S.buf, ns, r0, 0, { virt_text = { { '● ', 'OrdochMark2' } }, virt_text_pos = 'inline' })
     end
     if rows[row] == S.sel then
-      api.nvim_buf_set_extmark(S.buf, ns, r0, 0, { line_hl_group = 'OrdochFocus', priority = 10 })
+      local from = 0
+      if rows[row] and S.items[rows[row]] and S.items[rows[row]].kind == 'group' then from = math.min(#icons.char('group') + 1, #line) end
+      api.nvim_buf_set_extmark(S.buf, ns, r0, from, { end_col = #line, hl_group = 'OrdochFocus', hl_eol = true, priority = 10 })
     end
   end
   -- 一番下が見えるように
