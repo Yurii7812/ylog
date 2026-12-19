@@ -2316,17 +2316,6 @@ case('gm: 隠れたブロックへ [ ] で行かない・見えるものが無�
   s:stop()
 end)
 
-case('SCRATCH 本物のコピーで gm', function()
-  local files = {}
-  for _, n in ipairs(vim.fn.readdir('/tmp/claude-1000/s/326585214438/scratchpad/vcopy', function(x) return x:match('%.md$') and 1 or 0 end)) do
-    files[n] = vim.fn.readfile('/tmp/claude-1000/s/326585214438/scratchpad/vcopy/' .. n)
-  end
-  local s = S.start({ cols = 100, rows = 40, files = files })
-  s:keys('<Esc>gj', 800); s:keys('<Esc>gm', 800); s:keys('gg', 300)
-  print('SCR\n' .. table.concat(s:screen(), '\n'))
-  s:stop()
-end)
-
 case('グループの中: ← で親へ（複数なら候補）・→ で小グループへ', function()
   local files = {
     ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 話', 'tag: [子](20261201000002.md)', '', '本文' },
