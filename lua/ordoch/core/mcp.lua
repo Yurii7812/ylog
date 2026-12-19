@@ -40,7 +40,7 @@ function M.cat_short(cat)
   local i = name:find('（', 1, true)
   return i and name:sub(1, i - 1) or name
 end
-M.DEFAULT_BASIC = { read = true, append = false, chat = false, rewrite = false, relate = true, organize = true }
+M.DEFAULT_BASIC = { read = true, append = false, chat = true, rewrite = false, relate = true, organize = true }
 
 --- 保存した設定（mcp の表）から policy を作る。昔の perm（read/journal/organize）も読める
 function M.policy_from(c)
@@ -49,8 +49,9 @@ function M.policy_from(c)
   if type(c.basic) == 'table' then
     for _, k in ipairs(M.CATS) do basic[k] = c.basic[k] == true end
     if c.basic.read == nil then basic.read = true end
+    if c.basic.chat == nil then basic.chat = true end -- 資料の記録は、何も言わなければ使える（日記の最後に入る）
   else
-    basic = { read = true, append = false, chat = false, rewrite = false, relate = true, organize = true }
+    basic = { read = true, append = false, chat = true, rewrite = false, relate = true, organize = true }
     if c.perm == 'journal' or c.perm == 'organize' then basic.append = true end
   end
   local d = type(c.detail) == 'table' and c.detail or {}
@@ -152,7 +153,9 @@ M.MANUAL = [[# ylog の AI向けマニュアル（組み込み）
 - write_manual: 利用者が頼んだ時だけ。題が「AI向けマニュアル」のノート（無ければ作る）の本文を丸ごと置き換える。このノート以外は書けない（AI に書かせる唯一の例外）。変えたら read_manual を読み直す。
 - new_note: 利用者が「新しいノートを作って」と明示的に頼んだ時だけ。日記とは別のノート（gn と同じ）。題と本文を、言い換えずに書く。改行は journal と同じ。新しいブロック（`##`）として今日の日記の最後に入る。
 - reply: 利用者が、ある文章の続きを日記に書いてと頼んだ時だけ。今日の日記に、その文章へのリプライとして入る。
-- add_tag: 利用者が、ある文章をあるグループに入れてと頼んだ時だけ。グループが無ければ new_group=true で作れる（最初の1回は利用者の確認が出る。断られたら作らない）。AI が付けたタグ・リプライには印（~ai）が付く。作業の最後に ai_changes で「タグ3・リプライ2」のようにまとめて見せ、「これでいい？」と聞く。直すものがあれば番号で聞いて confirm_ai_changes の undo に渡す。問題なければ、そのまま（undo なし）で確定する。\n- グループは、最初は広めにする（細かく作りすぎない）。中の文章が増えたグループは、big_groups（と groups の【増えています】）で分かる。見つけたら「このグループが増えています。分けますか？」と聞き、分け方の案（小グループの名前と、入れる文章）を見せて「これでいい？」と確かめる。修正がなければ OK ということなので、split_group でそのとおりに分ける。修正があれば直して、もう一度見せる。\n- 資料（AI チャット）は、グループには入れず、日記の最後に普通のブロックとして入る: `## AI がつけた題`、資料へのリンク、利用者が「書いて」と言ったものだけ。
+- add_tag: 利用者が、ある文章をあるグループに入れてと頼んだ時だけ。グループが無ければ new_group=true で作れる（最初の1回は利用者の確認が出る。断られたら作らない）。AI が付けたタグ・リプライには印（~ai）が付く。作業の最後に ai_changes で「タグ3・リプライ2」のようにまとめて見せ、「これでいい？」と聞く。直すものがあれば番号で聞いて confirm_ai_changes の undo に渡す。問題なければ、そのまま（undo なし）で確定する。
+- グループは、最初は広めにする（細かく作りすぎない）。中の文章が増えたグループは、big_groups（と groups の【増えています】）で分かる。見つけたら「このグループが増えています。分けますか？」と聞き、分け方の案（小グループの名前と、入れる文章）を見せて「これでいい？」と確かめる。修正がなければ OK ということなので、split_group でそのとおりに分ける。修正があれば直して、もう一度見せる。
+- 資料（AI が出した調べもの・長い答え・まとめ）は、頼まれなくても append_chat で記録する。グループには入れない。日記の一番下に普通のブロックが自動で作られる: `## AI がつけた題`、資料へのリンク、利用者が「書いといて」と言ったものがあればその言葉。同じ話の続きは、同じ資料のノートと、日記のそのブロックに追記される（entries で1回にまとめられる）。
 - 許されていない道具は断られる。その時は、何をしたかったかを利用者に伝える。設定を変えるよう勧めない。
 - 書こうとした時に「中身が変わっていました」と断られたら、読み直してからやり直す（利用者がちょうど書いている）。
 - 変えた所は、ノートの題と見出しで利用者に知らせる。
@@ -527,7 +530,7 @@ local function chat_notes(self)
   return out
 end
 
-T.append_chat = { cat = 'chat', desc = 'AI との会話を、資料のノート（AI チャット）の末尾に、話者つきの小ブロック（### 話者: 題）として追記する。利用者が頼んだ時だけ。項目だけを渡す（見出しは ylog が作る）。同じチャットは同じノートに続ける。',
+T.append_chat = { cat = 'chat', desc = 'AI が出した資料（調べたこと・長い答え・まとめ）と会話を記録する。資料のノートに話者つきの小ブロック（### 話者: 題）で追記し、同時に日記の一番下に「## AI がつけた題 / 資料へのリンク」の普通のブロックを作る。AI が出した資料は、頼まれなくても記録する。利用者の言葉（role=user）は、利用者が「書いといて」と言った時だけ。項目だけを渡す（見出しは ylog が作る）。同じチャットは同じノートに続け、日記のブロックにも追記する。',
   props = { ai = { type = 'string', description = 'AI の名前（話者）' }, role = { type = 'string', description = "'ai' か 'user'（user は利用者が頼んだ時だけ）" },
     text = { type = 'string' }, title = { type = 'string', description = '小ブロックの題（質問ごと・要点ごと）' },
     note = { type = 'string', description = '続けるノートのファイル名（省くと、このチャットで作ったノート）' },
