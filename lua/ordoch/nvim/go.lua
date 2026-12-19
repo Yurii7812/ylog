@@ -402,20 +402,27 @@ local function apply_filter_raw(buf)
   local st = M.state[buf]
   if not st then return end
   -- 日の境目: 日付の上に1行あける（画面だけ）
-  for i, sg in ipairs(M.segments(buf)) do
-    if i > 1 then pcall(api.nvim_buf_set_extmark, buf, FILTER, sg.first - 1, 0, { virt_lines = { { { '', '' } } }, virt_lines_above = true }) end
+  local function gap(sg) pcall(api.nvim_buf_set_extmark, buf, FILTER, sg.first - 1, 0, { virt_lines = { { { '', '' } } }, virt_lines_above = true }) end
+  if not st.mode then
+    for i, sg in ipairs(M.segments(buf)) do if i > 1 then gap(sg) end end
+    return
   end
-  if not st.mode then return end
   local excluded = st.mode == 'excluded' or CHECK_MODES[st.mode] ~= nil -- 「当てはまるものだけ」を出す絞り込み
   local lines = links.reveal(buf)
-  local function hide(a, b) -- バッファの行 a..b（1始まり）
+  local function hide_rows(a, b) -- バッファの行 a..b（1始まり）
     if b >= a then pcall(api.nvim_buf_set_extmark, buf, FILTER, a - 1, 0, { end_row = b - 1, conceal_lines = '' }) end
   end
+  local shown_days = 0
   for _, s in ipairs(M.segments(buf)) do
     local part = {}
     for i = s.first, s.last do part[#part + 1] = lines[i] end
     local doc = parse.parse(part)
     local base = s.first - 1
+    local gone = {} -- この日の、隠した行（日の中の行番号）
+    local function hide(a, b)
+      hide_rows(a, b)
+      for r = a, b do gone[r - base] = true end
+    end
     -- 未所属だけ: 分類済み・除外済みを隠す。除外だけ: 除外されていないものを隠す
     local function own(rels)
       if CHECK_MODES[st.mode] ~= nil then
@@ -447,6 +454,20 @@ local function apply_filter_raw(buf)
         if hid(own(rel.rels_at(part, sb.line)), o) then hide(base + sb.line, base + sb.last) end
       end
       local _ = bi
+    end
+    -- 見える中身が1行もない日は、日付の行ごと隠す（日付だけが残らないように）
+    local any, had = false, false
+    for i = (doc.title and doc.title.line or 0) + 1, #part do
+      if part[i]:match('%S') then
+        had = true
+        if not gone[i] then any = true; break end
+      end
+    end
+    if had and not any then
+      hide_rows(s.first, s.last)
+    else
+      shown_days = shown_days + 1
+      if shown_days > 1 then gap(s) end
     end
   end
 end

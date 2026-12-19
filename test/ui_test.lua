@@ -518,7 +518,7 @@ case('gs: 入力の順序が崩れない・フィルターは Tab → 数字 →
   local function lrow(pat) for i, l in ipairs(s:screen()) do if l:find(pat) then return i end end end
   local titles = 0
   for _, l in ipairs(s:screen()) do if l:match('^# ') then titles = titles + 1 end end
-  t.ok(titles >= 3 and not lrow('^## 読書方法について'), '検索語が空: 日付のノートだけでなく、全部のノートが題で出る（新しい順）')
+  t.ok(titles >= 3 and lrow('読書方法について'), '検索語が空: 日付のノートだけでなく、全部のノートが題で出る（新しい順）')
   s:keys('<Esc>1', 400)
   t.ok(lrow('^## 読書方法について') and lrow('^### 独り言'), '1 でこのノートだけにすると、アウトライン（記述の順）')
   t.ok(not lrow('^##  今日は読書'), 'ほかのノートのものは出ない')
@@ -911,7 +911,7 @@ case('go: Space で日をまたいで選んで gt・gx で外す・gm で未所�
     return table.concat(vim.tbl_filter(function(l) return not l:match('^/') end, { unpack(s:screen(), 1, 20) }), '\n')
   end
   local b = body()
-  t.ok(not b:find('本文1', 1, true) and not b:find('本文3', 1, true) and b:find('# 2026-11-03', 1, true), 'gm で分類済みと外したものが隠れる（日付は残る）: ' .. b)
+  t.ok(not b:find('本文1', 1, true) and not b:find('本文3', 1, true) and not b:find('# 2026-11-03', 1, true), 'gm で分類済みと外したものが隠れる（見えるものが無い日は日付ごと隠れるる）: ' .. b)
   s:keys('gM', 500)
   b = body()
   t.ok(b:find('本文3', 1, true) and not b:find('本文1', 1, true), 'gM で外したものだけ: ' .. b)
@@ -2295,6 +2295,24 @@ case('続いた画面: [ ] が日付の行にも行く・日付の行に「日�
   s:keys('<Esc>', 300)
   t.eq(s:eval('vim.api.nvim_get_current_line()'), '"# 2026-11-02-旅"', 'ga で日付の行の名前を書ける')
   t.eq(s:file('2026-11-02.md')[4], '# 2026-11-02-旅', '保存される')
+  s:stop()
+end)
+
+case('gm: 隠れたブロックへ [ ] で行かない・見えるものが無い日は日付ごと隠す', function()
+  local files = {
+    ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 分類済み', 'tag: [読書](20261201000000.md)', '', '本文A' },
+    ['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 未所属B', '', '本文B', '', '## 分類済みC', 'tag: [読書](20261201000000.md)', '', '本文C' },
+    ['2026-11-03.md'] = { '---', 'diary: 2026-11-03', '---', '# 2026-11-03', '', '## 未所属D', '', '本文D' } }
+  local s = S.start({ cols = 80, rows = 30, files = files })
+  s:keys('<Esc>gj', 600); s:keys('<Esc>', 200)
+  s:keys('gm', 500)
+  s:keys('gg', 200)
+  local scr = table.concat(s:screen(), '\n')
+  t.ok(not scr:find('# 2026-11-01', 1, true), '見えるブロックが無い日は日付も隠れる: ' .. scr)
+  t.ok(scr:find('# 2026-11-02', 1, true) and scr:find('本文B', 1, true) and not scr:find('本文C', 1, true), '残る日は日付と未所属だけ')
+  s:keys('gg', 200)
+  for _ = 1, 6 do s:keys(']', 150) end
+  t.ok(not s:eval('vim.api.nvim_get_current_line()'):find('分類済み', 1, true), '] が隠れたブロックに止まらない')
   s:stop()
 end)
 

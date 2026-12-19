@@ -343,13 +343,18 @@ function M:search(query, opts)
   for w in (query or ''):lower():gmatch('%S+') do words[#words + 1] = w end
   local out = {}
   if #words == 0 then
-    -- ノートの指定が無ければ、全部のノート（日記・資料・グループ）を新しい順に。題だけ
+    -- ノートの指定が無ければ、全部のノートの全部のブロック（日記・資料・グループ）を新しい順に
     if not opts.file then
       for _, n in pairs(self.notes) do
         if n.kind == 'group' then
           if opts.groups ~= false then out[#out + 1] = { kind = 'group', note = n, unit = n.units[1], rank = 0, key = n.created or '' } end
-        elseif n.units[1] then
-          out[#out + 1] = { kind = 'unit', note = n, unit = n.units[1], rank = 0, key = time_key(n) }
+        else
+          -- 全部のブロック（## ・###）も出す。ノートの題（# ）の行も
+          for _, u in ipairs(n.units) do
+            if u.level == 1 or u.name or u.excerpt ~= '' then
+              out[#out + 1] = { kind = 'unit', note = n, unit = u, rank = 0, key = time_key(n) .. string.format('%06d', u.first or 0) }
+            end
+          end
         end
       end
       table.sort(out, function(a, b) return a.key > b.key end)

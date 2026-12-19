@@ -279,6 +279,13 @@ function M.heading(d)
     if not fence and l:match('^# ') and not seen[i] then rows[#rows + 1] = i; seen[i] = true end
   end
   table.sort(rows)
+  -- 絞り込み（gm など）で隠れた行には行かない
+  local okh, hidden = pcall(function() return require('ordoch.nvim.go').hidden_rows(buf) end)
+  if okh and next(hidden) then
+    local vis = {}
+    for _, l in ipairs(rows) do if not hidden[l] then vis[#vis + 1] = l end end
+    rows = vis
+  end
   local cur = api.nvim_win_get_cursor(0)[1]
   local target
   if d > 0 then
