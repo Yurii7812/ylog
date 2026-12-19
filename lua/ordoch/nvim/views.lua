@@ -166,8 +166,6 @@ function M.open_index(vopts)
   local idx = store.refresh()
   local rows = { { text = '# Index', title = true }, { text = '' },
     { icon = 'diary', text = T('日記'), action = M.open_diaries } }
-  -- 資料（gn で作ったもの）は、1つでもあるときだけ
-  if #idx:materials() > 0 then rows[#rows + 1] = { icon = 'note', text = T('資料'), action = M.open_materials } end
   rows[#rows + 1] = { text = '' }
   for _, g in ipairs(idx:top_groups()) do
     rows[#rows + 1] = { icon = 'group', text = g.title, group = g.file, action = function() M.open_group(g.file) end }
@@ -209,22 +207,6 @@ function M.open_diaries()
   local buf = show('diary', rows)
   rename_on_row(buf, rows, M.open_diaries)
   api.nvim_win_set_cursor(0, { api.nvim_buf_line_count(buf), 0 })
-end
-
---- 資料の一覧（gn で作ったノート。古い順。下ほど新しい）
-function M.open_materials()
-  local idx = store.refresh()
-  local rows = { { text = '# ' .. T('資料'), title = true },
-    { icon = 'parent', text = 'Index', action = M.open_index }, { text = '' } }
-  for _, n in ipairs(idx:materials()) do
-    local date = n.created:match('^%d%d%d%d(%d%d)(%d%d)')
-    local dim = date and ('  ' .. n.created:sub(5, 6) .. '/' .. n.created:sub(7, 8)) or nil
-    rows[#rows + 1] = { icon = 'note', text = n.title .. (dim or ''), dim = dim, file = n.file, action = open_note(n.file) }
-  end
-  local buf = show('materials', rows)
-  rename_on_row(buf, rows, M.open_materials)
-  api.nvim_win_set_cursor(0, { api.nvim_buf_line_count(buf), 0 })
-  M.paint_focus(buf)
 end
 
 --- グループの画面: 親、小グループ（作った順）、文章（元の記述の時間の順）

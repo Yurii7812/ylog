@@ -789,7 +789,7 @@ do -- 先頭の diary: が無くても、ファイル名が日付なら日記（
   local ix = Index.new(fs2, '/v')
   ix:refresh()
   t.eq({ ix.notes['2026-12-15.md'].kind, ix.notes['2026-12-15.md'].date }, { 'diary', '2026-12-15' }, '日付のファイル名は、diary: が無くても日記')
-  t.eq(#ix:materials(), 1, '資料に数えるのは、本当に普通のノートだけ')
+  t.eq(ix.notes['20261201000000.md'].kind, 'note', 'type: group の無い普通のノートは、グループではなくノート')
 end
 
 do -- Markdown → HTML（gX の書き出し）

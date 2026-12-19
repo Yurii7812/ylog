@@ -415,7 +415,7 @@ case('画像の行: 画面ではファイル名・下に画像の高さぶんの
   s:stop()
 end)
 
-case('gN: クリップボードの中身で資料を作り、カーソルの行の下にリンク・Index の「資料」に並ぶ', function()
+case('gN: クリップボードの中身で資料を作り、カーソルの行の下にリンク・Index に「資料」という行（グループのように見えるもの）は出ない', function()
   local s = S.start({ cols = 70, rows = 16 })
   s:eval('(function() vim.g.clipboard = { name = "t", copy = { ["+"] = function(l) vim.g.tclip = l end, ["*"] = function(l) vim.g.tclip = l end }, paste = { ["+"] = function() return vim.g.tclip or {} end, ["*"] = function() return vim.g.tclip or {} end } }; vim.fn.setreg("+", { "AI の答え。とても長い説明が続く", "二行目" }) end)()')
   s:keys('<Esc>ggo今日のメモ<Esc>', 300)
@@ -430,9 +430,7 @@ case('gN: クリップボードの中身で資料を作り、カーソルの行�
   end
   t.ok(made and made[7] == 'AI の答え。とても長い説明が続く' and made[8] == '二行目', '資料の中身はクリップボードのまま: ' .. vim.inspect(made))
   s:keys('gi', 400)
-  t.ok(row_of(s, '\u{f09ee} 資料'), 'Index に「資料」')
-  s:keys('/資料<CR><CR>', 400)
-  t.ok(row_of(s, 'AI の答え。'), '資料の一覧に並ぶ')
+  t.ok(not row_of(s, '\u{f09ee} 資料') and not row_of(s, '\u{f0256} 資料'), 'Index に「資料」の行・グループは作らない')
   s:stop()
 end)
 
@@ -1879,7 +1877,7 @@ case('壊れた文字（不正な UTF-8）が1つあっても、ノート全体�
   s:keys('<Esc>gi', 400)
   s:keys('j', 200)
   s:keys('<CR>', 500)
-  s:keys('<CR>', 500)
+  s:keys('/日本語<CR><CR>', 500)
   t.ok(table.concat(s:screen(), '\n'):find('日本語の名前', 1, true), '開いたノートの見出しが文字化けしない')
   s:stop()
 end)
