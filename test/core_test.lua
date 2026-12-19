@@ -768,6 +768,8 @@ do
   t.ok(lk:find('リンクを足しました', 1, true), 'MCP: 「前に話した」時のリンクを今日の日記の最後のブロックに足せる')
   local ch2 = call('ai_changes', {})
   t.ok(ch2:find('リンク%d') and ch2:find('へのリンクを付けました', 1, true), 'MCP: リンクも確認の一覧に出る: ' .. ch2)
+  local jr = call('journal', { text = '続きの話', reply_to = '20261213000000.md#読書の方法' })
+  t.ok(jr:find('続きとして', 1, true), 'MCP: 過去の文章の続きなら reply_to でリプライでつなぐ')
   Mcp.BIG_GROUP = saved_big
   pol.basic = saved_basic
   pol.custom = 'いつも敬語で'
@@ -828,7 +830,7 @@ end
 
 do -- MCP の初期設定（2026-12-19 決定）: リンク・リプライとタグ・グループは、はじめから使える。書き足し・書き換えは切れている
   local d = Mcp.policy_from(nil).basic
-  t.eq({ d.read, d.append, d.rewrite, d.relate, d.organize }, { true, false, false, true, true }, 'MCP: 初期は、読み取りとリンク・リプライ・タグ・グループだけ（書き足し・書き換えは切れている）')
+  t.eq({ d.read, d.append, d.rewrite, d.relate, d.organize }, { true, true, false, true, true }, 'MCP: 初期は、書き換え以外は使える（書き足しは頼まれた時だけ使う決まり）')
   local o = Mcp.policy_from({ perm = 'organize' }).basic
   t.eq({ o.relate, o.organize }, { true, true }, 'MCP: 昔の設定を読んでも、リンク・リプライとタグ・グループは使える')
 end

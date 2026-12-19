@@ -40,7 +40,7 @@ function M.cat_short(cat)
   local i = name:find('（', 1, true)
   return i and name:sub(1, i - 1) or name
 end
-M.DEFAULT_BASIC = { read = true, append = false, chat = true, rewrite = false, relate = true, organize = true }
+M.DEFAULT_BASIC = { read = true, append = true, chat = true, rewrite = false, relate = true, organize = true }
 
 --- 保存した設定（mcp の表）から policy を作る。昔の perm（read/journal/organize）も読める
 function M.policy_from(c)
@@ -49,9 +49,10 @@ function M.policy_from(c)
   if type(c.basic) == 'table' then
     for _, k in ipairs(M.CATS) do basic[k] = c.basic[k] == true end
     if c.basic.read == nil then basic.read = true end
-    if c.basic.chat == nil then basic.chat = true end -- 資料の記録は、何も言わなければ使える（日記の最後に入る）
+    if c.basic.chat == nil then basic.chat = true end
+    if c.basic.append == nil then basic.append = true end -- 「これ入れといて」は、頼まれた時だけ使う -- 資料の記録は、何も言わなければ使える（日記の最後に入る）
   else
-    basic = { read = true, append = false, chat = true, rewrite = false, relate = true, organize = true }
+    basic = { read = true, append = true, chat = true, rewrite = false, relate = true, organize = true }
     if c.perm == 'journal' or c.perm == 'organize' then basic.append = true end
   end
   local d = type(c.detail) == 'table' and c.detail or {}
@@ -148,7 +149,7 @@ M.MANUAL = [[# ylog の AI向けマニュアル（組み込み）
 - delete_block: 利用者が「このブロックを消して」と頼んだ時だけ（書き換えの権限が許されている時）。ノートの題・グループは消せない。変更前の版は自動バックアップに残る。
 - 書き込む文章は、改行と空白以外は1文字も変えない（変わる場合は ylog が書き込みを断る）。
 - 続き: 「これ書いといて」で書いた文章の続きを書く時、続きの中身が違う話なら、新しい `##` にして、元の `##` へのリプライ（reply の行）でつなぐ（append_chat の続きの利用者の言葉は、自動でそうなる）。
-- journal: 利用者が「日記に書いておいて」「メモして」と頼んだ時だけ。内容も表現も変えずに書く。意味のまとまり（話題・文の切れ目）ごとに適切に改行を入れる。
+- journal: 利用者が「日記に書いておいて」「これ入れといて」「これだけ入れといて」と頼んだ時だけ。頼まれた文章だけを入れる（チャットでなくても使う。資料のリンクなどは付けない）。過去の文章の続きなら reply_to を付けてリプライでつなぐ。内容も表現も変えずに書く。意味のまとまり（話題・文の切れ目）ごとに適切に改行を入れる。
 - set_custom_instructions: 利用者が「カスタム指示をこう変えて」と頼んだ時だけ。今の内容は上に出ている。頼まれた変更だけを入れ、ほかは変えない。許されていない権限や道具の設定は、これでは変えられない。
 - append_chat（AI チャットの記録。資料のノート）: 利用者との AI チャットだけ、資料のノートに記録する。資料のノートには、AI の発言も利用者の発言も、話者を付けた小ブロック（`### 話者: 題`）で、言ったとおりに入れる（直すのは音声入力の改行と空白だけ）。題は質問ごと・要点ごとに付ける。項目（ai・role・text・title・reply_to）だけを渡し、見出しは ylog が組み立てる。同じチャットは同じノートの末尾に追記する。entries で会話の全部を1回の呼び出しにまとめられる（効率的）。作ったノートは覚えている。覚えていなければ、直近の AI チャットの一覧が返るので、利用者に「このノートの続きですか」と確かめてから note を渡す。続きでなければ new=true）。人との会話は特別扱いせず、日記の普通のブロックにする。AI の出した文章は全部「資料」（話者は AI）。利用者の言葉は、利用者が「これ書いといて」と頼んだ時だけ、話者を本人にして書く。日記には、資料の見出しへのリンクと利用者自身の言葉だけを書く。
 - write_manual: 利用者が頼んだ時だけ。題が「AI向けマニュアル」のノート（無ければ作る）の本文を丸ごと置き換える。このノート以外は書けない（AI に書かせる唯一の例外）。変えたら read_manual を読み直す。
@@ -476,13 +477,26 @@ local function split(text)
   return out
 end
 
-T.journal = { cat = 'append', desc = '今日の日記の最後に、新しいブロック（##）として書き足す。利用者が頼んだ時だけ。言い換えない。',
-  props = { text = { type = 'string' } }, req = { 'text' }, run = function(self, a)
+T.journal = { cat = 'append', desc = '今日の日記の最後に、新しいブロック（##）として書き足す。利用者が「これ入れといて」「これだけ入れといて」と頼んだ時だけ。頼まれた文章だけを入れ、言い換えない・足さない（資料のリンクなども付けない）。その文章が過去の文章の続きなら reply_to に指す（リプライの行が付く。AI の印つき・確認の一覧に出る）。続きかどうか迷う時は聞く。',
+  props = { text = { type = 'string' }, reply_to = { type = 'string', description = '続きの相手（ファイル.md#見出し）。続きの時だけ' } }, req = { 'text' }, run = function(self, a)
     check_text(a.text)
     local file, d = today_diary(self)
     local before = self.fs.read(self.vault .. '/' .. file) or {}
     same_chars(a.text, split(a.text))
-    self:cas_write(file, before, append_block(before, split(a.text)))
+    local block = split(a.text)
+    if a.reply_to and a.reply_to ~= '' then
+      local _, rn, ru = find(self, a.reply_to)
+      table.insert(block, 1, rel.format_line({ kind = 'reply', text = anchor_of(ru) or rn.title, file = rn.file, anchor = anchor_of(ru), ai = true }))
+      -- リプライは見出しの下に置く
+      local after = append_block(before, {})
+      while #after > 0 and not after[#after]:match('%S') do after[#after] = nil end
+      if after[#after] ~= '##' then after[#after + 1] = ''; after[#after + 1] = '##' end
+      for _, l in ipairs(block) do after[#after + 1] = l end
+      after[#after + 1] = ''
+      self:cas_write(file, before, after)
+      return d .. ' の日記（' .. file .. '）に、「' .. (anchor_of(ru) or rn.title) .. '」の続きとして書き足しました'
+    end
+    self:cas_write(file, before, append_block(before, block))
     return d .. ' の日記（' .. file .. '）に書き足しました'
   end }
 
