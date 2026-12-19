@@ -164,6 +164,7 @@ M.MANUAL = [[# ylog の AI向けマニュアル（組み込み）
 - 許されていない道具は断られる。その時は、何をしたかったかを利用者に伝える。設定を変えるよう勧めない。
 - 書こうとした時に「中身が変わっていました」と断られたら、読み直してからやり直す（利用者がちょうど書いている）。
 - 変えた所は、ノートの題と見出しで利用者に知らせる。
+- 利用者が「整理して」と言った時は、手書きのブロックの整理も全部やる。unorganized で、タグもリプライも付いていない手書きのブロックを取り、本文と直前のブロック・前後の日の流れから、タグ（add_tag）・リプライ（続きの話のときだけ）・リンク（前に話した話のとき add_link）を付ける。付けたら ai_changes の形で、付けたもの・他候補をまとめて見せ「これでいいですか？」と聞く。修正がなければ OK で確定。言われなければやらない。手書きの文章そのものは変えない。
 - 日記に入れるブロックには、必ず自分で見出し（title / journal_title）を付ける。見出しは、その話の主張を一言で表す（例「無駄を減らすことが洗練になる」）。話の主題で付け、途中の余談（ylog や MCP の仕組み・マニュアルの話など）は、主題でない限り題にしない。
 ]]
 
@@ -305,6 +306,47 @@ T.groups = { ro = true, desc = 'グループの一覧（木の形。中の文章
   if #out == 0 then return '（グループはまだありません）' end
   return table.concat(out, '\n')
 end }
+
+T.unorganized = { ro = true, desc = '利用者が「整理して」と言った時に使う。タグ・リプライが付いていない、手書きのブロック（日記の ## / ###）を新しい順に返す。各ブロックの本文・直前のブロック・上の日の続きを見て、タグ（add_tag）・リプライ（reply_to / 本文の続きなら）・リンク（add_link）を付ける。付けたら ai_changes の形で「付けたタグ / 他候補 / これでいいですか？」とまとめて聞く。修正がなければ OK で確定。',
+  props = { limit = { type = 'number', description = '最大の件数（既定20）' } }, run = function(self, a)
+    local idx = self:idx()
+    local limit = tonumber(a.limit) or 20
+    local list = {}
+    for f, n in pairs(idx.notes) do
+      if n.kind == 'diary' and not hidden(self, n) then
+        for i, u in ipairs(n.units) do
+          if u.level > 1 and u.line then
+            local done = false
+            for _, r in ipairs(u.rels or {}) do
+              if r.kind == 'tag' or r.kind == 'reply' or r.kind == 'notag' then done = true end
+            end
+            if not done and ((u.search or ''):match('%S') or u.name) and not hidden(self, n, u) then
+              list[#list + 1] = { n = n, u = u, prev = n.units[i - 1], key = Index.time_key(n) .. string.format('%06d', u.first or 0) }
+            end
+          end
+        end
+      end
+    end
+    table.sort(list, function(x, y) return x.key > y.key end)
+    if #list == 0 then return '整理されていない手書きのブロックはありません' end
+    local out = { '整理されていないブロック（' .. #list .. '件。新しい順に ' .. math.min(#list, limit) .. '件）。各ブロックにタグ・リプライ・リンクを考え、まとめて「これでいいですか？」と聞いてください。' }
+    for i = 1, math.min(#list, limit) do
+      local x = list[i]
+      out[#out + 1] = ''
+      out[#out + 1] = '- ' .. ref(x.n, x.u) .. '（' .. (x.n.date or x.n.title) .. '）'
+      local txt = (x.u.search or ''):gsub('%s+', ' ')
+      local chars, k = {}, 0
+      for ch in txt:gmatch('[%z\1-\127\194-\244][\128-\191]*') do
+        k = k + 1
+        if k > 200 then chars[#chars + 1] = '…'; break end
+        chars[#chars + 1] = ch
+      end
+      txt = table.concat(chars)
+      out[#out + 1] = '    ' .. txt
+      if x.prev and x.prev.level > 1 then out[#out + 1] = '    直前: ' .. ref(x.n, x.prev) end
+    end
+    return table.concat(out, '\n')
+  end }
 
 T.big_groups = { ro = true, desc = '文章が増えているグループ（' .. M.BIG_GROUP .. '件以上）と、その中の文章。見つけたら、分け方の案を作って利用者に見せ、「これでいい？」と聞く。修正がなければ、承認として split_group で分ける。',
   props = {}, run = function(self)
@@ -961,7 +1003,7 @@ T.delete_block = { cat = 'rewrite', desc = 'ある見出し（## / ###）のブ�
   end }
 
 M.TOOLS = T
-M.ORDER = { 'read_manual', 'search', 'read_note', 'groups', 'members', 'related', 'thread', 'journal', 'new_note', 'add_link', 'big_groups', 'split_group', 'ai_changes', 'confirm_ai_changes', 'append_chat', 'write_manual', 'reply', 'rewrite', 'delete_block', 'set_custom_instructions', 'add_tag' }
+M.ORDER = { 'read_manual', 'search', 'read_note', 'groups', 'members', 'related', 'thread', 'journal', 'new_note', 'add_link', 'unorganized', 'big_groups', 'split_group', 'ai_changes', 'confirm_ai_changes', 'append_chat', 'write_manual', 'reply', 'rewrite', 'delete_block', 'set_custom_instructions', 'add_tag' }
 
 function M.tool_list()
   local out = {}

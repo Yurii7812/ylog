@@ -590,6 +590,8 @@ do
   t.ok(table.concat(files[today], '\n'):find('AI に頼んだメモ\n\n##\n\n二つ目', 1, true), 'MCP: 次の書き足しは新しいブロック')
   call('journal', { text = '主張の本文', title = '無駄を減らすと洗練される' })
   t.ok(table.concat(files[today], '\n'):find('## 無駄を減らすと洗練される\n主張の本文', 1, true), 'MCP: journal に title を付けると ## の見出しになる')
+  local un = call('unorganized', {})
+  t.ok(un:find('主張の本文', 1, true) or un:find('二つ目', 1, true), 'MCP: unorganized は、タグもリプライも無い手書きのブロックを返す: ' .. un)
   local _, e3 = call('journal', { text = 'tag: [読書](20000101000000.md)' })
   t.eq(e3, true, 'MCP: 関係の行（分類）は書けない')
   call('reply', { file = '20261213000000.md', heading = '読書の方法', text = 'AI と話して考えた' })
