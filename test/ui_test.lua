@@ -615,7 +615,7 @@ case('gn: 資料は外のものと分かる印・取り込み時刻と元の時�
   s:stop()
 end)
 
-case('go: c は未整理だけを連なりごとに表示（もう一度 c で戻る）・} で次のリプライ付き・グループの c は本文', function()
+case('go: c は未所属だけを連なりごとに表示（もう一度 c で戻る）・} で次のリプライ付き・グループの c は本文', function()
   local files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 元の話', '', '元の本文。', '', '## 別の話', '', '別の本文。' },
     ['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 続き', 'reply: [元の話](2026-11-01.md#元の話)', '', '続きの本文。', '', '## ひとり言', '', 'ひとり言の本文。' },
     ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' } }
@@ -627,7 +627,7 @@ case('go: c は未整理だけを連なりごとに表示（もう一度 c で�
   t.ok(pos('元の本文') and pos('続きの本文') and pos('別の本文'), '全部の文章が出る')
   t.ok(pos('元の本文') < pos('続きの本文'), '連なりの中は親から子の順: ' .. scr)
   t.ok(pos('続きの本文') < pos('別の本文') or pos('ひとり言の本文') < pos('元の本文'), '連なりは新しい順に並ぶ')
-  t.ok(row_of(s, '連なり表示') and row_of(s, '未整理だけ'), 'c を押すと未整理だけの連なり表示になる')
+  t.ok(row_of(s, '連なり表示') and row_of(s, '未所属だけ'), 'c を押すと未所属だけの連なり表示になる')
   s:keys('c', 500)
   t.ok(row_of(s, 'Space ブロック') and row_of(s, '全部'), 'もう一度 c で、元の（全部の）go に戻る')
   s:keys('/元の話<CR>', 200)
@@ -867,7 +867,7 @@ case('go の m: 隠れている行を飛ばして動く（見えている通り�
   for i = 1, 6 do
     vim.list_extend(lines, { '## 済み' .. i, 'tag: [読書](20261201000000.md)', '', '済みの本文' .. i, '' })
   end
-  vim.list_extend(lines, { '## 未整理A', '', '未整理Aの本文', '', '## 未整理B', '', '未整理Bの本文' })
+  vim.list_extend(lines, { '## 未所属A', '', '未所属Aの本文', '', '## 未所属B', '', '未所属Bの本文' })
   local s = S.start({ cols = 70, rows = 24, files = { ['2026-11-01.md'] = lines, ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' } } })
   s:keys('<Esc>go', 500)
   s:keys('m', 500)
@@ -878,7 +878,7 @@ case('go の m: 隠れている行を飛ばして動く（見えている通り�
   s:keys('G', 300)
   t.eq(s:eval('vim.api.nvim_get_current_line()'), '"# ' .. today .. '"', 'G は一番下の見えている行')
   s:keys('k', 200)
-  t.ok(s:eval('vim.api.nvim_get_current_line()'):find('未整理B', 1, true) or s:eval('vim.api.nvim_get_current_line()') == '""', 'k は直前の見えている行')
+  t.ok(s:eval('vim.api.nvim_get_current_line()'):find('未所属B', 1, true) or s:eval('vim.api.nvim_get_current_line()') == '""', 'k は直前の見えている行')
   s:keys('k', 200); s:keys('k', 200); s:keys('k', 200)
   local up = s:eval('vim.api.nvim_get_current_line()')
   t.ok(not up:find('済み', 1, true), 'k でも隠れた行に止まらない: ' .. up)
@@ -918,7 +918,7 @@ case('go: 1日分をまるごと消しても、ファイルは消さない', fun
   s:stop()
 end)
 
-case('go: Space で日をまたいで選んで gt・x で除外・m で未整理だけ・M で除外だけ', function()
+case('go: Space で日をまたいで選んで gt・x で除外・m で未所属だけ・M で除外だけ', function()
   local s = S.start({ cols = 70, rows = 22, files = diaries(3) })
   s:keys('<Esc>go', 600)
   s:keys('/本文1<CR>', 200)

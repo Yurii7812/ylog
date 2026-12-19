@@ -208,7 +208,7 @@ function M.set_help(buf)
   if M.pending then
     help = { '範囲選択中', 'V 確定', 'Esc 中止' }
   else
-    local mode = st.mode == 'unsorted' and 'm 未整理だけ' or (st.mode == 'excluded' and 'M 除外だけ' or (({ unchecked = 'gl 未チェックだけ', checkall = 'gL チェック全部', checked = 'gL 済みだけ' })[st.mode] or '全部'))
+    local mode = st.mode == 'ungrouped' and 'm 未所属だけ' or (st.mode == 'excluded' and 'M 除外だけ' or (({ unchecked = 'gl 未チェックだけ', checkall = 'gL チェック全部', checked = 'gL 済みだけ' })[st.mode] or '全部'))
     help = { 'go', mode, 'Space ブロック', 'v 行', 'V 範囲', 'l リンク', 'r 連続', 'R 個別', 'x 除外', 'y コピー', 'gt タグ', 'gT 外す', 'Esc 解除', 'q 終わる' }
     if #M.resolved() > 0 then table.insert(help, 2, ('選択 %d'):format(#M.resolved())) end
     if st.mode then table.insert(help, #help, 'c 連なり') end

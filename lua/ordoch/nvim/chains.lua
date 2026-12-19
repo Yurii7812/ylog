@@ -1,5 +1,5 @@
 -- 連なりの表示（仕様 16.2.1）。リプライでつながった文章を、連なりごとにまとめて見せる。見るだけの画面。
---   ジャーナルの go の c    表示対象の文章を、リプライの連なりごとにブロックで（m なら未整理だけ・M なら除外済みだけ）
+--   ジャーナルの go の c    表示対象の文章を、リプライの連なりごとにブロックで（m なら未所属だけ・M なら除外済みだけ）
 --   グループの go の c      グループ直下に所属するブロックの本文（下位グループの中は含めない）
 -- 連なり全体は「中で最後に追加された文章」が新しい順。連なりの中は、リプライの親から子の順。
 -- Enter 元の所へ / gt 連なりごとまとめて分類 / c もう一度で戻る / m・M 絞る（ジャーナル）/ q go を終わる
@@ -224,7 +224,7 @@ local function unit_state(n, u)
   end
   if u.level >= 3 then s = look(prev_block); if s then return s end end
   for _, v in ipairs(n.units) do if v.level == 1 then s = look(v); if s then return s end end end
-  return 'unsorted'
+  return 'ungrouped'
 end
 
 local function journal_units(buf)
@@ -240,7 +240,7 @@ local function journal_units(buf)
         if u.level >= 2 and u.line then
           local state = unit_state(n, u)
           local keep = true
-          if st.mode == 'unsorted' then keep = state == 'unsorted'
+          if st.mode == 'ungrouped' then keep = state == 'ungrouped'
           elseif st.mode == 'excluded' then keep = state == 'excluded'
           elseif st.mode == 'unchecked' or st.mode == 'checked' or st.mode == 'checkall' then
             keep = false
@@ -286,20 +286,20 @@ function M.journal(buf)
       return
     end
   end
-  -- 全部の日記の連なりは長すぎて読めない。未整理だけ（m）か除外だけ（M）でだけ。何も絞っていなければ c は m にして開く
+  -- 全部の日記の連なりは長すぎて読めない。未所属だけ（m）か除外だけ（M）でだけ。何も絞っていなければ c は m にして開く
   st.chain_set_mode = false
-  if not st.mode then st.mode = 'unsorted'; st.chain_set_mode = true end
+  if not st.mode then st.mode = 'ungrouped'; st.chain_set_mode = true end
   M.go_buf = buf
   M.shown = 'journal'
   st.display = 'chains'
   local function show()
-    local mode = st.mode == 'unsorted' and '未整理だけ' or (st.mode == 'excluded' and '除外だけ' or (({ unchecked = '未チェックだけ', checkall = 'チェック全部', checked = '済みだけ' })[st.mode] or '全部'))
+    local mode = st.mode == 'ungrouped' and '未所属だけ' or (st.mode == 'excluded' and '除外だけ' or (({ unchecked = '未チェックだけ', checkall = 'チェック全部', checked = '済みだけ' })[st.mode] or '全部'))
     M.open({
       chains = M.build(journal_units(buf)), kind = 'chains',
-      help = { 'go', mode, '連なり表示', 'm 未整理', 'M 除外', 'gl 未チェック', 'gL 済み', 'Enter 開く', 'gt タグ', 'c 戻る', 'q 終わる' },
+      help = { 'go', mode, '連なり表示', 'm 未所属', 'M 除外', 'gl 未チェック', 'gL 済み', 'Enter 開く', 'gt タグ', 'c 戻る', 'q 終わる' },
       keys = {
         c = function() M.journal(buf) end,
-        m = function() st.mode = st.mode ~= 'unsorted' and 'unsorted' or nil; show() end,
+        m = function() st.mode = st.mode ~= 'ungrouped' and 'ungrouped' or nil; show() end,
         M = function() st.mode = st.mode ~= 'excluded' and 'excluded' or nil; show() end,
         gl = function() st.mode = st.mode ~= 'unchecked' and 'unchecked' or nil; show() end,
         gL = function() st.mode = st.mode == 'checkall' and 'checked' or (st.mode ~= 'checked' and 'checkall' or nil); show() end,

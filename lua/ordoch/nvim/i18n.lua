@@ -23,7 +23,7 @@ local en = {
   ['Tab 次'] = 'Tab next', ['r 改名'] = 'r rename', ['gC チェック付き⇔普通'] = 'gC checklist on/off',
   ['Space 済み⇔まだ'] = 'Space done/undone', ['go 整理'] = 'go organize',
   ['t 入れる'] = 't add', ['T 外す'] = 'T remove', ['M 移す'] = 'M move', ['X 解体'] = 'X dissolve',
-  ['C チェック'] = 'C checklist', ['Enter 下へ'] = 'Enter go in', ['BS 上へ'] = 'BS go up', ['選んだもの %d'] = '%d selected', ['m 未分類'] = 'm unsorted', ['x 分類不要'] = 'x no tag needed',
+  ['C チェック'] = 'C checklist', ['Enter 下へ'] = 'Enter go in', ['BS 上へ'] = 'BS go up', ['選んだもの %d'] = '%d selected', ['m 未所属'] = 'm ungrouped', ['x 分類不要'] = 'x no tag needed',
   ['m 全部'] = 'm show all', ['Esc 終わる'] = 'Esc quit', ['q 終わる'] = 'q quit', ['V 選ぶ'] = 'V select',
   ['日記がまだありません'] = 'No journal entries yet',
   ['Enter 変える'] = 'Enter change', ['何かキーを押すと終わります'] = 'Press any key to quit',

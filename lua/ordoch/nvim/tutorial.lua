@@ -281,16 +281,16 @@ local steps = {
   { ch = 6, kind = 'do', ja = 'gi で Index を開き、j/k で「読書」を選んで Enter。グループの中に、タグを付けた文章が書いた順に並びます。',
     en = 'Press gi for the Index, pick "Reading" with j/k and Enter. Tagged writing is listed in the order it was written.',
     done = function() return bufname():find('ordoch://group/', 1, true) ~= nil end },
-  { ch = 6, kind = 'do', ja = 'go で日記の流れを開きます。m で未分類だけにして、「散歩」の文章の所で t を押してタグを付けてください（新しい名前でも大丈夫）。',
-    en = 'Press go for the journal stream. Press m to show unsorted only, then t on the "walk" text to tag it (a new name is fine).',
+  { ch = 6, kind = 'do', ja = 'go で日記の流れを開きます。m で未所属だけにして、「散歩」の文章の所で t を押してタグを付けてください（新しい名前でも大丈夫）。',
+    en = 'Press go for the journal stream. Press m to show ungrouped only, then t on the "walk" text to tag it (a new name is fine).',
     done = function()
       for _, l in ipairs(store.read(stamp(days_ago(3)) .. '.md') or {}) do
         local r = rel.parse_line(l)
         if r and r.kind == 'tag' and not l:find('20000101000000', 1, true) then return true end
       end
     end },
-  { ch = 6, kind = 'do', ja = 'すべてを分類する必要はありません。「晩ごはん」の文章の所で x を押すと「分類不要」になり、未分類の一覧から消えます。',
-    en = 'Not everything needs a category. Press x on the "dinner" text to mark it as "no category"; it leaves the unsorted list.',
+  { ch = 6, kind = 'do', ja = 'すべてを分類する必要はありません。「晩ごはん」の文章の所で x を押すと「分類不要」になり、未所属の一覧から消えます。',
+    en = 'Not everything needs a category. Press x on the "dinner" text to mark it as "no category"; it leaves the ungrouped list.',
     done = function()
       for _, l in ipairs(store.read(stamp(days_ago(3)) .. '.md') or {}) do
         local r = rel.parse_line(l)

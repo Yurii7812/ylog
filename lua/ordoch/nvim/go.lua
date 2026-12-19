@@ -3,7 +3,7 @@
 --   ・日記（日付ノート）だけを古い順につなぐ。今いる所から始まり、上・下へ動くと前後の日記を読み足す。
 --   ・本文はそのまま書き直せる。保存は日ごとに、元の日記のファイルへ戻す（表示のつながりでファイルを書き換えない）。
 --     どの行がどの日記かは、各日の1行目に付けた印（extmark）で覚える。
---   ・キー（go の中だけ）: t 入れる / m 未分類だけ⇔全部 / x 分類不要 / Enter 元の日記へ / q・BS 終わる
+--   ・キー（go の中だけ）: t 入れる / m 未所属だけ⇔全部 / x 分類不要 / Enter 元の日記へ / q・BS 終わる
 --     V で範囲を選んで t・x を押すと、触れた単位すべてが対象。
 local links = require('ordoch.nvim.links')
 local parse = require('ordoch.core.parse')
@@ -19,7 +19,7 @@ local FILTER = api.nvim_create_namespace('ordoch.go.filter')
 local LOAD = 5        -- 一度に読み足す日数
 local EDGE = 40       -- 端からこの行数に近づいたら読み足す
 
--- バッファごとの状態: { files = {mark id -> file}, orig = {file -> {fm, body}}, first_i, last_i, list, unsorted, origin }
+-- バッファごとの状態: { files = {mark id -> file}, orig = {file -> {fm, body}}, first_i, last_i, list, ungrouped, origin }
 M.state = {}
 
 local function read_parts(file)
@@ -319,7 +319,7 @@ end
 
 --- 単位の見出しの下に関係を足す（go のバッファを直接書き換えて、保存で元の日記へ）
 ---------------------------------------------------------------------------
--- 未分類だけ表示（m）: 分類済みの単位の行を隠す
+-- 未所属だけ表示（m）: 分類済みの単位の行を隠す
 ---------------------------------------------------------------------------
 local function classified(rels)
   for _, r in ipairs(rels) do
@@ -412,7 +412,7 @@ local function apply_filter_raw(buf)
     for i = s.first, s.last do part[#part + 1] = lines[i] end
     local doc = parse.parse(part)
     local base = s.first - 1
-    -- 未整理だけ: 分類済み・除外済みを隠す。除外だけ: 除外されていないものを隠す
+    -- 未所属だけ: 分類済み・除外済みを隠す。除外だけ: 除外されていないものを隠す
     local function own(rels)
       if CHECK_MODES[st.mode] ~= nil then
         local w = CHECK_MODES[st.mode]
@@ -581,7 +581,7 @@ function M.enter(buf)
     if not sel.escape(buf) then vim.cmd('nohlsearch') end
   end)
   m('n', 'm', function()
-    st.mode = st.mode ~= 'unsorted' and 'unsorted' or nil
+    st.mode = st.mode ~= 'ungrouped' and 'ungrouped' or nil
     M.apply_filter(buf)
     sel.set_help(buf)
   end)
