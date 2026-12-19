@@ -2352,4 +2352,20 @@ case('見出しを書き換えると、リプライ・リンクの行き先も�
   s:stop()
 end)
 
+case('連なりの連なり: 開くと、先祖も子孫も全部（1件だけでなく）', function()
+  local files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '',
+      '## 一番目', '', '一番目の本文。', '',
+      '## 二番目', 'reply: [一番目](2026-11-01.md#一番目)', '', '二番目の本文。', '',
+      '## 三番目', 'reply: [二番目](2026-11-01.md#二番目)', '', '三番目の本文。', '',
+      '## 四番目', 'reply: [三番目](2026-11-01.md#三番目)', '', '四番目の本文。' } }
+  local s = S.start({ cols = 80, rows = 40, files = files })
+  s:keys('<Esc>gj', 500); s:keys('<Esc>', 200)
+  s:keys('/## 二番目<CR>', 300)
+  s:keys('<CR>', 500)
+  local function count(txt) local n = 0; for _, l in ipairs(s:screen()) do if l:find(txt, 1, true) then n = n + 1 end end return n end
+  t.ok(count('一番目の本文。') >= 2, '先祖（一番目）が出る')
+  t.ok(count('## 三番目 11/01') == 1 and count('## 四番目 11/01') == 1, '子孫（三番目・四番目）が全部、下に出る')
+  s:stop()
+end)
+
 t.finish('ui')

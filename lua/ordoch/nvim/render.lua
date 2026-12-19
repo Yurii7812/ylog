@@ -100,13 +100,9 @@ M.chain_origin = {} -- [buf] = { file, line }（最初に開いたブロック�
 local function chain_key(file, line) return file .. ':' .. line end
 
 --- 見出しの行（ファイルの行）の単位の、親と子。{ unit, parents = { {note, unit} }, children = { {note, unit} } }
-local function chain_of(file, fline)
+local function links_of(n, unit)
   local idx = store().index
-  local n = idx and idx.notes[file]
-  if not n then return nil end
-  local unit
-  for _, u in ipairs(n.units) do if u.line == fline and u.level >= 2 then unit = u end end
-  if not unit then return nil end
+  local file = n.file
   local parents, children = {}, {}
   for _, r in ipairs(unit.rels or {}) do
     if r.kind == 'reply' then
@@ -119,8 +115,41 @@ local function chain_of(file, fline)
       if b.kind == 'reply' then children[#children + 1] = { note = b.note, unit = b.unit } end
     end
   end
+  return parents, children
+end
+
+local function chain_of(file, fline)
+  local idx = store().index
+  local n = idx and idx.notes[file]
+  if not n then return nil end
+  local unit
+  for _, u in ipairs(n.units) do if u.line == fline and u.level >= 2 then unit = u end end
+  if not unit then return nil end
+  local parents, children = links_of(n, unit)
   if #parents == 0 and #children == 0 then return nil end
-  return { unit = unit, parents = parents, children = children }
+  return { unit = unit, parents = parents, children = children, note = n }
+end
+
+--- 連なりの連なりも全部たどる（輪になっていても止まる）。上は古い順、下は話の順
+local function chain_all(n, unit)
+  local seen = { [n.file .. ':' .. tostring(unit.line)] = true }
+  local ups, downs = {}, {}
+  local function up(note, u)
+    local ps = links_of(note, u)
+    for _, p in ipairs(ps) do
+      local k = p.note.file .. ':' .. tostring(p.unit.line or p.unit.first)
+      if not seen[k] then seen[k] = true; up(p.note, p.unit); ups[#ups + 1] = p end
+    end
+  end
+  local function down(note, u)
+    local _, cs = links_of(note, u)
+    for _, c in ipairs(cs) do
+      local k = c.note.file .. ':' .. tostring(c.unit.line or c.unit.first)
+      if not seen[k] then seen[k] = true; downs[#downs + 1] = c; down(c.note, c.unit) end
+    end
+  end
+  up(n, unit); down(n, unit)
+  return ups, downs
 end
 M.chain_of = chain_of
 
@@ -215,9 +244,10 @@ local function render_virtual(buf, doc, lines, base, file, ctx)
             end
             return out
           end
-          local up = show(ch.parents, '↩', true)
+          local ups, downs = chain_all(ch.note, ch.unit)
+          local up = show(ups, '↩', true)
           if #up > 0 then ctx.above[base + l - 1] = up end
-          local down = show(ch.children, '↪', false)
+          local down = show(downs, '↪', false)
           for _, v in ipairs(down) do table.insert(ctx.by_row[r], v) end
         end
       end
