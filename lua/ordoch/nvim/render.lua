@@ -162,8 +162,9 @@ local function render_virtual(buf, doc, lines, base, file, ctx)
     ctx.by_row[r] = ctx.by_row[r] or {}
     table.insert(ctx.by_row[r], chunks)
   end
-  -- 上へ: 日記は「日記」の一覧へ（go の中では出さない）
-  if not ctx.stream and doc.title and doc.frontmatter and doc.frontmatter.fields.diary then
+  -- 上へ: 日記は「日記」の一覧へ（続いた画面では、日ごとの日付の行に出す）
+  local fnote = file and st.index and st.index.notes[file]
+  if doc.title and ((doc.frontmatter and doc.frontmatter.fields.diary) or (ctx.stream and fnote and fnote.kind == 'diary')) then
     add(doc.title.line - 1, 'parent', require('ordoch.nvim.i18n').t('日記'), function() require('ordoch.nvim.views').open_diaries() end)
   end
   if not (file and st.index) then return end

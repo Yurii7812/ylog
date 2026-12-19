@@ -945,7 +945,9 @@ case('go: gl で未チェックだけ・gL でチェックの付いたもの全�
   t.ok(b:find('本文1', 1, true) and not b:find('本文2', 1, true), 'もう一度で済みだけ: ' .. b)
   s:keys('gL', 400)
   s:keys('gg', 300)
-  t.ok(row_of(s, '本文1') and row_of(s, '本文3'), 'もう一度で全部')
+  t.ok(row_of(s, '本文1'), 'もう一度で全部（上）')
+  s:keys('G', 300)
+  t.ok(row_of(s, '本文3'), 'もう一度で全部（下）')
   s:keys('u', 300)
   t.ok(not row_of(s, '未チェックだけ'), 'u は絞り込みに使わない（Vim の元に戻すのまま）')
   s:stop()
@@ -2236,6 +2238,63 @@ case('日記: 「# 日付」の下に直接書いた文章は、## を足して�
   s:keys(':w<CR>', 600)
   t.eq({ s:file('2026-11-01.md')[5], s:file('2026-11-01.md')[6], s:file('2026-11-01.md')[7], s:file('2026-11-01.md')[8], s:file('2026-11-01.md')[9] },
     { '', '##', '', '直接書いた文章。', '' }, '## が足され、上下に空行が入る: ' .. table.concat(s:file('2026-11-01.md'), '|'))
+  s:stop()
+end)
+
+case('見出しの # に色が付く（日付の # も・go の続いた画面でも）', function()
+  local files = { ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 話', '', '本文', '', '### 小', '', '小本文' } }
+  local s = S.start({ cols = 80, rows = 24, files = files })
+  s:keys('<Esc>', 200)
+  local function marks_of(expr)
+    return s:peek([[(function() local b = vim.api.nvim_get_current_buf(); local out = {}; for _, m in ipairs(vim.api.nvim_buf_get_extmarks(b, -1, 0, -1, { details = true })) do if m[4].hl_group and m[4].hl_group:match('^OrdochMark%d$') then out[#out + 1] = m[2] .. ':' .. m[4].hl_group end end; return table.concat(out, ',') end)()]])
+  end
+  s:eval([[(function() require('ordoch.nvim.ops').open_line('2026-11-01.md', 1); return 1 end)()]])
+  s:keys('', 300)
+  local m = marks_of()
+  t.ok(m:find('OrdochMark1', 1, true) and m:find('OrdochMark2', 1, true) and m:find('OrdochMark3', 1, true), '# ## ### に色の印が付く: ' .. m)
+  s:stop()
+end)
+
+case('続いた画面: 2日以上が外から同時に変わっても、日付の行も他の日の文章も壊れない', function()
+  local files = {
+    ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '##', '', '一日目の文。' },
+    ['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '##', '', '二日目の文。' },
+    ['2026-11-03.md'] = { '---', 'diary: 2026-11-03', '---', '# 2026-11-03', '', '##', '', '三日目の文。' } }
+  local s = S.start({ cols = 80, rows = 30, files = files })
+  s:keys('<Esc>gj', 600); s:keys('<Esc>', 200)
+  -- 外（AI・同期など）が、3日とも書き足す（行数が変わる）
+  for d = 1, 3 do
+    local f = s.vault .. '/2026-11-0' .. d .. '.md'
+    local l = vim.fn.readfile(f)
+    l[#l + 1] = ''; l[#l + 1] = '##'; l[#l + 1] = 'tag: [x](a.md)'; l[#l + 1] = ''; l[#l + 1] = '外からの文' .. d
+    vim.fn.writefile(l, f)
+  end
+  s:eval('require("ordoch.nvim.go").refresh_external()')
+  s:keys('', 800)
+  for d = 1, 3 do
+    local l = s:file('2026-11-0' .. d .. '.md')
+    t.eq(l[4], '# 2026-11-0' .. d, d .. '日目の日付の行が残る')
+    t.ok(table.concat(l, '\n'):find(({ '一', '二', '三' })[d] .. '日目の文。', 1, true) and table.concat(l, '\n'):find('外からの文' .. d, 1, true), d .. '日目の文章が別の日に混ざらない: ' .. table.concat(l, '|'))
+    t.eq(select(2, table.concat(l, '\n'):gsub('# 2026%-11', '')), 1, d .. '日目に、ほかの日の日付の行が混ざらない')
+  end
+  s:stop()
+end)
+
+case('続いた画面: [ ] が日付の行にも行く・日付の行に「日記」への親・ga で名前を書き換えられる', function()
+  local files = {
+    ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '##', '', '一日目の文。' },
+    ['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '##', '', '二日目の文。' } }
+  local s = S.start({ cols = 80, rows = 30, files = files })
+  s:keys('<Esc>gj', 600); s:keys('<Esc>', 200)
+  s:keys('/二日目の文<CR>', 200)
+  s:keys('[', 200); s:keys('[', 200)
+  t.eq(s:eval('vim.api.nvim_get_current_line()'), '"# 2026-11-02"', '[ で日付の行へ')
+  t.ok(row_of(s, '日記'), '日付の行の下に、親（日記）が出る')
+  s:keys('ga', 300)
+  s:type('旅')
+  s:keys('<Esc>', 300)
+  t.eq(s:eval('vim.api.nvim_get_current_line()'), '"# 2026-11-02-旅"', 'ga で日付の行の名前を書ける')
+  t.eq(s:file('2026-11-02.md')[4], '# 2026-11-02-旅', '保存される')
   s:stop()
 end)
 

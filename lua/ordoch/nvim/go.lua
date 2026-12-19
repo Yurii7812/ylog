@@ -122,7 +122,11 @@ local function reload_changed(buf)
   local st = M.state[buf]
   if not st then return end
   local merge = require('ordoch.core.merge')
-  for _, s in ipairs(M.segments(buf)) do
+  -- 下の日から順に。上の日の行数が変わっても、これから直す下の日の行の位置はずれない
+  -- （上から順だと、2日以上が同時に変わった時、ずれた行の位置で別の日の行を書き換えて、日付の行などが壊れた）
+  local segs = M.segments(buf)
+  for k = #segs, 1, -1 do
+    local s = segs[k]
     local fm, disk = read_parts(s.file)
     local o = st.orig[s.file]
     if o and not vim.deep_equal(o.body, disk) then

@@ -268,9 +268,15 @@ function M.heading(d)
   if special then return jump_rows(special, d, '') end
   if api.nvim_get_mode().mode:match('^[vV\22]') == nil then M.clear(buf) end
   local doc = require('ordoch.core.parse').parse(require('ordoch.nvim.links').reveal(buf))
-  local rows = {}
+  local rows, seen = {}, {}
   for l, h in pairs(doc.headings) do
-    if h.level <= 3 then rows[#rows + 1] = l end
+    if h.level <= 3 then rows[#rows + 1] = l; seen[l] = true end
+  end
+  -- 日付（ノートの題。「# 」の行）にも行く。続いた画面の、2日目以降の日付も
+  local fence = false
+  for i, l in ipairs(api.nvim_buf_get_lines(buf, 0, -1, false)) do
+    if l:match('^%s*```') then fence = not fence end
+    if not fence and l:match('^# ') and not seen[i] then rows[#rows + 1] = i; seen[i] = true end
   end
   table.sort(rows)
   local cur = api.nvim_win_get_cursor(0)[1]

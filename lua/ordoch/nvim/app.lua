@@ -455,18 +455,20 @@ function M.rename_here()
   local part, base = part_of(buf)
   local doc = parse.parse(part)
   local lnum = api.nvim_win_get_cursor(0)[1] - base
-  if doc.title and doc.title.line == lnum then return M.name_note() end
+  -- 日付（ノートの題）の行: 日の始まりの行でなくても（続いた画面の2日目以降も）題の名前を書き換える
+  local cur = api.nvim_buf_get_lines(buf, api.nvim_win_get_cursor(0)[1] - 1, api.nvim_win_get_cursor(0)[1], false)[1] or ''
+  if (doc.title and doc.title.line == lnum) or cur:match('^# ') then return M.name_note(api.nvim_win_get_cursor(0)[1]) end
   return M.name_block()
 end
 
 --- ノート全体の名前（ga が題の行で呼ぶ）（# の題）。日記は日付のあとに名前を付ける（日付そのものは変えない）
-function M.name_note()
+function M.name_note(at_row)
   local buf = api.nvim_get_current_buf()
   local part, base, file = part_of(buf)
   local doc = parse.parse(part)
   local t = doc.title
-  if not t then return end
-  local row = t.line + base
+  if not t and not at_row then return end
+  local row = at_row or (t.line + base)
   local line = api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ''
   local note = file and store.index.notes[file]
   if note and note.kind == 'diary' and line:match('^#%s+%d%d%d%d%-%d%d%-%d%d$') then
