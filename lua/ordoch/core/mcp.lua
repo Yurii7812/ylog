@@ -23,6 +23,8 @@ M.__index = M
 --   policy() -> { basic = {read=,append=,rewrite=,relate=,organize=}, ops = {道具名 = 'allow'|'deny'|'ask'},
 --                 clients = { ['local'|'remote'] = { basic = {...} } }, deny_groups = {グループのファイル名...},
 --                 custom = '利用者のカスタム指示' }
+--- 中の文章がこの数以上になったグループは「増えている」（分けるかどうか、利用者に聞く目印）
+M.BIG_GROUP = 30
 M.CATS = { 'read', 'append', 'chat', 'rewrite', 'relate', 'organize' }
 M.CAT_NAMES = {
   read = '読み取り（探す・読む・つながりをたどる）',
@@ -38,7 +40,7 @@ function M.cat_short(cat)
   local i = name:find('（', 1, true)
   return i and name:sub(1, i - 1) or name
 end
-M.DEFAULT_BASIC = { read = true, append = false, chat = false, rewrite = false, relate = false, organize = false }
+M.DEFAULT_BASIC = { read = true, append = false, chat = false, rewrite = false, relate = true, organize = true }
 
 --- 保存した設定（mcp の表）から policy を作る。昔の perm（read/journal/organize）も読める
 function M.policy_from(c)
@@ -48,7 +50,7 @@ function M.policy_from(c)
     for _, k in ipairs(M.CATS) do basic[k] = c.basic[k] == true end
     if c.basic.read == nil then basic.read = true end
   else
-    basic = { read = true, append = false, chat = false, rewrite = false, relate = false, organize = false }
+    basic = { read = true, append = false, chat = false, rewrite = false, relate = true, organize = true }
     if c.perm == 'journal' or c.perm == 'organize' then basic.append = true end
   end
   local d = type(c.detail) == 'table' and c.detail or {}
@@ -146,11 +148,11 @@ M.MANUAL = [[# ylog の AI向けマニュアル（組み込み）
 - 書き込む文章は、改行と空白以外は1文字も変えない（変わる場合は ylog が書き込みを断る）。
 - journal: 利用者が「日記に書いておいて」「メモして」と頼んだ時だけ。内容も表現も変えずに書く。意味のまとまり（話題・文の切れ目）ごとに適切に改行を入れる。
 - set_custom_instructions: 利用者が「カスタム指示をこう変えて」と頼んだ時だけ。今の内容は上に出ている。頼まれた変更だけを入れ、ほかは変えない。許されていない権限や道具の設定は、これでは変えられない。
-- append_chat（AI チャットの記録。資料のノート）: 利用者との AI チャットだけ、資料のノートに記録する。資料のノートには、AI の発言も利用者の発言も、話者を付けた小ブロック（`### 話者: 題`）で、言ったとおりに入れる（直すのは音声入力の改行と空白だけ）。題は質問ごと・要点ごとに付ける。項目（ai・role・text・title・reply_to）だけを渡し、見出しは ylog が組み立てる。同じチャットは同じノートの末尾に追記する（作ったノートは覚えている。覚えていなければ、直近の AI チャットの一覧が返るので、利用者に「このノートの続きですか」と確かめてから note を渡す。続きでなければ new=true）。人との会話は特別扱いせず、日記の普通のブロックにする。AI の出した文章は全部「資料」（話者は AI）。利用者の言葉は、利用者が「これ書いといて」と頼んだ時だけ、話者を本人にして書く。日記には、資料の見出しへのリンクと利用者自身の言葉だけを書く。
+- append_chat（AI チャットの記録。資料のノート）: 利用者との AI チャットだけ、資料のノートに記録する。資料のノートには、AI の発言も利用者の発言も、話者を付けた小ブロック（`### 話者: 題`）で、言ったとおりに入れる（直すのは音声入力の改行と空白だけ）。題は質問ごと・要点ごとに付ける。項目（ai・role・text・title・reply_to）だけを渡し、見出しは ylog が組み立てる。同じチャットは同じノートの末尾に追記する。entries で会話の全部を1回の呼び出しにまとめられる（効率的）。作ったノートは覚えている。覚えていなければ、直近の AI チャットの一覧が返るので、利用者に「このノートの続きですか」と確かめてから note を渡す。続きでなければ new=true）。人との会話は特別扱いせず、日記の普通のブロックにする。AI の出した文章は全部「資料」（話者は AI）。利用者の言葉は、利用者が「これ書いといて」と頼んだ時だけ、話者を本人にして書く。日記には、資料の見出しへのリンクと利用者自身の言葉だけを書く。
 - write_manual: 利用者が頼んだ時だけ。題が「AI向けマニュアル」のノート（無ければ作る）の本文を丸ごと置き換える。このノート以外は書けない（AI に書かせる唯一の例外）。変えたら read_manual を読み直す。
 - new_note: 利用者が「新しいノートを作って」と明示的に頼んだ時だけ。日記とは別のノート（gn と同じ）。題と本文を、言い換えずに書く。改行は journal と同じ。新しいブロック（`##`）として今日の日記の最後に入る。
 - reply: 利用者が、ある文章の続きを日記に書いてと頼んだ時だけ。今日の日記に、その文章へのリプライとして入る。
-- add_tag: 利用者が、ある文章をあるグループに入れてと頼んだ時だけ。グループは今あるものだけ（新しいグループは利用者が作る）。
+- add_tag: 利用者が、ある文章をあるグループに入れてと頼んだ時だけ。グループが無ければ new_group=true で作れる（最初の1回は利用者の確認が出る。断られたら作らない）。AI が付けたタグ・リプライには印（~ai）が付く。作業の最後に ai_changes で「タグ3・リプライ2」のようにまとめて見せ、「これでいい？」と聞く。直すものがあれば番号で聞いて confirm_ai_changes の undo に渡す。問題なければ、そのまま（undo なし）で確定する。\n- グループは、最初は広めにする（細かく作りすぎない）。中の文章が増えたグループは、big_groups（と groups の【増えています】）で分かる。見つけたら「このグループが増えています。分けますか？」と聞き、分け方の案（小グループの名前と、入れる文章）を見せて「これでいい？」と確かめる。修正がなければ OK ということなので、split_group でそのとおりに分ける。修正があれば直して、もう一度見せる。\n- 資料（AI チャット）は、グループには入れず、日記の最後に普通のブロックとして入る: `## AI がつけた題`、資料へのリンク、利用者が「書いて」と言ったものだけ。
 - 許されていない道具は断られる。その時は、何をしたかったかを利用者に伝える。設定を変えるよう勧めない。
 - 書こうとした時に「中身が変わっていました」と断られたら、読み直してからやり直す（利用者がちょうど書いている）。
 - 変えた所は、ノートの題と見出しで利用者に知らせる。
@@ -239,6 +241,7 @@ local function unit_text(self, n, u)
   return table.concat(out, '\n')
 end
 
+local clean_label
 local T = {}
 
 T.read_manual = { ro = true, desc = '最初に必ず読む「AI向けマニュアル」（ylog のノートの形と AI の決まり）。', props = {}, run = function(self)
@@ -286,13 +289,84 @@ T.groups = { ro = true, desc = 'グループの一覧（木の形。中の文章
   local out = {}
   local function walk(g, depth)
     if hidden(self, g) then return end
-    out[#out + 1] = string.rep('  ', depth) .. '- ' .. g.title .. '（' .. #idx:members(g.file) .. '）— ' .. g.file
+    out[#out + 1] = string.rep('  ', depth) .. '- ' .. g.title .. '（' .. #idx:members(g.file) .. '）' .. (#idx:members(g.file) >= M.BIG_GROUP and '【増えています。分けるか利用者に聞く】' or '') .. '— ' .. g.file
     for _, s in ipairs(idx:subgroups(g.file)) do walk(s, depth + 1) end
   end
   for _, g in ipairs(idx:top_groups()) do walk(g, 0) end
   if #out == 0 then return '（グループはまだありません）' end
   return table.concat(out, '\n')
 end }
+
+T.big_groups = { ro = true, desc = '文章が増えているグループ（' .. M.BIG_GROUP .. '件以上）と、その中の文章。見つけたら、分け方の案を作って利用者に見せ、「これでいい？」と聞く。修正がなければ、承認として split_group で分ける。',
+  props = {}, run = function(self)
+    local idx = self:idx()
+    local out = {}
+    for _, g in ipairs(idx:groups()) do
+      local ms = idx:members(g.file)
+      if #ms >= M.BIG_GROUP and not hidden(self, g) then
+        out[#out + 1] = '- ' .. idx:group_label(g.file) .. '（' .. #ms .. '件）— ' .. g.file
+        for _, m in ipairs(ms) do
+          if not hidden(self, m.note, m.unit) then out[#out + 1] = '    ' .. label(m.note, m.unit) .. ' — ' .. ref(m.note, m.unit) end
+        end
+      end
+    end
+    if #out == 0 then return '増えているグループはありません' end
+    table.insert(out, 1, '増えているグループ（分けるか、利用者に聞いてください。案を見せて「これでいい？」。修正がなければ OK と言われたものとして、split_group で分けます）:')
+    return table.concat(out, '\n')
+  end }
+
+T.split_group = { cat = 'organize', desc = '増えたグループを、小グループに分ける。parts は [{name, items:[ファイル.md#見出し,…]}]。小グループは group の中に作り（無ければ）、items のタグを、group から小グループへ付け替える（AI の印が付く）。利用者が分け方の案に OK と言った後だけ。',
+  props = { group = { type = 'string' }, parts = { type = 'array', items = { type = 'object', properties = { name = { type = 'string' }, items = { type = 'array', items = { type = 'string' } } } } } },
+  req = { 'group', 'parts' }, run = function(self, a)
+    local idx = self:idx()
+    local g = idx.notes[a.group]
+    if not g then for _, x in ipairs(idx:groups()) do if idx.norm(x.title) == idx.norm(a.group) then g = x end end end
+    if not g or g.kind ~= 'group' then error('グループがありません: ' .. tostring(a.group)) end
+    if hidden(self, g) then error('このグループは利用者が AI に見せない設定です') end
+    if g.organize then error('整理グループは分けられません') end
+    local made, moved = 0, 0
+    for _, part in ipairs(type(a.parts) == 'table' and a.parts or {}) do
+      local name = clean_label(part.name, nil)
+      if not name or name:find('/', 1, true) then error('小グループの名前が使えません') end
+      local sub = idx:find_group(name)
+      if not sub then
+        local t = self.now and self.now() or os.time()
+        local gf
+        while true do
+          gf = os.date('%Y%m%d%H%M%S', t) .. '.md'
+          if not self.fs.exists(self.vault .. '/' .. gf) then break end
+          t = t + 1
+        end
+        local gl = { '---', 'type: group', '---', '# ' .. name, rel.format_line({ kind = 'tag', text = g.title, file = g.file }) }
+        self.fs.write(self.vault .. '/' .. gf, gl)
+        self.index:update(gf, gl)
+        idx = self:idx()
+        sub = gf
+        made = made + 1
+      end
+      local sn = idx.notes[sub]
+      for _, r in ipairs(type(part.items) == 'table' and part.items or {}) do
+        local _, n, u = find(self, r)
+        local path = self.vault .. '/' .. n.file
+        local before = self.fs.read(path) or {}
+        local after = before
+        local rels = rel.rels_at(before, u.line)
+        local replaced = false
+        for i = #rels, 1, -1 do
+          if rels[i].kind == 'tag' and rels[i].file == g.file then
+            after = rel.remove_line(after, rels[i].line)
+            replaced = true
+          end
+        end
+        if replaced then
+          after = rel.add(after, u.line, { kind = 'tag', text = sn.title, file = sub, ai = true })
+          self:cas_write(n.file, before, after)
+          moved = moved + 1
+        end
+      end
+    end
+    return '小グループ ' .. made .. ' 個を作り、文章 ' .. moved .. ' 件を付け替えました（AI の印つき。ai_changes で確認してください）'
+  end }
 
 T.members = { ro = true, desc = 'グループの中の文章（書いた順）。group はグループのファイル名か、グループの名前。',
   props = { group = { type = 'string' } }, req = { 'group' }, run = function(self, a)
@@ -428,7 +502,7 @@ T.new_note = { cat = 'append', desc = '日記とは別の新しいノートを�
   end }
 
 -- AI チャットの資料のノート（K-1〜K-6）-------------------------------------
-local function clean_label(x, fallback)
+function clean_label(x, fallback)
   x = (x or ''):gsub('[%c]', ' '):gsub('[%[%]|]', ''):gsub('%s+', ' '):gsub('^ ', ''):gsub(' $', '')
   return x ~= '' and x or fallback
 end
@@ -458,8 +532,19 @@ T.append_chat = { cat = 'chat', desc = 'AI との会話を、資料のノート�
     text = { type = 'string' }, title = { type = 'string', description = '小ブロックの題（質問ごと・要点ごと）' },
     note = { type = 'string', description = '続けるノートのファイル名（省くと、このチャットで作ったノート）' },
     new = { type = 'boolean', description = '新しいチャットのノートを作る' },
-    reply_to = { type = 'string', description = '返事の相手（ファイル.md#見出し）。省ける' } },
-  req = { 'ai', 'role', 'text' }, run = function(self, a)
+    reply_to = { type = 'string', description = '返事の相手（ファイル.md#見出し）。省ける' },
+    entries = { type = 'array', description = '会話をまとめて渡す（1回で全部追記）: [{role, text, title}]', items = { type = 'object', properties = { role = { type = 'string' }, text = { type = 'string' }, title = { type = 'string' } } } } },
+  req = { 'ai' }, run = function(self, a)
+    -- まとめて渡せる（efficient）: entries = [{ role, text, title }, …]。1回の呼び出しで、チャットの全部を順に追記する
+    if type(a.entries) == 'table' and #a.entries > 0 then
+      local outs, note = {}, a.note
+      for i, e in ipairs(a.entries) do
+        local r = T.append_chat.run(self, { ai = a.ai, role = e.role, text = e.text, title = e.title, note = note, new = (i == 1 and a.new) or nil, reply_to = (i == 1) and a.reply_to or nil })
+        note = note or self.chats[self.client or '']
+        outs[#outs + 1] = r
+      end
+      return table.concat(outs, '\n')
+    end
     check_text(a.text)
     if a.role ~= 'ai' and a.role ~= 'user' then error("role は 'ai' か 'user' です") end
     local who = a.role == 'user' and '自分' or clean_label(a.ai, 'AI')
@@ -514,6 +599,31 @@ T.append_chat = { cat = 'chat', desc = 'AI との会話を、資料のノート�
     after[#after + 1] = ''
     self:cas_write(file, before, after)
     self.chats[self.client or ''] = file
+    -- 日記の最後に、普通のブロックとして入れる（資料のグループは作らない）:
+    --   ## AI がつけた題 / 資料へのリンク / 利用者が「書いて」と言った言葉だけ
+    self.chat_heads = self.chat_heads or {}
+    local jfile, d = today_diary(self)
+    local jb = self.fs.read(self.vault .. '/' .. jfile) or {}
+    local note = self:idx().notes[file]
+    local jblock
+    if created or not self.chat_heads[file] then
+      self.chat_heads[file] = title
+      jblock = { '## ' .. title, '', '[' .. (note and note.title or title) .. '](' .. file .. ')' }
+      if a.role == 'user' then for _, l in ipairs(body) do jblock[#jblock + 1] = l end end
+    elseif a.role == 'user' then
+      -- 続きは新しい ## にして、元の ## へのリプライでつなぐ
+      jblock = { '## ' .. title, rel.format_line({ kind = 'reply', text = self.chat_heads[file], file = jfile, anchor = self.chat_heads[file], ai = true }) }
+      for _, l in ipairs(body) do jblock[#jblock + 1] = l end
+    end
+    if jblock then
+      local ja = {}
+      for _, l in ipairs(jb) do ja[#ja + 1] = l end
+      while #ja > 0 and not ja[#ja]:match('%S') do ja[#ja] = nil end
+      ja[#ja + 1] = ''
+      for _, l in ipairs(jblock) do ja[#ja + 1] = l end
+      ja[#ja + 1] = ''
+      self:cas_write(jfile, jb, ja)
+    end
     return (created and '新しいチャットの資料のノート（' or '資料のノート（') .. file .. '）に、「' .. who .. ': ' .. title .. '」を追記しました'
   end }
 
@@ -552,6 +662,74 @@ T.write_manual = { cat = 'chat', desc = '利用者の「AI向けマニュアル�
     return 'AI向けマニュアル（' .. file .. '）を書き換えました。read_manual を読み直してください'
   end }
 
+-- AI が作ったリンク・タグ・リプライの印（~ai）の確認（L-3）---------------------
+local function ai_marks(self)
+  local out = {}
+  local names = {}
+  for f in pairs(self:idx().notes) do names[#names + 1] = f end
+  table.sort(names)
+  for _, f in ipairs(names) do
+    local lines = self.fs.read(self.vault .. '/' .. f) or {}
+    local n = self.index.notes[f]
+    for i, l in ipairs(lines) do
+      local r = rel.parse_line(l)
+      if r and r.ai then
+        local u
+        for _, x in ipairs(n and n.units or {}) do if x.line and x.line < i then u = x end end
+        out[#out + 1] = { file = f, line = i, kind = r.kind, target = r.text, unit = u and (u.name or n.title) or (n and n.title) or f }
+      end
+    end
+  end
+  return out
+end
+
+T.ai_changes = { ro = true, desc = 'AI が作ったタグ・リプライの一覧（番号つき・種類ごとの数つき）。作業の最後に利用者に見せ、直すものを番号で聞く。',
+  props = {}, run = function(self)
+    local list = ai_marks(self)
+    if #list == 0 then return 'AI が作って、まだ確認されていない変更はありません' end
+    local count = {}
+    for _, m in ipairs(list) do count[m.kind] = (count[m.kind] or 0) + 1 end
+    local names = { tag = 'タグ', reply = 'リプライ' }
+    local parts = {}
+    for _, k in ipairs({ 'tag', 'reply' }) do if count[k] then parts[#parts + 1] = names[k] .. count[k] end end
+    local out = { table.concat(parts, '・') .. '。直すものは番号で（confirm_ai_changes の undo に渡す）。' }
+    for i, m in ipairs(list) do
+      out[#out + 1] = i .. '. ' .. (names[m.kind] or m.kind) .. ' 「' .. m.unit .. '」→ ' .. m.target .. '（' .. m.file .. '）'
+    end
+    return table.concat(out, '\n')
+  end }
+
+T.confirm_ai_changes = { cat = 'organize', desc = 'ai_changes の確認を済ませる。undo に番号を渡すとその変更を取り消し（行を消す）、残りは印を外して確定する。利用者が確認してから。',
+  props = { undo = { type = 'array', items = { type = 'integer' } } }, run = function(self, a)
+    local list = ai_marks(self)
+    local undo = {}
+    for _, k in ipairs(type(a.undo) == 'table' and a.undo or {}) do undo[k] = true end
+    local by_file = {}
+    for i, m in ipairs(list) do
+      by_file[m.file] = by_file[m.file] or {}
+      table.insert(by_file[m.file], { line = m.line, undo = undo[i] })
+    end
+    local removed, kept = 0, 0
+    for f, items in pairs(by_file) do
+      local before = self.fs.read(self.vault .. '/' .. f) or {}
+      local after = {}
+      local drop = {}
+      local keep = {}
+      for _, it in ipairs(items) do if it.undo then drop[it.line] = true else keep[it.line] = true end end
+      for i, l in ipairs(before) do
+        if drop[i] then removed = removed + 1
+        elseif keep[i] then
+          local r = rel.parse_line(l)
+          r.ai = nil
+          after[#after + 1] = rel.format_line(r)
+          kept = kept + 1
+        else after[#after + 1] = l end
+      end
+      self:cas_write(f, before, after)
+    end
+    return '確認しました（取り消し ' .. removed .. '・確定 ' .. kept .. '）'
+  end }
+
 T.set_custom_instructions = { cat = 'rewrite', desc = '利用者のカスタム指示を置き換える（空文字で消す）。利用者が頼んだ時だけ。今の内容は read_manual に出ている。変えたら、マニュアルを読み直す。',
   props = { text = { type = 'string' } }, req = { 'text' }, run = function(self, a)
     if not self.set_custom then error('この接続では変えられません') end
@@ -566,7 +744,7 @@ T.reply = { cat = 'relate', desc = 'ある文章へのリプライ（続きの�
     check_text(a.text)
     local _, n, u = find(self, a.file, a.heading)
     local name = anchor_of(u) or n.title
-    local line = rel.format_line({ kind = 'reply', text = name, file = n.file, anchor = anchor_of(u) })
+    local line = rel.format_line({ kind = 'reply', text = name, file = n.file, anchor = anchor_of(u), ai = true })
     local file, d = today_diary(self)
     local before = self.fs.read(self.vault .. '/' .. file) or {}
     local block = { line }
@@ -581,21 +759,44 @@ T.reply = { cat = 'relate', desc = 'ある文章へのリプライ（続きの�
     return d .. ' の日記（' .. file .. '）に、「' .. name .. '」へのリプライを書きました'
   end }
 
-T.add_tag = { cat = 'organize', desc = 'ある文章を、今あるグループに入れる（tag の行を足す）。利用者が頼んだ時だけ。新しいグループは作らない。',
-  props = { file = { type = 'string' }, heading = { type = 'string' }, group = { type = 'string' } }, req = { 'file', 'group' },
+T.add_tag = { cat = 'organize', desc = 'ある文章を、グループに入れる（tag の行を足す。AI が作った印が付く）。利用者が頼んだ時だけ。グループが無ければ new_group=true で作れる（最初の1回は利用者の確認が要る）。',
+  props = { file = { type = 'string' }, heading = { type = 'string' }, group = { type = 'string' }, new_group = { type = 'boolean' } }, req = { 'file', 'group' },
   run = function(self, a)
     local idx, n, u = find(self, a.file, a.heading)
     local g = idx.notes[a.group]
     if not g then
       for _, x in ipairs(idx:groups()) do if idx.norm(x.title) == idx.norm(a.group) then g = x end end
     end
-    if not g or g.kind ~= 'group' then error('グループがありません: ' .. tostring(a.group) .. '（新しいグループは利用者が作ります）') end
+    if (not g or g.kind ~= 'group') and a.new_group == true then
+      local name = clean_label(a.group, nil)
+      if not name or name:find('/', 1, true) then error('グループの名前が使えません') end
+      -- 新しいグループは、最初の1回だけ利用者に確認する（確認できない接続では作らない）
+      if not self.group_ok then
+        if not (self.ask and self.ask('add_tag（新しいグループ「' .. name .. '」を作る）', a, self.origin or 'local')) then
+          error('新しいグループの作成は、利用者が許可しませんでした（今あるグループに入れるか、利用者に伝えてください）')
+        end
+        self.group_ok = true
+      end
+      local t = self.now and self.now() or os.time()
+      local gf
+      while true do
+        gf = os.date('%Y%m%d%H%M%S', t) .. '.md'
+        if not self.fs.exists(self.vault .. '/' .. gf) then break end
+        t = t + 1
+      end
+      local gl = { '---', 'type: group', '---', '# ' .. name }
+      self.fs.write(self.vault .. '/' .. gf, gl)
+      self.index:update(gf, gl)
+      idx = self:idx()
+      g = idx.notes[gf]
+    end
+    if not g or g.kind ~= 'group' then error('グループがありません: ' .. tostring(a.group) .. '（作るなら new_group=true）') end
     if n.kind == 'group' then error('グループの親は AI には決められません（利用者がします）') end
     if not u.line then error('見出しの無い所にはタグを付けられません') end
     for _, r in ipairs(u.rels) do if r.kind == 'tag' and r.file == g.file then return 'もう入っています' end end
     local path = self.vault .. '/' .. n.file
     local before = self.fs.read(path) or {}
-    local after = rel.add(before, u.line, { kind = 'tag', text = g.title, file = g.file })
+    local after = rel.add(before, u.line, { kind = 'tag', text = g.title, file = g.file, ai = true })
     self:cas_write(n.file, before, after)
     return '「' .. label(n, u) .. '」を ' .. g.title .. ' に入れました'
   end }
@@ -669,7 +870,7 @@ T.delete_block = { cat = 'rewrite', desc = 'ある見出し（## / ###）のブ�
   end }
 
 M.TOOLS = T
-M.ORDER = { 'read_manual', 'search', 'read_note', 'groups', 'members', 'related', 'thread', 'journal', 'new_note', 'append_chat', 'write_manual', 'reply', 'rewrite', 'delete_block', 'set_custom_instructions', 'add_tag' }
+M.ORDER = { 'read_manual', 'search', 'read_note', 'groups', 'members', 'related', 'thread', 'journal', 'new_note', 'big_groups', 'split_group', 'ai_changes', 'confirm_ai_changes', 'append_chat', 'write_manual', 'reply', 'rewrite', 'delete_block', 'set_custom_instructions', 'add_tag' }
 
 function M.tool_list()
   local out = {}

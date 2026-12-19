@@ -1461,7 +1461,7 @@ case('MCP: 基本は5項目を独立に入り切り・詳細設定の画面・�
   s:eval('require("ordoch.nvim.start").mcp_screen()')
   vim.wait(500)
   t.ok(row_of(s, '● 読み取り') and row_of(s, '書き足し') and row_of(s, '書き') and row_of(s, 'リンク・リプライ') and row_of(s, 'タグ・グル'), '基本の5項目')
-  t.ok(row_of(s, '● 書き足し') and row_of(s, '○ 書き') and row_of(s, '○ リンク・リプライ'), '昔の journal 設定は 書き足しだけが入り、リンク・リプライやタグ・グループは切れた形で読める')
+  t.ok(row_of(s, '● 書き足し') and row_of(s, '○ 書き') and row_of(s, '● リンク・リプライ'), '昔の journal 設定は 書き足しだけが入り、リンク・リプライやタグ・グループも使える形で読める')
   s:eval('require("ordoch.nvim.mcp").policy().basic.rewrite')
   s:eval('require("ordoch.nvim.start").mcp_detail_screen()')
   vim.wait(500)
@@ -2180,6 +2180,21 @@ case('gt の中: → で入ると「整理」と小グループだけ・「整�
   s:keys('<CR>', 900)
   local text = table.concat(s:file(d .. '.md'), '\n')
   t.ok(text:find('tag: [記事-整理](', 1, true) and not text:find('{', 1, true), '整理を Enter: <親>-整理 に役割なしで入る: ' .. text)
+  s:stop()
+end)
+
+case('版（I-3 ◐）: 同じ名前の結論を同じ整理グループに続けて登録すると、-2 が付く（本体・最初のものは番号なし）', function()
+  local files = { ['20261201000000.md'] = { '---', 'type: group', '---', '# 本' },
+    ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 書評', '', '一版目の本文' },
+    ['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 書評', '', '二版目の本文' } }
+  local s = S.start({ cols = 80, rows = 24, files = files })
+  s:keys('<Esc>gj', 500); s:keys('<Esc>', 200)
+  for _, pat in ipairs({ '一版目の本文', '二版目の本文' }) do
+    s:keys('/' .. pat .. '<CR>', 200)
+    s:keys('gt', 500); s:type('本', 300); s:keys('<C-s>', 600); s:keys('3', 900)
+  end
+  t.eq(s:file('2026-11-01.md')[6], '## 書評', '最初のものは番号なし')
+  t.eq(s:file('2026-11-02.md')[6], '## 書評-2', '2つ目から -2')
   s:stop()
 end)
 

@@ -591,7 +591,7 @@ do
   local _, e3 = call('journal', { text = 'tag: [読書](20000101000000.md)' })
   t.eq(e3, true, 'MCP: 関係の行（分類）は書けない')
   call('reply', { file = '20261213000000.md', heading = '読書の方法', text = 'AI と話して考えた' })
-  t.ok(table.concat(files[today], '\n'):find('##\nreply: [読書の方法](20261213000000.md#読書の方法)\nAI と話して考えた', 1, true), 'MCP: リプライを日記に')
+  t.ok(table.concat(files[today], '\n'):find('##\nreply: [読書の方法](20261213000000.md#読書の方法) ~ai\nAI と話して考えた', 1, true), 'MCP: リプライを日記に')
   local _, e4 = call('add_tag', { file = '20261214000000.md', heading = '続き', group = '散歩' })
   t.eq(e4, true, 'MCP: タグは organize を許した時だけ')
   pol.basic.organize = true
@@ -689,10 +689,17 @@ do
   t.ok(cf, 'MCP: append_chat は「AI の資料のノートにだけ追記」だけで通る（書き足しは不要）')
   local ctext = table.concat(files['/v/' .. cf], '\n')
   t.ok(ctext:find('chat: Claude', 1, true) and ctext:find('by: ai', 1, true) and ctext:find('chat_at: ', 1, true), 'MCP: チャットの印と作った時刻が付く')
+  local jtext = ''
+  for pth, l in pairs(files) do if l[2] == 'diary: 2026-12-15' then jtext = table.concat(l, '\n') end end
+  t.ok(jtext:find('## 最初の質問\n\n[', 1, true) and jtext:find('](' .. cf .. ')', 1, true) and jtext:find('質問です\n二行目', 1, true), 'MCP: 日記の最後に「## 題・資料へのリンク・書いてと言った言葉」が普通のブロックで入る（グループには入れない）')
   t.ok(ctext:find('### 自分: 最初の質問\n質問です\n二行目', 1, true), 'MCP: 利用者の発言は話者「自分」の小ブロックで、言ったとおりに入る')
   call('append_chat', { ai = 'Claude', role = 'ai', text = '答えです', title = '答え' })
   ctext = table.concat(files['/v/' .. cf], '\n')
   t.ok(ctext:find('### Claude: 答え\n答えです', 1, true), 'MCP: 同じチャットは同じノートの末尾に追記（作ったノートを覚えている）')
+  local bulk = call('append_chat', { ai = 'Claude', new = true, entries = { { role = 'ai', text = '一つ目', title = '甲' }, { role = 'ai', text = '二つ目', title = '乙' } } })
+  local bf = bulk:match('%d+%.md')
+  local btext = bf and table.concat(files['/v/' .. bf], '\n') or ''
+  t.ok(btext:find('### Claude: 甲\n一つ目', 1, true) and btext:find('### Claude: 乙\n二つ目', 1, true), 'MCP: entries で会話を1回にまとめて追記できる')
   srv.chats = {}
   local _, e_ask = call('append_chat', { ai = 'Claude', role = 'ai', text = '続き' })
   t.eq(e_ask, true, 'MCP: 覚えていなければ、確かめるまで書かない')
@@ -711,6 +718,46 @@ do
   pol.basic = { read = true }
   local _, e_off = call('append_chat', { ai = 'Claude', role = 'ai', text = 'x', note = cf })
   t.eq(e_off, true, 'MCP: 許していなければ追記できない')
+  pol.basic = saved_basic
+  -- 新しいグループ・AI の印・まとめて確認（L-1〜L-3。2026-12-19 決定）
+  pol.basic = { read = true, relate = true, organize = true }
+  call('read_manual', {})
+  pol.answer = false
+  local _, e_ng = call('add_tag', { file = '20261213000000.md', heading = '読書の方法', group = '新しい棚', new_group = true })
+  t.eq(e_ng, true, 'MCP: 新しいグループは、利用者が許可しなければ作らない')
+  pol.answer = true
+  call('add_tag', { file = '20261213000000.md', heading = '読書の方法', group = '新しい棚', new_group = true })
+  local made
+  for _, l in pairs(files) do if l[4] == '# 新しい棚' then made = true end end
+  t.ok(made, 'MCP: 確認が取れれば新しいグループを作って入れる')
+  local n_ask = #asked
+  call('add_tag', { file = '20261214000000.md', heading = '続き', group = '別の棚', new_group = true })
+  t.eq(#asked, n_ask, 'MCP: 新しいグループの確認は最初の1回だけ')
+  local ch = call('ai_changes', {})
+  t.ok(ch:find('タグ%d') and ch:find('1. ', 1, true), 'MCP: AI が作ったものを「タグN・リプライN」のようにまとめて番号つきで見せる: ' .. ch)
+  call('confirm_ai_changes', { undo = { tonumber(ch:match('(%d+)%. [^\n]*別の棚')) } })
+  t.eq(call('ai_changes', {}), 'AI が作って、まだ確認されていない変更はありません', 'MCP: 確認すると印が消える')
+  local all = ''
+  for _, l in pairs(files) do all = all .. table.concat(l, '\n') end
+  t.ok(all:find('tag: [新しい棚]', 1, true) and not all:find('tag: [別の棚]', 1, true) and not all:find('~ai', 1, true), 'MCP: 番号で指した変更だけ取り消し、残りは印なしで確定')
+  pol.basic = saved_basic
+  -- 増えたグループ → 分ける（案を見せて OK のあとだけ split_group）
+  pol.basic = { read = true, relate = true, organize = true }
+  call('read_manual', {})
+  local saved_big = Mcp.BIG_GROUP
+  Mcp.BIG_GROUP = 1
+  local bg = call('big_groups', {})
+  t.ok(bg:find('読書', 1, true) and bg:find('分けるか', 1, true), 'MCP: 増えているグループが分かる（文章の数が目印以上）')
+  t.ok(call('groups', {}):find('増えています', 1, true), 'MCP: groups の一覧にも「増えています」と出る')
+  call('split_group', { group = '読書', parts = { { name = '朗読', items = { '20261213000000.md#読書の方法' } } } })
+  local sub_made, moved_ok
+  for _, l in pairs(files) do
+    if l[4] == '# 朗読' then sub_made = true end
+    local tx = table.concat(l, '\n')
+    if tx:find('## 読書の方法', 1, true) and tx:find('tag: [朗読](', 1, true) and not tx:find('tag: [読書](', 1, true) then moved_ok = true end
+  end
+  t.ok(sub_made and moved_ok, 'MCP: 小グループを作り、タグを読書から朗読へ付け替える')
+  Mcp.BIG_GROUP = saved_big
   pol.basic = saved_basic
   pol.custom = 'いつも敬語で'
   srv.seen = {}
@@ -768,11 +815,11 @@ do -- gm: ノートを外のアプリで開くコマンド
   t.eq(O.argv('code', 'C:\\n\\a.md', 'windows')[5], 'code', 'gm: Windows は決めたアプリで')
 end
 
-do -- MCP の初期設定: リンク・リプライとタグ・グループの操作は、はじめから切れている
+do -- MCP の初期設定（2026-12-19 決定）: リンク・リプライとタグ・グループは、はじめから使える。書き足し・書き換えは切れている
   local d = Mcp.policy_from(nil).basic
-  t.eq({ d.read, d.append, d.rewrite, d.relate, d.organize }, { true, false, false, false, false }, 'MCP: 初期は読み取りだけ（リンク・リプライもタグ・グループも切れている）')
+  t.eq({ d.read, d.append, d.rewrite, d.relate, d.organize }, { true, false, false, true, true }, 'MCP: 初期は、読み取りとリンク・リプライ・タグ・グループだけ（書き足し・書き換えは切れている）')
   local o = Mcp.policy_from({ perm = 'organize' }).basic
-  t.eq({ o.relate, o.organize }, { false, false }, 'MCP: 昔の設定を読んでも、リンク・リプライとタグ・グループは切れたまま')
+  t.eq({ o.relate, o.organize }, { true, true }, 'MCP: 昔の設定を読んでも、リンク・リプライとタグ・グループは使える')
 end
 
 do -- 選んだものの集合（Space / v / V が通る規則）

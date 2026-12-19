@@ -81,7 +81,7 @@ local function hide_line(buf, row, line)
   local r = rel.parse_line(line)
   if r and r.kind ~= 'notag' then
     api.nvim_buf_set_text(buf, row, 0, row, #line, { r.text })
-    mark(buf, row, 0, nil, { kind = r.kind, file = r.file, anchor = r.anchor, check = r.check, alias = r.alias, role = r.role, whole = true })
+    mark(buf, row, 0, nil, { kind = r.kind, file = r.file, anchor = r.anchor, check = r.check, alias = r.alias, role = r.role, ai = r.ai, whole = true })
     return true
   end
   -- ノートへのリンクと、外のウェブページ（[名前](https://…)）を、右から順に
@@ -166,7 +166,7 @@ local function reveal_line(line, ms)
   for _, m in ipairs(ms) do
     if m.d.whole then
       local d = m.d
-      return rel.format_line({ kind = d.kind, text = line, alias = d.alias, role = d.role, file = d.file, anchor = d.anchor, check = d.check })
+      return rel.format_line({ kind = d.kind, text = line, alias = d.alias, role = d.role, ai = d.ai, file = d.file, anchor = d.anchor, check = d.check })
     end
   end
   table.sort(ms, function(a, b) return a.col > b.col end)

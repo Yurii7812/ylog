@@ -70,6 +70,7 @@ local function render_rel_hidden(buf, row, line, d)
     local c = d.check and 'check' or 'uncheck'
     set(buf, row, #line, { virt_text = { { ' ' .. icons.char(c), icons.hl(c) } }, virt_text_pos = 'inline' })
   end
+  if d.ai then set(buf, row, #line, { virt_text = { { '  AI', 'OrdochHelp' } }, virt_text_pos = 'inline' }) end
 end
 
 local function link_icon(file, anchor)

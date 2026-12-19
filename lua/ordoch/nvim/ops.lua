@@ -66,10 +66,38 @@ end
 ---------------------------------------------------------------------------
 -- 関係を足す・外す
 ---------------------------------------------------------------------------
+--- 版（I-3 ◐）: 同じ名前の結論・構成を、同じ整理グループに新しく登録したら、新しい方の名前に -2、-3 を付ける
+--- （最初は番号なし。本体は書き続けられる。名前は元の名前から数える）
+local function version_name(file, unit_line, gfile, role)
+  local roles = require('ordoch.nvim.roles')
+  if role ~= roles.CONCLUSION and role ~= roles.STRUCTURE then return end
+  local idx = store.refresh()
+  local n = idx.notes[file]
+  local unit
+  for _, u in ipairs(n and n.units or {}) do if u.line == unit_line then unit = u end end
+  if not unit or unit.level < 2 or not unit.name then return end
+  local base = unit.name:gsub('%-%d+$', '')
+  local same = 0
+  for _, m in ipairs(idx:members(gfile)) do
+    if m.role == role and m.unit.name and not (m.note.file == file and m.unit.line == unit_line)
+      and m.unit.name:gsub('%-%d+$', '') == base then same = same + 1 end
+  end
+  if same == 0 then return end
+  local new = base .. '-' .. (same + 1)
+  if new == unit.name then return end
+  local lines = store.read(file)
+  lines[unit_line] = string.rep('#', unit.level) .. ' ' .. new
+  store.write(file, lines)
+  M.rename_everywhere(file, unit.name, new)
+end
+
 local function add_rel(file, unit_line, r)
   local lines = store.read(file)
   local new, at = rel.add(lines, unit_line, r)
-  if at then store.write(file, new) end
+  if at then
+    store.write(file, new)
+    if r.kind == 'tag' and r.role then version_name(file, unit_line, r.file, r.role) end
+  end
   return at
 end
 

@@ -45,8 +45,10 @@ function M.parse_line(line)
   local file, anchor = M.split_target(target)
   if not file then return nil end
   -- 行の終わり: [ ] / [x]（チェック）と {役割}（整理グループでの役割）。どちらも省ける
-  local check, role
+  local check, role, ai
   local rest2 = rest
+  -- AI が作った印（~ai）。確認が済むと消える
+  if rest2:match('%s*~ai%s*$') then ai = true; rest2 = rest2:gsub('%s*~ai%s*$', '') end
   local rr = rest2:match('%s*{([^{}]+)}%s*$')
   if rr then role = rr; rest2 = rest2:gsub('%s*{[^{}]+}%s*$', '') end
   local mark = rest2:match('^%s*%[([ xX])%]%s*$')
@@ -56,7 +58,7 @@ function M.parse_line(line)
     local t, a = text:match('^(.-)|(.*)$')
     if t then text = t; alias = a ~= '' and a or nil end
   end
-  return { kind = kind, text = text, alias = alias, file = file, anchor = anchor, check = check, role = role }
+  return { kind = kind, text = text, alias = alias, file = file, anchor = anchor, check = check, role = role, ai = ai }
 end
 
 function M.format_line(r)
@@ -64,6 +66,7 @@ function M.format_line(r)
   local s = r.kind .. ': [' .. r.text .. (r.alias and ('|' .. r.alias) or '') .. '](' .. M.target(r.file, r.anchor) .. ')'
   if r.check ~= nil then s = s .. (r.check and ' [x]' or ' [ ]') end
   if r.role and r.role ~= '' then s = s .. ' {' .. r.role .. '}' end
+  if r.ai then s = s .. ' ~ai' end
   return s
 end
 
