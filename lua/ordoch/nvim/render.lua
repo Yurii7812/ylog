@@ -48,7 +48,7 @@ local function render_rel(buf, row, line, r)
       { require('ordoch.nvim.i18n').t('分類不要'), 'OrdochHelp' } }, virt_text_pos = 'inline' })
     return
   end
-  local icon = r.kind == 'reply' and 'reply' or 'tag'
+  local icon = (r.kind == 'reply' and 'reply') or (r.kind == 'link' and 'link') or 'tag'
   if not exists(r.file, r.anchor) then icon = 'broken' end
   local s = line:find('[', 1, true)
   local text_e = s + #r.text
@@ -63,7 +63,7 @@ end
 
 -- 行き先を隠した関係の行（バッファには名前だけ）
 local function render_rel_hidden(buf, row, line, d)
-  local icon = d.kind == 'reply' and 'reply' or 'tag'
+  local icon = (d.kind == 'reply' and 'reply') or (d.kind == 'link' and 'link') or 'tag'
   if not exists(d.file, d.anchor) then icon = 'broken' end
   set(buf, row, 0, { virt_text = { { icons.char(icon) .. ' ', icons.hl(icon) } }, virt_text_pos = 'inline' })
   if d.check ~= nil then

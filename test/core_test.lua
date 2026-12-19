@@ -734,7 +734,7 @@ do
   call('add_tag', { file = '20261214000000.md', heading = '続き', group = '別の棚', new_group = true })
   t.eq(#asked, n_ask, 'MCP: 新しいグループの確認は最初の1回だけ')
   local ch = call('ai_changes', {})
-  t.ok(ch:find('タグ%d') and ch:find('1. ', 1, true), 'MCP: AI が作ったものを「タグN・リプライN」のようにまとめて番号つきで見せる: ' .. ch)
+  t.ok(ch:find('タグ%d') and ch:find('これでいいですか', 1, true) and ch:find('1. ', 1, true), 'MCP: AI が作ったものを「タグN・リプライN」のようにまとめて番号つきで見せる: ' .. ch)
   call('confirm_ai_changes', { undo = { tonumber(ch:match('(%d+)%. [^\n]*別の棚')) } })
   t.eq(call('ai_changes', {}), 'AI が作って、まだ確認されていない変更はありません', 'MCP: 確認すると印が消える')
   local all = ''
@@ -757,6 +757,17 @@ do
     if tx:find('## 読書の方法', 1, true) and tx:find('tag: [朗読](', 1, true) and not tx:find('tag: [読書](', 1, true) then moved_ok = true end
   end
   t.ok(sub_made and moved_ok, 'MCP: 小グループを作り、タグを読書から朗読へ付け替える')
+  call('add_tag', { file = '20261214000000.md', heading = '続き', group = '朗読' })
+  local alt = call('ai_changes', {})
+  t.ok(alt:find('タグ「朗読」を付けました', 1, true) and alt:find('他候補: ', 1, true) and alt:find('読書', 1, true), 'MCP: 「付けたタグ」と「他候補:」（親・兄弟のグループ）を見せる: ' .. alt)
+  call('journal', { text = '前に話したことの続き' })
+  pol.basic = { read = true, append = true, relate = true, organize = true }
+  call('read_manual', {})
+  call('journal', { text = '前に話したことの続き' })
+  local lk = call('add_link', { file = '20261213000000.md', heading = '読書の方法' })
+  t.ok(lk:find('リンクを足しました', 1, true), 'MCP: 「前に話した」時のリンクを今日の日記の最後のブロックに足せる')
+  local ch2 = call('ai_changes', {})
+  t.ok(ch2:find('リンク%d') and ch2:find('へのリンクを付けました', 1, true), 'MCP: リンクも確認の一覧に出る: ' .. ch2)
   Mcp.BIG_GROUP = saved_big
   pol.basic = saved_basic
   pol.custom = 'いつも敬語で'

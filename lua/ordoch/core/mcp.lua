@@ -154,7 +154,8 @@ M.MANUAL = [[# ylog の AI向けマニュアル（組み込み）
 - write_manual: 利用者が頼んだ時だけ。題が「AI向けマニュアル」のノート（無ければ作る）の本文を丸ごと置き換える。このノート以外は書けない（AI に書かせる唯一の例外）。変えたら read_manual を読み直す。
 - new_note: 利用者が「新しいノートを作って」と明示的に頼んだ時だけ。日記とは別のノート（gn と同じ）。題と本文を、言い換えずに書く。改行は journal と同じ。新しいブロック（`##`）として今日の日記の最後に入る。
 - reply: 利用者が、ある文章の続きを日記に書いてと頼んだ時だけ。今日の日記に、その文章へのリプライとして入る。
-- add_tag: 利用者が、ある文章をあるグループに入れてと頼んだ時だけ。グループが無ければ new_group=true で作れる（最初の1回は利用者の確認が出る。断られたら作らない）。AI が付けたタグ・リプライには印（~ai）が付く。作業の最後に ai_changes で「タグ3・リプライ2」のようにまとめて見せ、「これでいい？」と聞く。直すものがあれば番号で聞いて confirm_ai_changes の undo に渡す。問題なければ、そのまま（undo なし）で確定する。
+- add_link: 利用者が「前に話したよね」と言った時だけ。search で該当の文章を探し、利用者に確かめてから、今日の日記の最後のブロックにリンクを足す（印つき。確認の一覧に出る）。
+- add_tag: 利用者が、ある文章をあるグループに入れてと頼んだ時だけ。グループが無ければ new_group=true で作れる（最初の1回は利用者の確認が出る。断られたら作らない）。AI が付けたタグ・リプライには印（~ai）が付く。作業の最後に ai_changes の結果をそのまま見せる（「タグ3・リプライ2」「付けたタグ」「他候補:」つき）。「これでいいですか？」と聞く。直すものがあれば番号で聞いて confirm_ai_changes の undo に渡す。問題なければ、そのまま（undo なし）で確定する。
 - グループは、最初は広めにする（細かく作りすぎない）。中の文章が増えたグループは、big_groups（と groups の【増えています】）で分かる。見つけたら「このグループが増えています。分けますか？」と聞き、分け方の案（小グループの名前と、入れる文章）を見せて「これでいい？」と確かめる。修正がなければ OK ということなので、split_group でそのとおりに分ける。修正があれば直して、もう一度見せる。
 - 資料（AI が出した調べもの・長い答え・まとめ）は、利用者が「資料にして」「残しといて」と頼んだ時だけ append_chat で記録する（頼まれていないのに作らない）。グループには入れない。日記の一番下に普通のブロックが自動で作られる: `## AI がつけた題`、資料へのリンク、利用者が「書いといて」と言ったものがあればその言葉。同じ話の続きは、同じ資料のノートと、日記のそのブロックに追記される（entries で1回にまとめられる）。
 - 許されていない道具は断られる。その時は、何をしたかったかを利用者に伝える。設定を変えるよう勧めない。
@@ -680,27 +681,81 @@ local function ai_marks(self)
       if r and r.ai then
         local u
         for _, x in ipairs(n and n.units or {}) do if x.line and x.line < i then u = x end end
-        out[#out + 1] = { file = f, line = i, kind = r.kind, target = r.text, unit = u and (u.name or n.title) or (n and n.title) or f }
+        out[#out + 1] = { file = f, line = i, kind = r.kind, target = r.text, gfile = r.file, unit_line = u and u.line, text = u and ((u.name or '') .. '\n' .. (u.search or '')) or '', unit = u and (u.name or n.title) or (n and n.title) or f }
       end
     end
   end
   return out
 end
 
-T.ai_changes = { ro = true, desc = 'AI が作ったタグ・リプライの一覧（番号つき・種類ごとの数つき）。作業の最後に利用者に見せ、直すものを番号で聞く。',
+--- タグの他候補: 付けたグループの親・兄弟のグループと、文章の名前・本文に名前が出てくるグループ（付けたものと、すでに入っているものは除く）
+local function tag_alternatives(self, m)
+  local idx = self:idx()
+  local g = idx.notes[m.gfile]
+  local n = idx.notes[m.file]
+  local taken = {}
+  for _, u in ipairs(n and n.units or {}) do
+    if u.line == m.unit_line then for _, r in ipairs(u.rels or {}) do if r.kind == 'tag' then taken[r.file] = true end end end
+  end
+  local out, seen = {}, {}
+  local function add(file)
+    local x = idx.notes[file]
+    if x and x.kind == 'group' and not taken[file] and not seen[file] and not hidden(self, x) then
+      seen[file] = true
+      out[#out + 1] = idx:group_label(file)
+    end
+  end
+  for _, p in ipairs(g and g.parents or {}) do
+    add(p)
+    for _, sib in ipairs(idx:subgroups(p)) do add(sib.file) end
+  end
+  local text = m.text or ''
+  for _, x in ipairs(idx:groups()) do
+    if #out >= 3 then break end
+    if x.title ~= '' and text:find(x.title, 1, true) then add(x.file) end
+  end
+  while #out > 3 do out[#out] = nil end
+  return out
+end
+
+T.ai_changes = { ro = true, desc = 'AI が作ったタグ・リプライの確認用のまとめ（番号つき・種類ごとの数つき・タグには「他候補」つき）。作業の最後に利用者にそのまま見せて「これでいいですか？」と聞く。',
   props = {}, run = function(self)
     local list = ai_marks(self)
     if #list == 0 then return 'AI が作って、まだ確認されていない変更はありません' end
     local count = {}
     for _, m in ipairs(list) do count[m.kind] = (count[m.kind] or 0) + 1 end
-    local names = { tag = 'タグ', reply = 'リプライ' }
+    local names = { tag = 'タグ', reply = 'リプライ', link = 'リンク' }
     local parts = {}
-    for _, k in ipairs({ 'tag', 'reply' }) do if count[k] then parts[#parts + 1] = names[k] .. count[k] end end
-    local out = { table.concat(parts, '・') .. '。直すものは番号で（confirm_ai_changes の undo に渡す）。' }
+    for _, k in ipairs({ 'tag', 'reply', 'link' }) do if count[k] then parts[#parts + 1] = names[k] .. count[k] end end
+    local out = { table.concat(parts, '・') .. '。これでいいですか？（直すものは番号で。問題なければそのまま OK で、confirm_ai_changes を undo なしで呼ぶ）' }
     for i, m in ipairs(list) do
-      out[#out + 1] = i .. '. ' .. (names[m.kind] or m.kind) .. ' 「' .. m.unit .. '」→ ' .. m.target .. '（' .. m.file .. '）'
+      if m.kind == 'tag' then
+        out[#out + 1] = i .. '. 「' .. m.unit .. '」に、タグ「' .. m.target .. '」を付けました（' .. m.file .. '）'
+        local alts = tag_alternatives(self, m)
+        if #alts > 0 then out[#out + 1] = '   他候補: ' .. table.concat(alts, '、') end
+      elseif m.kind == 'link' then
+        out[#out + 1] = i .. '. 「' .. m.unit .. '」に、「' .. m.target .. '」へのリンクを付けました（' .. m.file .. '）'
+      else
+        out[#out + 1] = i .. '. 「' .. m.unit .. '」を、「' .. m.target .. '」へのリプライにしました（' .. m.file .. '）'
+      end
     end
     return table.concat(out, '\n')
+  end }
+
+T.add_link = { cat = 'relate', desc = '利用者が「前に話したよね」と言った時だけ。今日の日記の最後のブロックに、その過去の文章へのリンク（link の行。AI の印つき）を足す。どの文章かが分からなければ、先に search で探して、利用者に確かめる。',
+  props = { file = { type = 'string' }, heading = { type = 'string' } }, req = { 'file' },
+  run = function(self, a)
+    local _, n, u = find(self, a.file, a.heading)
+    local name = anchor_of(u) or n.title
+    local file, d = today_diary(self)
+    local before = self.fs.read(self.vault .. '/' .. file) or {}
+    local doc = parse.parse(before)
+    local last
+    for l, h in pairs(doc.headings) do if h.level == 2 and (not last or l > last) then last = l end end
+    if not last then error('今日の日記にブロック（##）がありません。先に書いてから') end
+    local after = rel.add(before, last, { kind = 'link', text = name, file = n.file, anchor = anchor_of(u), ai = true })
+    self:cas_write(file, before, after)
+    return d .. ' の日記の最後のブロックに、「' .. name .. '」へのリンクを足しました'
   end }
 
 T.confirm_ai_changes = { cat = 'organize', desc = 'ai_changes の確認を済ませる。undo に番号を渡すとその変更を取り消し（行を消す）、残りは印を外して確定する。利用者が確認してから。',
@@ -874,7 +929,7 @@ T.delete_block = { cat = 'rewrite', desc = 'ある見出し（## / ###）のブ�
   end }
 
 M.TOOLS = T
-M.ORDER = { 'read_manual', 'search', 'read_note', 'groups', 'members', 'related', 'thread', 'journal', 'new_note', 'big_groups', 'split_group', 'ai_changes', 'confirm_ai_changes', 'append_chat', 'write_manual', 'reply', 'rewrite', 'delete_block', 'set_custom_instructions', 'add_tag' }
+M.ORDER = { 'read_manual', 'search', 'read_note', 'groups', 'members', 'related', 'thread', 'journal', 'new_note', 'add_link', 'big_groups', 'split_group', 'ai_changes', 'confirm_ai_changes', 'append_chat', 'write_manual', 'reply', 'rewrite', 'delete_block', 'set_custom_instructions', 'add_tag' }
 
 function M.tool_list()
   local out = {}

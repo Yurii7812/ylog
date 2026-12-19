@@ -309,6 +309,7 @@ function M:backlinks(file, anchor)
       local hit
       for _, r in ipairs(u.rels) do
         if r.kind == 'reply' and r.file == file and r.anchor == anchor then hit = 'reply' end
+        if r.kind == 'link' and r.file == file and r.anchor == anchor then hit = 'link' end
       end
       if not hit then
         for _, l in ipairs(u.links) do

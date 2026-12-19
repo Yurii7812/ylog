@@ -10,7 +10,7 @@
 --   チェック付きのグループに入っているものは tag の行の最後に " [x]"（済み）か " [ ]"（まだ）。
 local M = {}
 
-M.KINDS = { reply = 1, tag = 2, notag = 3 } -- 並び順（notag は「tag: -」= 分類不要）
+M.KINDS = { reply = 1, link = 2, tag = 3, notag = 4 } -- 並び順（notag は「tag: -」= 分類不要）
 
 function M.encode(name)
   return (name:gsub('%%', '%%25'):gsub(' ', '%%20'):gsub('%(', '%%28'):gsub('%)', '%%29'))
