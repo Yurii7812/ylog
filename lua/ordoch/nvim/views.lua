@@ -50,12 +50,6 @@ local function show(name, rows, help, vopts)
   M.actions[buf] = actions
   M.rows[buf] = rows
   M.kind[buf] = vopts.kind
-  -- gC: チェック付きグループ ⇔ 普通のグループ。go に入っていなくても使える
-  if vopts.kind and vopts.kind ~= 'index' then
-    vim.keymap.set('n', 'gC', function()
-      M.toggle_check_group(vopts.kind, function() M.open_group(vopts.kind, { organize = M.organizing[buf], nomark = true }) end)
-    end, { buffer = buf, nowait = true })
-  end
   M.organizing[buf] = vopts.organize
   api.nvim_set_current_buf(buf)
   vim.b[buf].ordoch_help = { n = help or { 'Enter 開く', 'Tab 次', 'BS 戻る', 'gi Index', 'gj 今日' } }
@@ -122,6 +116,7 @@ M.icon_len = {}
 M.rows = {}
 M.kind = {}
 M.organizing = {}
+M.check_mode = {} -- グループごとのチェックの絞り込み（gl / gL）: unchecked | checkall | checked
 local fns = api.nvim_create_namespace('ordoch.views.focus')
 
 
@@ -236,6 +231,7 @@ end
 function M.open_group(gfile, vopts)
   local idx = store.refresh()
   local g = idx.notes[gfile]
+  local is_check = idx:is_check(gfile)
   if not g then return vim.notify(T('グループがありません'), vim.log.levels.WARN) end
   local rows = { { text = '# ' .. g.title, title = true, selfgroup = gfile } }
   if #g.parents == 0 then
@@ -254,6 +250,15 @@ function M.open_group(gfile, vopts)
     end
   end
   local members = idx:members(gfile)
+  -- gl / gL: チェックの絞り込み（未チェックだけ / 付いたもの全部 / 済みだけ）
+  local cm = M.check_mode[gfile]
+  if cm and is_check then
+    local keep = {}
+    for _, m in ipairs(members) do
+      if (cm == 'unchecked' and m.check == false) or (cm == 'checked' and m.check == true) or (cm == 'checkall' and m.check ~= nil) then keep[#keep + 1] = m end
+    end
+    members = keep
+  end
   if #members > 0 then
     rows[#rows + 1] = { text = '' }
     local ordered = {}
@@ -263,15 +268,18 @@ function M.open_group(gfile, vopts)
       local n, u = m.note, m.unit
       local label = string.rep('  ', o.depth) .. Index.label(n, u) .. (m.alias and ('(' .. m.alias .. ')') or '')
       local icon = 'link'
-      if g.check then icon = m.check and 'check' or 'uncheck' end
+      if is_check then icon = m.check and 'check' or 'uncheck' end
       local date = n.date and n.date:sub(6):gsub('%-', '/') or nil
       local text = label .. (date and ('  ' .. date) or '')
       rows[#rows + 1] = { icon = icon, text = text, dim = date and ('  ' .. date) or nil,
         action = open_note(n.file, u.line or u.first, gfile), member = m }
     end
   end
-  local help = { 'Enter 開く', 'Tab 次', 'BS 戻る', 'go 整理', 'ga 名前', 'gC チェック付き⇔普通', 'gi Index', 'gj 今日' }
-  if g.check then table.insert(help, 2, 'Space 済み⇔まだ') end
+  local help = { 'Enter 開く', 'Tab 次', 'BS 戻る', 'go 整理', 'ga 名前', 'gi Index', 'gj 今日' }
+  if is_check then
+    table.insert(help, 2, 'Space 済み⇔まだ')
+    table.insert(help, 3, ({ unchecked = 'gl 未チェックだけ', checkall = 'gL チェック全部', checked = 'gL 済みだけ' })[cm] or 'gl・gL 絞り込み')
+  end
   local buf = show('group/' .. gfile, rows, help, vim.tbl_extend('force', vopts or {}, { kind = gfile }))
   local o = { buffer = buf, nowait = true }
   vim.keymap.set('n', 'r', function() M.rename_group(gfile) end, o)
@@ -284,8 +292,21 @@ function M.open_group(gfile, vopts)
     local m = member_here()
     if m then M.rename_heading(m, false, again) else M.edit_group_title(gfile) end
   end, o)
-  vim.keymap.set('n', 'gC', function() M.toggle_check_group(gfile) end, o)
-  if g.check then
+  if is_check then
+    vim.keymap.set('n', 'gl', function()
+      M.check_mode[gfile] = M.check_mode[gfile] ~= 'unchecked' and 'unchecked' or nil
+      M.open_group(gfile)
+    end, o)
+    vim.keymap.set('n', 'gL', function()
+      local c = M.check_mode[gfile]
+      M.check_mode[gfile] = (c == 'checkall' and 'checked') or (c == 'checked' and nil) or 'checkall'
+      M.open_group(gfile)
+    end, o)
+  else
+    pcall(vim.keymap.del, 'n', 'gl', { buffer = buf })
+    pcall(vim.keymap.del, 'n', 'gL', { buffer = buf })
+  end
+  if is_check then
     vim.keymap.set('n', '<Space>', function()
       local row = rows[api.nvim_win_get_cursor(0)[1]]
       if row and row.member then M.toggle_check(gfile, row.member) end
@@ -354,7 +375,7 @@ function M.rename_group(gfile, after)
   vim.ui.input({ prompt = T('新しい名前: '), default = g.title }, function(name)
     name = name and vim.trim(name) or ''
     if name == '' or name == g.title then return end
-    if name:find('/', 1, true) then return vim.notify(T('グループの名前に / は使えません'), vim.log.levels.WARN) end
+    if name:find('[/|%[%]]') then return vim.notify(T('グループの名前に / | [ ] は使えません'), vim.log.levels.WARN) end
     if store.index:find_group(name, gfile) then return vim.notify(T('同じ名前のグループがあります'), vim.log.levels.WARN) end
     local lines = store.read(gfile)
     local doc = require('ordoch.core.parse').parse(lines)
@@ -362,44 +383,6 @@ function M.rename_group(gfile, after)
     store.write(gfile, lines)
     require('ordoch.nvim.ops').retext_groups()
     if after then after() else M.open_group(gfile) end
-  end)
-end
-
---- チェック付きのグループ ⇔ 普通のグループ（旧the-note と同じ。済みがあると yes と打たないと外さない）
-function M.toggle_check_group(gfile, after)
-  local idx = store.refresh()
-  local g = idx.notes[gfile]
-  local members = idx:members(gfile)
-  local function set_marks(on)
-    for _, m in ipairs(members) do
-      local lines = store.read(m.note.file)
-      for _, r in ipairs(rel.rels_at(lines, m.unit.line or 0)) do
-        if r.kind == 'tag' and r.file == gfile then
-          if on then r.check = r.check or false else r.check = nil end
-          lines[r.line] = rel.format_line(r)
-        end
-      end
-      store.write(m.note.file, lines)
-    end
-  end
-  local function set_front(on)
-    local lines = store.read(gfile)
-    local out = {}
-    for _, l in ipairs(lines) do if not l:match('^check:') then out[#out + 1] = l end end
-    if on then table.insert(out, 2, 'check: true') end
-    store.write(gfile, out)
-  end
-  if not g.check then
-    set_front(true); set_marks(true)
-    if after then return after() end
-    return M.open_group(gfile)
-  end
-  local done = 0
-  for _, m in ipairs(members) do if m.check then done = done + 1 end end
-  local function off() set_front(false); set_marks(false); if after then after() else M.open_group(gfile) end end
-  if done == 0 then return off() end
-  vim.ui.input({ prompt = require('ordoch.nvim.i18n').f('済みが %d 件あります。外すなら yes: ', done) }, function(a)
-    if a == 'yes' then off() end
   end)
 end
 
@@ -426,7 +409,7 @@ end
 -- Space で選ぶ（いくつでも）。選んだものは、Enter で下のグループへ・BS で上へ動いても残る（2026-12-15 利用者の要望）。
 -- 選んだものが無ければ、V の範囲かカーソルの行が対象。
 ---------------------------------------------------------------------------
-M.ORGANIZE_HELP = { 'Space 選ぶ', 'v 行', 'V 範囲', 'Esc 解除', 't 入れる', 'X 解体', 'ga 名前', 'gT 所属の編集', 'gC チェック', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
+M.ORGANIZE_HELP = { 'Space 選ぶ', 'v 行', 'V 範囲', 'Esc 解除', 't 入れる', 'X 解体', 'ga 名前', 'gT 所属の編集', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
 -- 選んだもの（ジャーナルの go と同じ集合 go_sel.S。ファイルの行のキー）。階層を動いても残る。
 -- 文章はその単位の行すべて、グループはその題の行を選ぶ。選んだ時にいたグループは M.from_of に覚える。
 M.from_of = {}
@@ -617,7 +600,7 @@ local function current_group(buf)
   return k ~= 'index' and k or nil
 end
 
-local ORG_KEYS = { 't', 'X', 'ga', 'gC', 'q', '<Space>', 'v', 'V', '<Esc>', '<CR>', '<BS>' }
+local ORG_KEYS = { 't', 'X', 'ga', 'q', '<Space>', 'v', 'V', '<Esc>', '<CR>', '<BS>' }
 
 function M.organize(buf)
   reopen(buf, true)
@@ -678,10 +661,6 @@ function M.organize(buf)
     if g then M.edit_group_title(g) end
   end
   map('n', 'ga', rename_in_organize, o)
-  map('n', 'gC', function()
-    local g = current_group(buf)
-    if g then M.toggle_check_group(g, function() M.organize(buf) end) end
-  end, o)
   map('n', 'q', function()
     for _, k in ipairs(ORG_KEYS) do
       pcall(vim.keymap.del, 'n', k, { buffer = buf })

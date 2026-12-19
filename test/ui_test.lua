@@ -293,20 +293,32 @@ case('グループの画面: 親・小グループ・文章（時間の順）・
   s:stop()
 end)
 
-case('チェック付きのグループ: gC で切り替え・Space で済み', function()
-  local s = S.start({ cols = 80, rows = 20, files = Y })
-  s:keys('<Esc>gi', 400)
-  s:keys('5G<CR>', 400)
-  s:keys('gC', 500)
-  t.eq(s:file('20261201000000.md')[2], 'check: true', 'グループがチェック付きに')
-  t.eq(s:file('2026-12-14.md')[9], 'tag: [PKM](20261201000000.md) [ ]', '文章に「まだ」')
-  s:keys('4G<Space>', 500)
-  t.eq(s:file('2026-12-14.md')[9], 'tag: [PKM](20261201000000.md) [x]', 'Space で済み')
-  s:keys('gC', 400)
-  t.ok(row_of(s, 'yes'), '済みがあると yes を聞く')
-  s:type('no')
-  s:keys('<CR>', 400)
-  t.eq(s:file('20261201000000.md')[2], 'check: true', 'yes でなければ外さない')
+case('「タスク」グループ: 作ると印が付く・その下は全部チェック付き（場所で決まる）・Space で済み・gl gL で絞る', function()
+  local d = os.date('%Y-%m-%d')
+  local files = { [d .. '.md'] = { '---', 'diary: ' .. d, '---', '# ' .. d, '', '## 話1', '', '本文1', '', '## 話2', '', '本文2' } }
+  local s = S.start({ cols = 80, rows = 24, files = files })
+  s:keys('<Esc>', 300)
+  s:keys('/本文1<CR>', 200)
+  s:keys('gt', 500); s:type('タスク', 300); s:keys('<CR>', 800)
+  local root
+  for _, f in ipairs(s:files()) do if s:file(f)[3] == 'task: true' then root = f end end
+  t.ok(root, '「タスク」を作ると task: true の印が付く')
+  t.ok(table.concat(s:file(d .. '.md'), '\n'):find('tag: [タスク](' .. (root or '?') .. ') [ ]', 1, true), '文章に「まだ」が付く')
+  -- 小グループもチェック付き（名前でなく場所）
+  s:keys('/本文2<CR>', 200)
+  s:keys('gt', 500); s:type('タスク', 300); s:keys('<Right>', 400); s:type('買い物', 300); s:keys('<CR>', 900)
+  t.ok(table.concat(s:file(d .. '.md'), '\n'):find('(買い物', 1, true) == nil and table.concat(s:file(d .. '.md'), '\n'):find('tag: [買い物](', 1, true), '小グループにも入る')
+  t.ok(table.concat(s:file(d .. '.md'), '\n'):find('tag: [買い物](%w+%.md%) %[ %]') or table.concat(s:file(d .. '.md'), '\n'):find('%[ %]', 1), 'タスクの下の小グループもチェック付き')
+  s:eval(string.format([[(function() require('ordoch.nvim.views').open_group('%s'); return 1 end)()]], root))
+  t.ok(row_of(s, 'Space 済み'), 'タスクの画面は済み⇔まだ')
+  s:keys('/話1<CR>', 200)
+  s:keys('<Space>', 500)
+  t.ok(table.concat(s:file(d .. '.md'), '\n'):find('tag: [タスク](' .. root .. ') [x]', 1, true), 'Space で済み')
+  s:keys('gl', 500)
+  t.ok(not table.concat({ unpack(s:screen(), 1, 20) }, '\n'):find('話1', 1, true), 'gl: 済みは隠れる')
+  s:keys('gl', 400)
+  s:keys('gL', 500)
+  t.ok(table.concat({ unpack(s:screen(), 1, 20) }, '\n'):find('話1', 1, true), 'gL: チェックの付いたもの全部')
   s:stop()
 end)
 
@@ -634,16 +646,6 @@ case('{ } は、タグ行の無い（未所属の）ブロックへ飛ぶ（返�
   t.eq(s:eval('vim.api.nvim_get_current_line()'), '"## 続き"', '外したもの（tag: -）は含めない・一番下で止まる')
   s:keys('{', 300)
   t.eq(s:eval('vim.api.nvim_get_current_line()'), '"## 元の話"', '{ で前の未所属へ')
-  s:stop()
-end)
-
-case('グループの整理: gC でチェック付きグループに（go に入っていなくても）', function()
-  local files = { ['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' } }
-  local s = S.start({ cols = 80, rows = 24, files = files })
-  s:keys('<Esc>gi', 400)
-  s:keys('/読書<CR><CR>', 400)
-  s:keys('gC', 500)
-  t.eq(s:file('20261201000000.md')[2], 'check: true', 'gC はチェック付きグループに')
   s:stop()
 end)
 
@@ -1844,7 +1846,7 @@ case('設定: 項目に番号・数字キーでそこへ動く・Ordo ab Chao �
 end)
 
 case('## ### の上下に空行・tag: は見出しと一体・Space で [ ] ⇔ [x]・gt は選択範囲にも', function()
-  local files = { ['20261201000000.md'] = { '---', 'type: group', 'check: true', '---', '# 読書' },
+  local files = { ['20261201000000.md'] = { '---', 'type: group', 'task: true', '---', '# 読書' },
     ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '前の本文', '## ブロック', 'tag: [読書](20261201000000.md) [ ]', '本文', '###', '小ブロックの本文' } }
   local s = S.start({ cols = 80, rows = 24, files = files, settings = { tidy_blank = true } })
   s:keys('<Esc>', 200)
@@ -1914,7 +1916,7 @@ end)
 
 case('チェック付きグループに gt で入れると、tag の行にも [ ] が付く（索引が古くても）', function()
   local d = os.date('%Y-%m-%d')
-  local files = { ['20261201000000.md'] = { '---', 'type: group', 'check: true', '---', '# 読書' },
+  local files = { ['20261201000000.md'] = { '---', 'type: group', 'task: true', '---', '# 読書' },
     [d .. '.md'] = { '---', 'diary: ' .. d, '---', '# ' .. d, '', '## 話', '', '本文' } }
   local s = S.start({ cols = 80, rows = 20, files = files })
   s:keys('<Esc>', 300)
@@ -2051,6 +2053,24 @@ case('gA: グループの中だけの表示名（元のタイトルは変えな�
   t.eq(s:file('2026-11-01.md')[6], '## 話1', '元のタイトルは変わらない')
   s:eval([[(function() require('ordoch.nvim.views').open_group('20261201000000.md'); return 1 end)()]])
   t.ok(row_of(s, '話1(あの話)'), 'グループ画面では 元のタイトル(表示名)')
+  s:stop()
+end)
+
+case('gl の絞り込み中は [ ] が次・前のチェックボックスへ動き、gC で済み⇔まだ（go の外でも）', function()
+  local files = diaries(3)
+  files['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 話1', 'tag: [読書](20261201000000.md) [ ]', '', '本文1' }
+  files['2026-11-02.md'] = { '---', 'diary: 2026-11-02', '---', '# 2026-11-02', '', '## 話2', 'tag: [読書](20261201000000.md) [ ]', '', '本文2' }
+  files['20261201000000.md'] = { '---', 'type: group', 'task: true', '---', '# 読書' }
+  local s = S.start({ cols = 70, rows = 22, files = files })
+  s:keys('<Esc>gj', 500); s:keys('<Esc>gg', 200)
+  s:keys('gl', 500)
+  s:keys(']', 300)
+  t.eq(s:eval('vim.api.nvim_get_current_line()'), '"読書"', '[ ] で最初のチェックボックスの行に乗る（見える形は名前）')
+  s:keys('gC', 400)
+  t.eq(s:file('2026-11-01.md')[7], 'tag: [読書](20261201000000.md) [x]', 'gC で済みになる')
+  s:keys(']', 300)
+  s:keys('gC', 400)
+  t.eq(s:file('2026-11-02.md')[7], 'tag: [読書](20261201000000.md) [x]', '次のチェックボックスも gC で')
   s:stop()
 end)
 

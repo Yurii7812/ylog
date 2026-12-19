@@ -48,7 +48,7 @@ function M.summarize(file, lines)
     title = doc.title and doc.title.text or file:gsub('%.md$', ''),
     kind = fm.type == 'group' and 'group' or (ddate and 'diary' or 'note'),
     date = ddate,
-    check = fm.check == 'true',
+    task = fm.task == 'true', -- 「タスク」グループの印（この下にあるグループは、全部チェック付き）
     created = created_of(file),
     units = {},
   }
@@ -204,6 +204,22 @@ function M:alias_in(file, gfile)
     if r.kind == 'tag' and r.file == gfile then return r.alias end
   end
   return nil
+end
+
+--- チェック付き（やることリスト）のグループか: 「タスク」の印の付いたグループ自身と、その下（小グループも）。
+--- 場所で決まる（名前では決めない）。親が複数なら、親の1つでも「タスク」の下にあればチェック付き
+function M:is_check(file)
+  local seen = {}
+  local function walk(f)
+    if seen[f] then return false end
+    seen[f] = true
+    local n = self.notes[f]
+    if not n or n.kind ~= 'group' then return false end
+    if n.task then return true end
+    for _, p in ipairs(n.parents or {}) do if walk(p) then return true end end
+    return false
+  end
+  return walk(file)
 end
 
 --- 小グループ（gfile を親に持つグループ）。作った順

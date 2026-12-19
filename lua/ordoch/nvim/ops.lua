@@ -104,14 +104,28 @@ function M.ensure_group(name, parent)
   local idx = store.refresh()
   name = vim.trim(name or '')
   if name == '' then return nil end
-  if name:find('/', 1, true) then
-    vim.notify(require('ordoch.nvim.i18n').t('グループの名前に / は使えません'), vim.log.levels.WARN)
+  if name:find('[/|%[%]]') then
+    vim.notify(require('ordoch.nvim.i18n').t('グループの名前に / | [ ] は使えません'), vim.log.levels.WARN)
     return nil
   end
+  local function has_task_root()
+    for _, g in ipairs(idx:groups()) do if g.task then return true end end
+    return false
+  end
+  local is_task = Index.norm(name) == Index.norm('タスク')
   local found = idx:find_group(name)
-  if found then return found end
+  if found then
+    -- 「タスク」という名前の既存グループに、まだ印が無ければ付ける（印のあるグループが無い時だけ）
+    if is_task and not has_task_root() then
+      local lines = store.read(found)
+      table.insert(lines, 3, 'task: true')
+      store.write(found, lines)
+    end
+    return found
+  end
   found = store.new_name()
   local lines = { '---', 'type: group', '---', '# ' .. name }
+  if is_task and not has_task_root() then table.insert(lines, 3, 'task: true') end
   if parent and idx.notes[parent] then
     lines[#lines + 1] = rel.format_line({ kind = 'tag', text = idx.notes[parent].title, file = parent })
   end
@@ -119,21 +133,10 @@ function M.ensure_group(name, parent)
   return found
 end
 
---- グループの先頭（YAML）に check: true があるか。索引が古い（gC の直後など）ことがあるので、ファイルを見る
-local function group_is_check(gfile)
-  local lines = store.read(gfile)
-  if lines[1] ~= '---' then return false end
-  for i = 2, #lines do
-    if lines[i] == '---' or lines[i] == '...' then break end
-    if lines[i]:match('^check:%s*true%s*$') then return true end
-  end
-  return false
-end
-
 local function tag_rel(gfile)
   local idx = store.index
   local r = { kind = 'tag', text = idx.notes[gfile].title, file = gfile }
-  if group_is_check(gfile) then r.check = false end
+  if idx:is_check(gfile) then r.check = false end
   return r
 end
 

@@ -4,6 +4,7 @@
 -- 止まる所:
 --   本文のリンク・reply/tag の行（ファイルにあるもの）
 --   画面だけにあるもの（上へ・バックリンク）
+local rel = require('ordoch.core.rel')
 local M = {}
 local api = vim.api
 local ns = api.nvim_create_namespace('ordoch.focus')
@@ -246,8 +247,23 @@ function M.setup_keys()
   put(api.nvim_get_current_buf())
 end
 
+--- gl / gL の絞り込み中は、[ ] が次・前のチェックボックス（チェック付きの tag の行）へ動く
+local function checkbox_rows(buf)
+  local st = require('ordoch.nvim.go').state[buf]
+  local want = st and require('ordoch.nvim.go').CHECK_MODES[st.mode]
+  if want == nil then return nil end
+  local rows = {}
+  for i, l in ipairs(require('ordoch.nvim.links').reveal(buf)) do
+    local r = rel.parse_line(l)
+    if r and r.kind == 'tag' and r.check ~= nil and (want == 'any' or r.check == want) then rows[#rows + 1] = i end
+  end
+  return rows
+end
+
 function M.heading(d)
   local buf = api.nvim_get_current_buf()
+  local boxes = checkbox_rows(buf)
+  if boxes then return jump_rows(boxes, d, 'チェックボックスは') end
   local special = item_rows(buf)
   if special then return jump_rows(special, d, '') end
   if api.nvim_get_mode().mode:match('^[vV\22]') == nil then M.clear(buf) end

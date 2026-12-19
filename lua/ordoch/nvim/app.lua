@@ -678,7 +678,11 @@ local function keys()
   map('n', 'ge', function() M.open_external() end, { desc = '外のアプリで開く' })
   map('n', 'gE', function() require('ordoch.nvim.export').export_html() end, { desc = '選んだ所を1つの HTML に書き出す' })
   map('n', 'gz', function() require('ordoch.nvim.linestamps').toggle() end, { desc = '行の時刻を出す・隠す' })
-  map('n', 'gC', function() local l = api.nvim_win_get_cursor(0)[1]; M.toggle_checkbox(l, l) end, { desc = 'チェックボックス' })
+  map('n', 'gC', function()
+    -- チェック付きの tag の行（gl・gL の [ ] で乗った所）なら済み⇔まだ。それ以外は行頭の - [ ]
+    if require('ordoch.nvim.go_sel').toggle_tag_check(api.nvim_get_current_buf()) then return end
+    local l = api.nvim_win_get_cursor(0)[1]; M.toggle_checkbox(l, l)
+  end, { desc = 'チェックボックス' })
   map('x', 'gC', function()
     local a, b = vim.fn.line('v'), vim.fn.line('.')
     if a > b then a, b = b, a end

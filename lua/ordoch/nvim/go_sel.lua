@@ -221,6 +221,11 @@ function M.count() return Sel.count(M.S) end
 
 --- Space: チェック付きの tag の行ならチェックの切り替え、そうでなければブロックを選ぶ
 function M.space_or_check(buf)
+  if not M.toggle_tag_check(buf) then M.space(buf) end
+end
+
+--- カーソルがチェック付きの tag の行なら、[ ] ⇔ [x]。切り替えたら true
+function M.toggle_tag_check(buf)
   local row = api.nvim_win_get_cursor(0)[1]
   local lines = links.reveal(buf)
   local r = lines[row] and rel.parse_line(lines[row])
@@ -228,9 +233,9 @@ function M.space_or_check(buf)
     r.check = not r.check
     lines[row] = rel.format_line(r)
     links.set(buf, lines)
-  else
-    M.space(buf)
+    return true
   end
+  return false
 end
 
 function M.space(buf)
