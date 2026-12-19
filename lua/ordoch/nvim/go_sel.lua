@@ -521,9 +521,9 @@ function M.tag(buf)
   -- タグを付けると画面が組み直される。見ている位置（スクロールとカーソル）は変えない
   local win, view = api.nvim_get_current_win(), vim.fn.winsaveview()
   local before = api.nvim_buf_line_count(buf)
-  ops.pick_group(function(gfile)
+  ops.pick_group(function(gfile, role)
     local units = M.materialize(ts)
-    for _, u in ipairs(units) do ops.add_rel(u.file, u.line, ops.tag_rel(gfile)) end
+    for _, u in ipairs(units) do ops.add_rel(u.file, u.line, ops.tag_rel(gfile, role)) end
     M.clear_all()
     local function restore()
       if not (api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == buf) then return end

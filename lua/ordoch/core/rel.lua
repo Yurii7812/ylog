@@ -44,21 +44,26 @@ function M.parse_line(line)
   if not kind or not M.KINDS[kind] then return nil end
   local file, anchor = M.split_target(target)
   if not file then return nil end
-  local check
-  local mark = rest:match('^%s*%[([ xX])%]%s*$')
-  if mark then check = mark ~= ' ' elseif rest:match('%S') then return nil end
+  -- 行の終わり: [ ] / [x]（チェック）と {役割}（整理グループでの役割）。どちらも省ける
+  local check, role
+  local rest2 = rest
+  local rr = rest2:match('%s*{([^{}]+)}%s*$')
+  if rr then role = rr; rest2 = rest2:gsub('%s*{[^{}]+}%s*$', '') end
+  local mark = rest2:match('^%s*%[([ xX])%]%s*$')
+  if mark then check = mark ~= ' ' elseif rest2:match('%S') then return nil end
   local alias
   if kind == 'tag' then
     local t, a = text:match('^(.-)|(.*)$')
     if t then text = t; alias = a ~= '' and a or nil end
   end
-  return { kind = kind, text = text, alias = alias, file = file, anchor = anchor, check = check }
+  return { kind = kind, text = text, alias = alias, file = file, anchor = anchor, check = check, role = role }
 end
 
 function M.format_line(r)
   if r.kind == 'notag' then return 'tag: -' end
   local s = r.kind .. ': [' .. r.text .. (r.alias and ('|' .. r.alias) or '') .. '](' .. M.target(r.file, r.anchor) .. ')'
   if r.check ~= nil then s = s .. (r.check and ' [x]' or ' [ ]') end
+  if r.role and r.role ~= '' then s = s .. ' {' .. r.role .. '}' end
   return s
 end
 

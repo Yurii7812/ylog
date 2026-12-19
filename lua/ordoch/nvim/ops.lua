@@ -112,6 +112,10 @@ function M.ensure_group(name, parent)
     for _, g in ipairs(idx:groups()) do if g.task then return true end end
     return false
   end
+  if parent and idx:is_organize(parent) then
+    vim.notify(require('ordoch.nvim.i18n').t('整理グループの中には、グループを作れません'), vim.log.levels.WARN)
+    return nil
+  end
   local is_task = Index.norm(name) == Index.norm('タスク')
   local found = idx:find_group(name)
   if found then
@@ -133,23 +137,106 @@ function M.ensure_group(name, parent)
   return found
 end
 
-local function tag_rel(gfile)
+local function tag_rel(gfile, role)
   local idx = store.index
   local r = { kind = 'tag', text = idx.notes[gfile].title, file = gfile }
   if idx:is_check(gfile) then r.check = false end
+  if role and role ~= '' then r.role = role end
   return r
 end
 
---- グループを選ぶ（無い名前なら作る）。on_choose(gfile)
+--- 親 gfile の整理グループ（名前は <親><接尾辞>）。無ければ作る。整理グループの中には作れない
+function M.organize_group(parent)
+  local idx = store.refresh()
+  if not idx.notes[parent] or idx:is_organize(parent) then return nil end
+  local found = idx:organize_of(parent)
+  if found then return found end
+  local name = idx.notes[parent].title .. require('ordoch.nvim.roles').suffix()
+  local same = idx:find_group(name)
+  if same then return same end
+  local file = store.new_name()
+  store.create(file, { '---', 'type: group', 'organize: ' .. parent, '---', '# ' .. name,
+    rel.format_line({ kind = 'tag', text = idx.notes[parent].title, file = parent }) })
+  store.refresh()
+  return file
+end
+
+--- 役割の縦の一覧。数字キー（1〜9）で決める・10 以上は数字で動いて Enter。
+--- 登録した役割だけ r（名前変更）・d（削除）。決めたら on_pick(役割 または nil)
+function M.pick_role(on_pick)
+  local roles = require('ordoch.nvim.roles')
+  local T = require('ordoch.nvim.i18n').t
+  local function build()
+    local items = { { text = T('役割なし'), role = false } }
+    items[#items + 1] = { text = roles.label(roles.STRUCTURE), role = roles.STRUCTURE }
+    items[#items + 1] = { text = roles.label(roles.CONCLUSION), role = roles.CONCLUSION }
+    for _, r in ipairs(roles.registered()) do items[#items + 1] = { text = r, role = r, registered = true } end
+    items[#items + 1] = { text = T('＋追加'), add = true }
+    for i, it in ipairs(items) do it.text = (i < 10 and tostring(i) or ' ') .. ' ' .. it.text end
+    return items
+  end
+  local items = build()
+  local function again() vim.schedule(function() M.pick_role(on_pick) end) end
+  local function decide(it)
+    if not it then return end
+    if it.add then
+      vim.ui.input({ prompt = T('登録する役割の名前') .. ': ' }, function(x)
+        again(x and roles.register(x))
+      end)
+      return
+    end
+    on_pick(it.role or nil)
+  end
+  local keys = {}
+  for n = 1, 9 do
+    keys[tostring(n)] = function(_, p) local it = items[n]; if it then p.close(); vim.schedule(function() decide(it) end) end end
+  end
+  keys.r = function(it, p)
+    if not it or not it.registered then return end
+    p.close()
+    vim.ui.input({ prompt = T('新しい名前') .. ': ', default = it.role }, function(x)
+      if x then roles.rename(it.role, x) end
+      again()
+    end)
+  end
+  keys.d = function(it, p)
+    if not it or not it.registered then return end
+    p.close()
+    vim.ui.input({ prompt = T('「') .. it.role .. T('」を削除しますか（yes）') .. ': ' }, function(x)
+      if x and vim.trim(x):lower() == 'yes' then roles.remove(it.role) end
+      again()
+    end)
+  end
+  picker.open({
+    no_input = true,
+    help = { T('1-9 決める'), 'Enter ' .. T('決める'), 'r ' .. T('名前変更'), 'd ' .. T('削除'), 'Esc ' .. T('やめる') },
+    items = function() return items end,
+    keys = keys,
+    on_choose = function(it) decide(it) end,
+  })
+end
+
+--- グループを選ぶ（無い名前なら作る）。on_choose(gfile, role)
 --- 打って絞る。Enter = 決める。→ = そのグループの中へ入る（← で1つ上へ）。中で名前を打って Enter = 今いるグループの小グループとして新しく作る。
---- そのグループ自身に決めたいときは ← で戻って Enter
+--- 中の画面は「整理」と小グループだけ。整理を選ぶと <グループ>-整理 に入る（Enter で役割なし・→ か Ctrl+S で役割を選ぶ）。
+--- Ctrl+S は、選んでいるグループ（無ければ今いるグループ・打った名前）の整理グループに入れる役割の一覧
 function M.pick_group(on_choose, opts)
   opts = opts or {}
   local idx = store.refresh()
   local T = require('ordoch.nvim.i18n').t
   local cwd
-  local function help_top() return { 'Enter 決める（無ければ作る）', '→ 中へ', '↑↓ 選ぶ', 'Tab 候補を入れる', 'Esc やめる' } end
-  local function help_in() return { '▸ ' .. idx.notes[cwd].title, 'Enter 決める（打てば新しい小グループ）', '→ 中へ', '← 1つ上へ', 'Esc やめる' } end
+  local function help_top() return { 'Enter 決める（無ければ作る）', '→ 中へ', 'Ctrl+S 整理へ', '↑↓ 選ぶ', 'Tab 候補を入れる', 'Esc やめる' } end
+  local function help_in() return { '▸ ' .. idx.notes[cwd].title, 'Enter 決める（打てば新しい小グループ）', '→ 中へ', '← 1つ上へ', 'Ctrl+S 役割', 'Esc やめる' } end
+  local function with_role(parent)
+    -- 整理グループを用意してから、役割を選ぶ
+    if not parent then return end
+    M.pick_role(function(role)
+      local og = M.organize_group(parent)
+      if not og then return end
+      store.refresh()
+      on_choose(og, role)
+    end)
+  end
   picker.open({
     prompt = opts.prompt or 'タグ: ',
     help = help_top(),
@@ -158,29 +245,50 @@ function M.pick_group(on_choose, opts)
       local q2 = vim.trim(q)
       if cwd then
         local want = Index.norm(q2)
+        if not idx:is_organize(cwd) and (want == '' or Index.norm(T('整理')):find(want, 1, true)) then
+          out[#out + 1] = { icon = 'organize', text = T('整理'), organize = cwd }
+        end
         for _, g in ipairs(idx:subgroups(cwd)) do
-          if want == '' or Index.norm(g.title):find(want, 1, true) then
+          if not g.organize and (want == '' or Index.norm(g.title):find(want, 1, true)) then
             out[#out + 1] = { icon = 'group', text = g.title, title = g.title, data = g.file }
           end
         end
       else
         for _, h in ipairs(idx:candidates(q, { groups = true })) do
-          out[#out + 1] = { icon = 'group', text = idx:group_label(h.note.file), title = h.note.title, fill = h.note.title, data = h.note.file }
+          local it = { icon = idx:is_organize(h.note.file) and 'organize' or 'group', text = idx:group_label(h.note.file), title = h.note.title, fill = h.note.title, data = h.note.file }
+          -- 名前がぴったり同じものを先頭に（Enter・Ctrl+S が、打った名前のグループに効くように）
+          if Index.norm(h.note.title) == Index.norm(q2) then table.insert(out, 1, it) else out[#out + 1] = it end
         end
       end
       if q2 ~= '' then
         local exact = false
         for _, it in ipairs(out) do if it.title and Index.norm(it.title) == Index.norm(q2) then exact = true end end
-        if not exact then out[#out + 1] = { icon = 'group', text = q2, detail = T('新しく作る'), new = q2 } end
+        if not exact and not (cwd and idx:is_organize(cwd)) then out[#out + 1] = { icon = 'group', text = q2, detail = T('新しく作る'), new = q2 } end
       end
       return out
     end,
     enter = function(item, p)
-      if not item.data then return end
+      if item.organize then
+        p.close()
+        return vim.schedule(function() with_role(item.organize) end)
+      end
+      if not item.data or idx:is_organize(item.data) then return end -- 整理グループは末端（中へは入れない）
       cwd = item.data
       p.set_help(help_in())
       p.reset()
     end,
+    ikeys = {
+      ['<C-s>'] = function(item, p, q)
+        local parent
+        if item and item.organize then parent = item.organize
+        elseif item and item.data then parent = item.data
+        elseif item and item.new then parent = M.ensure_group(item.new, cwd)
+        else parent = cwd end
+        if parent and idx:is_organize(parent) then parent = idx.notes[parent].organize end
+        p.close()
+        vim.schedule(function() with_role(parent) end)
+      end,
+    },
     leave = function(p)
       if not cwd then return end
       local from = cwd
@@ -193,6 +301,12 @@ function M.pick_group(on_choose, opts)
     end,
     on_choose = function(item)
       if not item then return end
+      if item.organize then
+        local og = M.organize_group(item.organize)
+        if not og then return end
+        store.refresh()
+        return on_choose(og, nil)
+      end
       -- 中で新しい名前を打ったら、今いるグループの小グループとして作る
       local gfile = item.new and M.ensure_group(item.new, cwd) or item.data
       if not gfile then return end
@@ -201,14 +315,14 @@ function M.pick_group(on_choose, opts)
     end,
   })
 end
-M.tag_rel = function(gfile) return tag_rel(gfile) end
+M.tag_rel = function(gfile, role) return tag_rel(gfile, role) end
 
 --- gt: カーソルの単位にタグを付ける
 function M.tag()
   local unit = M.unit_at_cursor()
   if not unit then return end
   M.save_current()
-  M.pick_group(function(gfile) add_rel(unit.file, unit.line, tag_rel(gfile)) end)
+  M.pick_group(function(gfile, role) add_rel(unit.file, unit.line, tag_rel(gfile, role)) end)
 end
 
 --- 選んだ範囲（v / V）にかかっているブロック・小ブロックの全部にタグを付ける（gt を選択範囲で押した時）
@@ -232,9 +346,9 @@ function M.tag_range()
   end
   if #items == 0 then return end
   M.save_current()
-  M.pick_group(function(gfile)
+  M.pick_group(function(gfile, role)
     table.sort(items, function(x, y) if x.file ~= y.file then return x.file < y.file end return x.line > y.line end)
-    for _, u in ipairs(items) do add_rel(u.file, u.line, tag_rel(gfile)) end
+    for _, u in ipairs(items) do add_rel(u.file, u.line, tag_rel(gfile, role)) end
   end)
 end
 

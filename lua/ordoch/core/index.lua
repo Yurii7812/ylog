@@ -49,6 +49,7 @@ function M.summarize(file, lines)
     kind = fm.type == 'group' and 'group' or (ddate and 'diary' or 'note'),
     date = ddate,
     by = fm.by, source = fm.source,
+    organize = fm.organize, -- 整理グループの印（値は親のファイル名）
     task = fm.task == 'true', -- 「タスク」グループの印（この下にあるグループは、全部チェック付き）
     created = created_of(file),
     units = {},
@@ -184,7 +185,7 @@ function M:group_label(file)
   for _, p in ipairs(n.parents or {}) do
     if self.notes[p] then ps[#ps + 1] = self.notes[p].title end
   end
-  if #ps == 0 then return n.title end
+  if #ps == 0 or n.organize then return n.title end -- 整理グループは実名のまま（親のカッコは付けない）
   return '(' .. table.concat(ps, ', ') .. ')' .. n.title
 end
 
@@ -242,7 +243,7 @@ function M:members(gfile)
       for _, u in ipairs(n.units) do
         for _, r in ipairs(u.rels) do
           if r.kind == 'tag' and r.file == gfile then
-            out[#out + 1] = { note = n, unit = u, check = r.check, alias = r.alias }
+            out[#out + 1] = { note = n, unit = u, check = r.check, alias = r.alias, role = r.role }
             break
           end
         end
@@ -256,6 +257,18 @@ function M:members(gfile)
     return (a.unit.first or 0) < (b.unit.first or 0)
   end)
   return out
+end
+
+--- 親 gfile の整理グループ（無ければ nil）
+function M:organize_of(gfile)
+  for _, g in ipairs(self:groups()) do
+    if g.organize == gfile then return g.file end
+  end
+end
+
+function M:is_organize(file)
+  local n = self.notes[file]
+  return n ~= nil and n.organize ~= nil
 end
 
 function M:diaries()

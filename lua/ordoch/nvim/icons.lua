@@ -7,6 +7,7 @@ local GRAY = '#8b929c'
 M.list = {
   diary    = { char = '\u{f0ebf}', color = GRAY },      -- 日記（ノート帳）
   group    = { char = '\u{f0256}', color = GRAY },      -- グループ（フォルダ）
+  organize = { char = '\u{f08de}', color = GRAY },      -- 整理グループ（編集のフォルダ。幅は実機で確認）
   note     = { char = '\u{f09ee}', color = GRAY },      -- 個別ノート（文書）
   tag      = { char = '\u{f04fc}', color = '#5fa87a' }, -- タグ
   notag    = { char = '\u{f1221}', color = GRAY },      -- 分類不要

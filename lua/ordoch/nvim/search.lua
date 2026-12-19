@@ -379,9 +379,9 @@ local function tag_selected()
     if it.kind ~= 'group' and it.unit and it.unit.line then units[#units + 1] = { file = it.note.file, line = it.unit.line } end
   end
   if #units == 0 then return end
-  ops.pick_group(function(gfile)
+  ops.pick_group(function(gfile, role)
     table.sort(units, function(x, y) if x.file ~= y.file then return x.file < y.file end return x.line > y.line end)
-    for _, u in ipairs(units) do ops.add_rel(u.file, u.line, ops.tag_rel(gfile)) end
+    for _, u in ipairs(units) do ops.add_rel(u.file, u.line, ops.tag_rel(gfile, role)) end
     S.picked = {}
     refresh()
   end)

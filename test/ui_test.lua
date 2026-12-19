@@ -237,7 +237,7 @@ case('gt: 新しいグループを作ってタグを付ける・/ は使えな�
   -- 既存のグループを選ぶ
   s:keys('gt', 400)
   s:type('PKM', 300)
-  s:keys('<Down><CR>', 600)
+  s:keys('<CR>', 600)
   _, l = today_file(s)
   t.eq(l[10], 'tag: [PKM](20261201000000.md)', '2つ目のタグは後ろに（付けた順）: ' .. table.concat(l, ' / '))
   s:stop()
@@ -1968,7 +1968,7 @@ case('gt: → でグループの中へ入って小グループを選ぶ・中で
   s:keys('gt', 400); s:type('読書', 300)
   s:keys('<Right>', 400)
   t.ok(row_of(s, '▸ 読書') and row_of(s, '小説'), '→ で中へ入ると、小グループが並ぶ')
-  s:keys('<CR>', 800)
+  s:keys('<Down><CR>', 800)
   local l = s:file('2026-11-01.md')
   t.eq(l[7], 'tag: [小説](20261201000001.md)', 'Enter で小グループに決まる')
   -- 中で名前を打つと、今いるグループの小グループとして作る
@@ -2130,6 +2130,56 @@ case('連なり（段階7）: ▸ の印・↩ ↪ の仮想行・Enter で親�
   s:keys('<CR>', 400); s:keys('G', 200); s:keys('gz', 500)
   t.ok(not row_of(s, '▾'), 'gz で全部閉じる')
   t.ok(s:eval('vim.api.nvim_get_current_line()'):find('返事', 1, true) ~= nil, 'gz で開いた元のブロックへ戻る')
+  s:stop()
+end)
+
+case('整理グループ（段階5）: Ctrl+S で役割の縦の一覧・<親>-整理 を自動で作る・末端・並び', function()
+  local d = os.date('%Y-%m-%d')
+  local files = { ['20261201000000.md'] = { '---', 'type: group', '---', '# 記事' },
+    [d .. '.md'] = { '---', 'diary: ' .. d, '---', '# ' .. d, '', '## 話1', '', '本文1', '', '## 話2', '', '本文2', '', '## 話3', '', '本文3' } }
+  local s = S.start({ cols = 80, rows = 24, files = files })
+  s:keys('<Esc>', 300)
+  local function tag_with(pat, keys_after)
+    s:keys('/' .. pat .. '<CR>', 200)
+    s:keys('gt', 500); s:type('記事', 300); s:keys('<C-s>', 600)
+    t.ok(row_of(s, '1 役割なし') and row_of(s, '2 構成') and row_of(s, '3 結論') and row_of(s, '＋追加'), '役割の縦の一覧')
+    s:keys(keys_after, 900)
+  end
+  tag_with('本文1', '3')
+  tag_with('本文2', '2')
+  tag_with('本文3', '4')
+  local text = table.concat(s:file(d .. '.md'), '\n')
+  local og
+  for _, f in ipairs(s:files()) do if s:file(f)[3] == 'organize: 20261201000000.md' then og = f end end
+  t.ok(og, '「記事-整理」が自動で作られ、親への参照（organize:）が付く')
+  t.eq(s:file(og)[5], '# 記事-整理', '名前は <親>-整理')
+  t.ok(text:find('{結論}', 1, true) and text:find('{構成}', 1, true) and text:find('{キーワード}', 1, true), '役割がタグ行の最後に付く: ' .. text)
+  s:eval(string.format([[(function() require('ordoch.nvim.views').open_group('%s'); return 1 end)()]], og))
+  local scr = s:screen()
+  local function at(pat) for i, l in ipairs(scr) do if l:find(pat, 1, true) then return i end end end
+  local r1, r2, r3 = at('{結論}'), at('{キーワード}'), at('{構成}')
+  t.ok(r1 and r2 and r3 and r1 < r2 and r2 < r3, '並びは 結論 → 登録した役割 → 構成: ' .. table.concat(scr, '|'))
+  -- 末端: 中に小グループは作れない
+  s:eval([[(function() require('ordoch.nvim.ops').ensure_group('下', ']] .. og .. [[') return 1 end)()]])
+  local made = false
+  for _, f in ipairs(s:files()) do if s:file(f)[5] == '# 下' then made = true end end
+  t.ok(not made, '整理グループの中にはグループを作れない')
+  s:stop()
+end)
+
+case('gt の中: → で入ると「整理」と小グループだけ・「整理」で Enter は役割なしで <親>-整理 へ', function()
+  local d = os.date('%Y-%m-%d')
+  local files = { ['20261201000000.md'] = { '---', 'type: group', '---', '# 記事' },
+    ['20261201000100.md'] = { '---', 'type: group', '---', '# 下書き', 'tag: [記事](20261201000000.md)' },
+    [d .. '.md'] = { '---', 'diary: ' .. d, '---', '# ' .. d, '', '## 話1', '', '本文1' } }
+  local s = S.start({ cols = 80, rows = 24, files = files })
+  s:keys('<Esc>', 300)
+  s:keys('/本文1<CR>', 200)
+  s:keys('gt', 500); s:type('記事', 300); s:keys('<Right>', 500)
+  t.ok(row_of(s, '整理') and row_of(s, '下書き'), '中は「整理」と小グループ')
+  s:keys('<CR>', 900)
+  local text = table.concat(s:file(d .. '.md'), '\n')
+  t.ok(text:find('tag: [記事-整理](', 1, true) and not text:find('{', 1, true), '整理を Enter: <親>-整理 に役割なしで入る: ' .. text)
   s:stop()
 end)
 

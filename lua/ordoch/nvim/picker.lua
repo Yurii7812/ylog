@@ -177,6 +177,10 @@ function M.open(opts)
   for lhs, fn in pairs(opts.keys or {}) do
     map('n', lhs, function() fn(current(), self) end)
   end
+  -- 入力中でも効くキー（Ctrl+S など）。fn(選んでいる候補, 画面, 入力した文字)
+  for lhs, fn in pairs(opts.ikeys or {}) do
+    map({ 'i', 'n' }, lhs, function() fn(current(), self, self.query) end)
+  end
 
   -- 入力欄の変更で絞り込む
   if not opts.no_input then

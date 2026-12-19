@@ -246,7 +246,7 @@ function M.open_group(gfile, vopts)
     rows[#rows + 1] = { text = '' }
     for _, s in ipairs(subs) do
       local al = idx:alias_in(s.file, gfile)
-      rows[#rows + 1] = { icon = 'group', text = s.title .. (al and ('(' .. al .. ')') or ''), group = s.file, alias_of = gfile, action = function() M.open_group(s.file) end }
+      rows[#rows + 1] = { icon = s.organize and 'organize' or 'group', text = s.title .. (al and ('(' .. al .. ')') or ''), group = s.file, alias_of = gfile, action = function() M.open_group(s.file) end }
     end
   end
   local members = idx:members(gfile)
@@ -259,6 +259,17 @@ function M.open_group(gfile, vopts)
     end
     members = keep
   end
+  -- 整理グループの中の並び（H-4）: 結論 → 登録した役割 → 構成 → 役割なし。それぞれ新しい順
+  if g.organize then
+    local roles = require('ordoch.nvim.roles')
+    for i, m in ipairs(members) do m.pos = i end
+    table.sort(members, function(a, b)
+      local ra, rb = roles.rank(a.role), roles.rank(b.role)
+      if ra ~= rb then return ra < rb end
+      if ra == 2 and a.role ~= b.role then return roles.order(a.role) < roles.order(b.role) end
+      return a.pos > b.pos
+    end)
+  end
   if #members > 0 then
     rows[#rows + 1] = { text = '' }
     local ordered = {}
@@ -267,11 +278,12 @@ function M.open_group(gfile, vopts)
       local m = o.m
       local n, u = m.note, m.unit
       local label = string.rep('  ', o.depth) .. Index.label(n, u) .. (m.alias and ('(' .. m.alias .. ')') or '')
+      local role_text = m.role and ('  {' .. require('ordoch.nvim.roles').label(m.role) .. '}') or ''
       local icon = 'link'
       if is_check then icon = m.check and 'check' or 'uncheck' end
       local date = n.date and n.date:sub(6):gsub('%-', '/') or nil
-      local text = label .. (date and ('  ' .. date) or '')
-      rows[#rows + 1] = { icon = icon, text = text, dim = date and ('  ' .. date) or nil,
+      local text = label .. role_text .. (date and ('  ' .. date) or '')
+      rows[#rows + 1] = { icon = icon, text = text, dim = (role_text .. (date and ('  ' .. date) or '')) ~= '' and (role_text .. (date and ('  ' .. date) or '')) or nil,
         action = open_note(n.file, u.line or u.first, gfile), member = m }
     end
   end
