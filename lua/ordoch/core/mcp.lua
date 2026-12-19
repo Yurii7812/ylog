@@ -158,6 +158,7 @@ M.MANUAL = [[# ylog の AI向けマニュアル（組み込み）
 - add_link: 続きではないが文脈のある時に使う。「前に話した〜」と言われた時や、文脈に頼っている文章（前の話を踏まえている）の時。search で該当の文章を探し、利用者に確かめてから、今日の日記の最後のブロックにリンクを足す（印つき。確認の一覧に出る）。
 - リプライとリンクの使い分け: 続きかどうかは、言葉の形ではなく文脈で判断する（話の流れが前の文章から続いているか）。続きの話はリプライ（reply / journal の reply_to）。続きではないが文脈がある話はリンク（add_link）。迷えば聞く。
 - add_tag: 利用者が、ある文章をあるグループに入れてと頼んだ時だけ。グループが無ければ new_group=true で作れる（最初の1回は利用者の確認が出る。断られたら作らない）。AI が付けたタグ・リプライには印（~ai）が付く。作業の最後に ai_changes の結果をそのまま見せる（「タグ3・リプライ2」「付けたタグ」「他候補:」つき）。「これでいいですか？」と聞く。直すものがあれば番号で聞いて confirm_ai_changes の undo に渡す。問題なければ、そのまま（undo なし）で確定する。
+- グループとタグは同じもの（グループに入れる = タグを付ける）。入れる先は、広いグループから狭いグループへ: まず広い（上の）グループに入れ、増えてから、狭い（下の）グループに分ける。
 - グループは、最初は広めにする（細かく作りすぎない）。中の文章が増えたグループは、big_groups（と groups の【増えています】）で分かる。見つけたら「このグループが増えています。分けますか？」と聞き、分け方の案（小グループの名前と、入れる文章）を見せて「これでいい？」と確かめる。修正がなければ OK ということなので、split_group でそのとおりに分ける。修正があれば直して、もう一度見せる。
 - 資料（AI が出した調べもの・長い答え・まとめ）は、利用者が「資料にして」「残しといて」と頼んだ時だけ append_chat で記録する（頼まれていないのに作らない）。グループには入れない。日記の一番下に普通のブロックが自動で作られる: `## AI がつけた題`、資料へのリンク、利用者が「書いといて」と言ったものがあればその言葉。同じ話の続きは、同じ資料のノートと、日記のそのブロックに追記される（entries で1回にまとめられる）。
 - 許されていない道具は断られる。その時は、何をしたかったかを利用者に伝える。設定を変えるよう勧めない。
@@ -834,8 +835,18 @@ T.reply = { cat = 'relate', desc = 'ある文章へのリプライ（続きの�
   end }
 
 T.add_tag = { cat = 'organize', desc = 'ある文章を、グループに入れる（tag の行を足す。AI が作った印が付く）。利用者が頼んだ時だけ。グループが無ければ new_group=true で作れる（最初の1回は利用者の確認が要る）。',
-  props = { file = { type = 'string' }, heading = { type = 'string' }, group = { type = 'string' }, new_group = { type = 'boolean' } }, req = { 'file', 'group' },
+  props = { file = { type = 'string' }, heading = { type = 'string' }, group = { type = 'string' }, new_group = { type = 'boolean' },
+    items = { type = 'array', items = { type = 'string' }, description = 'まとめて入れる文章（ファイル.md#見出し）。file の代わりに使える' } }, req = { 'group' },
   run = function(self, a)
+    -- まとめて: items の1つずつを入れる（グループは最初の1つで用意し、あとは同じものを使う）
+    if type(a.items) == 'table' and #a.items > 0 then
+      local outs, group = {}, a.group
+      for _, r in ipairs(a.items) do
+        outs[#outs + 1] = T.add_tag.run(self, { file = r, group = group, new_group = a.new_group })
+      end
+      return table.concat(outs, '\n')
+    end
+    if not a.file then error('file か items を指定してください') end
     local idx, n, u = find(self, a.file, a.heading)
     local g = idx.notes[a.group]
     if not g then

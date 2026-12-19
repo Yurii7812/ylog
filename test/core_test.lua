@@ -770,6 +770,8 @@ do
   t.ok(ch2:find('リンク%d') and ch2:find('へのリンクを付けました', 1, true), 'MCP: リンクも確認の一覧に出る: ' .. ch2)
   local jr = call('journal', { text = '続きの話', reply_to = '20261213000000.md#読書の方法' })
   t.ok(jr:find('続きとして', 1, true), 'MCP: 過去の文章の続きなら reply_to でリプライでつなぐ')
+  local bulk_tag = call('add_tag', { group = '一括', new_group = true, items = { '20261214000000.md#続き', '20261213000000.md#読書の方法' } })
+  t.ok(select(2, bulk_tag:gsub('一括', '')) >= 2, 'MCP: items でまとめてグループに入れられる: ' .. bulk_tag)
   Mcp.BIG_GROUP = saved_big
   pol.basic = saved_basic
   pol.custom = 'いつも敬語で'
