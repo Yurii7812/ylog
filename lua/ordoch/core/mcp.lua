@@ -164,6 +164,7 @@ M.MANUAL = [[# ylog の AI向けマニュアル（組み込み）
 - 許されていない道具は断られる。その時は、何をしたかったかを利用者に伝える。設定を変えるよう勧めない。
 - 書こうとした時に「中身が変わっていました」と断られたら、読み直してからやり直す（利用者がちょうど書いている）。
 - 変えた所は、ノートの題と見出しで利用者に知らせる。
+- 日記に入れるブロックには、必ず自分で見出し（title / journal_title）を付ける。見出しは、その話の主張を一言で表す（例「無駄を減らすことが洗練になる」）。話の主題で付け、途中の余談（ylog や MCP の仕組み・マニュアルの話など）は、主題でない限り題にしない。
 ]]
 
 function M.new(o)
@@ -451,7 +452,7 @@ local function today_diary(self)
   return file, d
 end
 
-local function append_block(lines, block)
+local function append_block(lines, block, titled)
   local out = {}
   for _, l in ipairs(lines) do out[#out + 1] = l end
   while #out > 0 and not out[#out]:match('%S') do out[#out] = nil end
@@ -460,7 +461,8 @@ local function append_block(lines, block)
   local from = doc.title and doc.title.line + 1 or 1
   for i = from, #out do if out[i]:match('%S') then has_body = true end end
   out[#out + 1] = ''
-  if has_body then out[#out + 1] = '##'; out[#out + 1] = '' end
+  if has_body and not titled then out[#out + 1] = '##'; out[#out + 1] = '' end
+  if titled and has_body then out[#out + 1] = '' end
   for _, l in ipairs(block) do out[#out + 1] = l end
   out[#out + 1] = ''
   return out
@@ -480,8 +482,9 @@ local function split(text)
 end
 
 T.journal = { cat = 'append', desc = '今日の日記の最後に、新しいブロック（##）として書き足す。利用者が「これ入れといて」「これだけ入れといて」と頼んだ時だけ。頼まれた文章だけを入れ、言い換えない・足さない（資料のリンクなども付けない）。その文章が過去の文章の続きなら reply_to に指す（リプライの行が付く。AI の印つき・確認の一覧に出る）。続きかどうか迷う時は聞く。',
-  props = { text = { type = 'string' }, reply_to = { type = 'string', description = '続きの相手（ファイル.md#見出し）。続きの時だけ' } }, req = { 'text' }, run = function(self, a)
+  props = { text = { type = 'string' }, title = { type = 'string', description = 'ブロックの見出し。必ず付ける。内容の主張を一言で表す（例「無駄を減らすことが洗練になる」）。話の主題で付け、途中の余談・ylog や MCP の仕組みの話は題にしない' }, reply_to = { type = 'string', description = '続きの相手（ファイル.md#見出し）。続きの時だけ' } }, req = { 'text', 'title' }, run = function(self, a)
     check_text(a.text)
+    local jt = clean_label(a.title, nil)
     local file, d = today_diary(self)
     local before = self.fs.read(self.vault .. '/' .. file) or {}
     same_chars(a.text, split(a.text))
@@ -492,13 +495,14 @@ T.journal = { cat = 'append', desc = '今日の日記の最後に、新しいブ
       -- リプライは見出しの下に置く
       local after = append_block(before, {})
       while #after > 0 and not after[#after]:match('%S') do after[#after] = nil end
-      if after[#after] ~= '##' then after[#after + 1] = ''; after[#after + 1] = '##' end
+      if after[#after] ~= '##' then after[#after + 1] = ''; after[#after + 1] = jt and ('## ' .. jt) or '##' end
       for _, l in ipairs(block) do after[#after + 1] = l end
       after[#after + 1] = ''
       self:cas_write(file, before, after)
       return d .. ' の日記（' .. file .. '）に、「' .. (anchor_of(ru) or rn.title) .. '」の続きとして書き足しました'
     end
-    self:cas_write(file, before, append_block(before, block))
+    if jt then table.insert(block, 1, '## ' .. jt) end
+    self:cas_write(file, before, append_block(before, block, jt and true or false))
     return d .. ' の日記（' .. file .. '）に書き足しました'
   end }
 
@@ -554,13 +558,14 @@ T.append_chat = { cat = 'chat', desc = 'AI が出した資料（調べたこと�
     note = { type = 'string', description = '続けるノートのファイル名（省くと、このチャットで作ったノート）' },
     new = { type = 'boolean', description = '新しいチャットのノートを作る' },
     reply_to = { type = 'string', description = '返事の相手（ファイル.md#見出し）。省ける' },
+    journal_title = { type = 'string', description = '日記の ## の見出し。チャット全体の主題を、主張を表す一言で（途中の余談・ylog や MCP の仕組みの話は題にしない）。必ず付ける' },
     entries = { type = 'array', description = '会話をまとめて渡す（1回で全部追記）: [{role, text, title}]', items = { type = 'object', properties = { role = { type = 'string' }, text = { type = 'string' }, title = { type = 'string' } } } } },
   req = { 'ai' }, run = function(self, a)
     -- まとめて渡せる（efficient）: entries = [{ role, text, title }, …]。1回の呼び出しで、チャットの全部を順に追記する
     if type(a.entries) == 'table' and #a.entries > 0 then
       local outs, note = {}, a.note
       for i, e in ipairs(a.entries) do
-        local r = T.append_chat.run(self, { ai = a.ai, role = e.role, text = e.text, title = e.title, note = note, new = (i == 1 and a.new) or nil, reply_to = (i == 1) and a.reply_to or nil })
+        local r = T.append_chat.run(self, { ai = a.ai, role = e.role, text = e.text, title = e.title, journal_title = a.journal_title, note = note, new = (i == 1 and a.new) or nil, reply_to = (i == 1) and a.reply_to or nil })
         note = note or self.chats[self.client or '']
         outs[#outs + 1] = r
       end
@@ -570,6 +575,7 @@ T.append_chat = { cat = 'chat', desc = 'AI が出した資料（調べたこと�
     if a.role ~= 'ai' and a.role ~= 'user' then error("role は 'ai' か 'user' です") end
     local who = a.role == 'user' and '自分' or clean_label(a.ai, 'AI')
     local title = clean_label(a.title, nil) or clean_label(first_chars(a.text, 20), '発言')
+    local jtitle = clean_label(a.journal_title, nil) or title
     self.chats = self.chats or {}
     local file = a.note and a.note:gsub('^.*/', '') or nil
     if file then
@@ -628,8 +634,8 @@ T.append_chat = { cat = 'chat', desc = 'AI が出した資料（調べたこと�
     local note = self:idx().notes[file]
     local jblock
     if created or not self.chat_heads[file] then
-      self.chat_heads[file] = title
-      jblock = { '## ' .. title, '', '[' .. (note and note.title or title) .. '](' .. file .. ')' }
+      self.chat_heads[file] = jtitle
+      jblock = { '## ' .. jtitle, '', '[' .. (note and note.title or title) .. '](' .. file .. ')' }
       if a.role == 'user' then for _, l in ipairs(body) do jblock[#jblock + 1] = l end end
     elseif a.role == 'user' then
       -- 続きは新しい ## にして、元の ## へのリプライでつなぐ
