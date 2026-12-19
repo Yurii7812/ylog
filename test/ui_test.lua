@@ -2316,4 +2316,34 @@ case('gm: 隠れたブロックへ [ ] で行かない・見えるものが無�
   s:stop()
 end)
 
+case('SCRATCH 本物のコピーで gm', function()
+  local files = {}
+  for _, n in ipairs(vim.fn.readdir('/tmp/claude-1000/s/326585214438/scratchpad/vcopy', function(x) return x:match('%.md$') and 1 or 0 end)) do
+    files[n] = vim.fn.readfile('/tmp/claude-1000/s/326585214438/scratchpad/vcopy/' .. n)
+  end
+  local s = S.start({ cols = 100, rows = 40, files = files })
+  s:keys('<Esc>gj', 800); s:keys('<Esc>gm', 800); s:keys('gg', 300)
+  print('SCR\n' .. table.concat(s:screen(), '\n'))
+  s:stop()
+end)
+
+case('グループの中: ← で親へ（複数なら候補）・→ で小グループへ', function()
+  local files = {
+    ['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 話', 'tag: [子](20261201000002.md)', '', '本文' },
+    ['20261201000001.md'] = { '---', 'type: group', '---', '# 親A' },
+    ['20261201000003.md'] = { '---', 'type: group', '---', '# 親B' },
+    ['20261201000002.md'] = { '---', 'type: group', '---', '# 子', 'tag: [親A](20261201000001.md)', 'tag: [親B](20261201000003.md)' } }
+  local s = S.start({ cols = 80, rows = 24, files = files })
+  s:eval([[(function() require('ordoch.nvim.views').open_group('20261201000002.md'); return 1 end)()]])
+  s:keys('', 300)
+  s:keys('<Left>', 400)
+  t.ok(row_of(s, '親A') and row_of(s, '親B'), '← で親の候補が出る')
+  s:keys('<Esc>', 300)
+  s:eval([[(function() require('ordoch.nvim.views').open_group('20261201000001.md'); return 1 end)()]])
+  s:keys('', 300)
+  s:keys('j', 100); s:keys('<Right>', 400)
+  t.ok(row_of(s, '子'), '→ で小グループの中へ')
+  s:stop()
+end)
+
 t.finish('ui')

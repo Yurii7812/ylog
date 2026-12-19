@@ -286,6 +286,12 @@ function M.open_group(gfile, vopts)
     local m = member_here()
     if m then M.rename_heading(m, false, again) else M.edit_group_title(gfile) end
   end, o)
+  -- ← は親のグループへ（親が複数なら候補を出す）。→ は、カーソルの行が小グループならその中へ
+  vim.keymap.set('n', '<Left>', function() require('ordoch.nvim.ops').go_up() end, o)
+  vim.keymap.set('n', '<Right>', function()
+    local row = rows[api.nvim_win_get_cursor(0)[1]]
+    if row and row.group and row.group ~= gfile and row.action then row.action() end
+  end, o)
   if is_check then
     vim.keymap.set('n', 'gl', function()
       M.check_mode[gfile] = M.check_mode[gfile] ~= 'unchecked' and 'unchecked' or nil
