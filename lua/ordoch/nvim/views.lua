@@ -249,7 +249,8 @@ function M.open_group(gfile, vopts)
   if #subs > 0 then
     rows[#rows + 1] = { text = '' }
     for _, s in ipairs(subs) do
-      rows[#rows + 1] = { icon = 'group', text = s.title, group = s.file, action = function() M.open_group(s.file) end }
+      local al = idx:alias_in(s.file, gfile)
+      rows[#rows + 1] = { icon = 'group', text = s.title .. (al and ('(' .. al .. ')') or ''), group = s.file, alias_of = gfile, action = function() M.open_group(s.file) end }
     end
   end
   local members = idx:members(gfile)
@@ -260,7 +261,7 @@ function M.open_group(gfile, vopts)
     for _, o in ipairs(ordered) do
       local m = o.m
       local n, u = m.note, m.unit
-      local label = string.rep('  ', o.depth) .. Index.label(n, u)
+      local label = string.rep('  ', o.depth) .. Index.label(n, u) .. (m.alias and ('(' .. m.alias .. ')') or '')
       local icon = 'link'
       if g.check then icon = m.check and 'check' or 'uncheck' end
       local date = n.date and n.date:sub(6):gsub('%-', '/') or nil
@@ -425,7 +426,7 @@ end
 -- Space で選ぶ（いくつでも）。選んだものは、Enter で下のグループへ・BS で上へ動いても残る（2026-12-15 利用者の要望）。
 -- 選んだものが無ければ、V の範囲かカーソルの行が対象。
 ---------------------------------------------------------------------------
-M.ORGANIZE_HELP = { 'Space 選ぶ', 'v 行', 'V 範囲', 'Esc 解除', 't 入れる', 'T 外す', 'M 移す', 'X 解体', 'ga 名前', 'gC チェック', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
+M.ORGANIZE_HELP = { 'Space 選ぶ', 'v 行', 'V 範囲', 'Esc 解除', 't 入れる', 'X 解体', 'ga 名前', 'gT 所属の編集', 'gC チェック', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
 -- 選んだもの（ジャーナルの go と同じ集合 go_sel.S。ファイルの行のキー）。階層を動いても残る。
 -- 文章はその単位の行すべて、グループはその題の行を選ぶ。選んだ時にいたグループは M.from_of に覚える。
 M.from_of = {}
@@ -437,6 +438,7 @@ local function title_line_of(file)
   local doc = require('ordoch.core.parse').parse(store.read(file) or {})
   return doc.title and doc.title.line
 end
+M.title_line_of = title_line_of
 
 --- 行 r を選ぶ時のキー（文章: 単位の全部の行・グループ: 題の行）
 local function row_keys(r)
@@ -563,10 +565,37 @@ local function is_descendant(idx, g, of)
   return walk(g)
 end
 
+M.is_descendant = is_descendant
+
 local function title_line(file)
   local lines = store.read(file) or {}
   local doc = require('ordoch.core.parse').parse(lines)
   return doc.title and doc.title.line
+end
+
+-- 所属の編集（gT）の対象: 整理画面で選んだグループ、無ければカーソルのグループ、無ければ今開いているグループ。{ {file, line, group=true} }
+function M.parent_targets(buf)
+  local out = {}
+  local function add(g)
+    local tl = title_line(g)
+    if tl then out[#out + 1] = { file = g, line = tl, group = true } end
+  end
+  if M.organizing[buf] then
+    for _, r in ipairs(selected_rows(buf)) do if r.group then add(r.group) end end
+    if #out > 0 then return out end
+  end
+  local r = (M.rows[buf] or {})[api.nvim_win_get_cursor(0)[1]]
+  if r and r.group and not r.up then add(r.group)
+  else
+    local g = M.kind[buf]
+    if g and g ~= 'index' then add(g) end
+  end
+  return out
+end
+
+--- 画面を開き直す（所属を変えたあと）
+function M.refresh_view(buf)
+  if M.kind[buf] then reopen(buf, M.organizing[buf]) end
 end
 
 -- 1行を「to へ入れる」
@@ -583,25 +612,12 @@ local function put_in(r, to)
   return true
 end
 
--- 1行を「今のグループ from から外す」（to があれば付け替え）
-local function take_out(r, from, to)
-  local ops = require('ordoch.nvim.ops')
-  if r.group then
-    if to and is_descendant(store.index, to, r.group) then return false end
-    local tl = title_line(r.group)
-    if tl then ops.retag(r.group, tl, from, to) end
-  else
-    ops.retag(r.member.note.file, r.member.unit.line, from, to)
-  end
-  return true
-end
-
 local function current_group(buf)
   local k = M.kind[buf]
   return k ~= 'index' and k or nil
 end
 
-local ORG_KEYS = { 't', 'T', 'M', 'X', 'ga', 'gC', 'q', '<Space>', 'v', 'V', '<Esc>', '<CR>', '<BS>' }
+local ORG_KEYS = { 't', 'X', 'ga', 'gC', 'q', '<Space>', 'v', 'V', '<Esc>', '<CR>', '<BS>' }
 
 function M.organize(buf)
   reopen(buf, true)
@@ -628,31 +644,6 @@ function M.organize(buf)
       warn_blocked(blocked)
       done()
     end, { prompt = '入れる先: ' })
-  end, o)
-  map('n', 'T', function()
-    for _, r in ipairs(selected_rows(buf)) do
-      if r.from then take_out(r, r.from, nil) end
-    end
-    done()
-  end, o)
-  -- M: 文章は今の所属から外して新しいグループへ（ほかの所属は残る）。グループは親を変える（中身はそのまま）
-  map('n', 'M', function()
-    local rows = selected_rows(buf)
-    if #rows == 0 then return end
-    local g = current_group(buf)
-    local ex = {}
-    for _, r in ipairs(rows) do if r.group then ex[r.group] = true end end
-    if g then ex[g] = true end
-    ops.pick_group(function(to)
-      local blocked = 0
-      for _, r in ipairs(rows) do
-        local ok
-        if r.from then ok = take_out(r, r.from, to) else ok = put_in(r, to) end
-        if not ok then blocked = blocked + 1 end
-      end
-      warn_blocked(blocked)
-      done()
-    end, { prompt = '移す先: ', base = g, exclude = next(ex) and ex or nil })
   end, o)
   map('n', 'X', function()
     local rows = selected_rows(buf)

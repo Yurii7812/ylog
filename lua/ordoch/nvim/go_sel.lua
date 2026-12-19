@@ -209,7 +209,7 @@ function M.set_help(buf)
     help = { '範囲選択中', 'V 確定', 'Esc 中止' }
   else
     local mode = st.mode == 'ungrouped' and 'gm 未所属だけ' or (st.mode == 'excluded' and 'gM 外したものだけ' or (({ unchecked = 'gl 未チェックだけ', checkall = 'gL チェック全部', checked = 'gL 済みだけ' })[st.mode] or '全部'))
-    help = { 'go', mode, 'Space ブロック', 'v 行', 'V 範囲', 'l リンク', 'r 連続', 'R 個別', 'gx 外す', 'y コピー', 'gt タグ', 'gT 外す', 'q 戻る' }
+    help = { 'go', mode, 'Space ブロック', 'v 行', 'V 範囲', 'l リンク', 'r 連続', 'R 個別', 'gx 外す', 'y コピー', 'gt タグ', 'gT 所属', 'q 戻る' }
     if #M.resolved() > 0 then table.insert(help, 2, ('選択 %d'):format(#M.resolved())) end
   end
   vim.b[buf].ordoch_help = { n = help, v = help }
@@ -536,71 +536,6 @@ function M.tag(buf)
     end
     vim.schedule(function() restore(); vim.defer_fn(restore, 80); vim.defer_fn(restore, 300) end)
   end)
-end
-
---- gT: 選んだ文章が持つタグの和集合を、持つ文章の数つきで出す。x で、選んだ文章からだけ外す
-function M.edit_tags(buf)
-  local picker = require('ordoch.nvim.picker')
-  local ops = require('ordoch.nvim.ops')
-  go_mod().save(buf)
-  local ts = M.targets(buf, true)
-  local units, seen = {}, {}
-  for _, t in ipairs(ts) do
-    local l = unit_line(t)
-    if l and not seen[t.file .. ':' .. l] then seen[t.file .. ':' .. l] = true; units[#units + 1] = { file = t.file, line = l } end
-  end
-  if #units == 0 then return end
-  local function current()
-    local count, order = {}, {}
-    for _, u in ipairs(units) do
-      for _, r in ipairs(rel.rels_at(store.read(u.file) or {}, u.line)) do
-        local k = r.kind == 'tag' and r.file or (r.kind == 'notag' and '-' or nil)
-        if k then
-          if not count[k] then count[k] = { n = 0, r = r }; order[#order + 1] = k end
-          count[k].n = count[k].n + 1
-        end
-      end
-    end
-    local out = {}
-    for _, k in ipairs(order) do
-      local c = count[k]
-      local name = c.r.kind == 'tag' and c.r.text or require('ordoch.nvim.i18n').t('分類不要')
-      out[#out + 1] = { icon = c.r.kind == 'tag' and 'tag' or 'notag', text = ('%s %d/%d'):format(name, c.n, #units), data = { key = k, kind = c.r.kind, file = c.r.file } }
-    end
-    return out
-  end
-  local function remove(ds)
-    for _, u in ipairs(units) do
-      local lines = store.read(u.file) or {}
-      local rs = rel.rels_at(lines, u.line)
-      table.sort(rs, function(x, y) return x.line > y.line end)
-      for _, r in ipairs(rs) do
-        for _, d in ipairs(ds) do
-          if (d.kind == 'tag' and r.kind == 'tag' and r.file == d.file) or (d.kind == 'notag' and r.kind == 'notag') then
-            lines = rel.remove_line(lines, r.line)
-          end
-        end
-      end
-      store.write(u.file, lines)
-    end
-  end
-  picker.open({
-    no_input = true, multi = true, empty = '（タグなし）',
-    help = { 'x 外す', 'Space 選ぶ', 'Enter グループを開く', 'Esc 閉じる' },
-    items = function() return current() end,
-    keys = { x = function(item, p)
-      local ds = {}
-      for i in pairs(p.marked) do ds[#ds + 1] = p.items[i].data end
-      if #ds == 0 and item then ds = { item.data } end
-      if #ds == 0 then return end
-      remove(ds)
-      p.refresh()
-    end },
-    on_choose = function(item)
-      if item and item.data.file then require('ordoch.nvim.views').open_group(item.data.file) end
-    end,
-  })
-  local _ = ops
 end
 
 --- gx: 外す（tag: - を付ける。もう一度で戻す）。除外だけを表示している時は解除する

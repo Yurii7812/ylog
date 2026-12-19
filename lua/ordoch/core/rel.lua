@@ -6,6 +6,7 @@
 --     tag: [PKM/紙のPKM](グループ.md)       所属するグループ（文字は正式なパス）
 --   の順に書く。画面ではアイコンに置き換えて見せる。
 --   本文中のリンクは [名前](ファイル.md#名前)。# の後ろは見出しの名前（空白は %20）。ID は使わない。
+--   グループの中だけの表示名（gA）は tag の文字のあとに | で続ける: tag: [グループ名|表示名](グループ.md)
 --   チェック付きのグループに入っているものは tag の行の最後に " [x]"（済み）か " [ ]"（まだ）。
 local M = {}
 
@@ -46,12 +47,17 @@ function M.parse_line(line)
   local check
   local mark = rest:match('^%s*%[([ xX])%]%s*$')
   if mark then check = mark ~= ' ' elseif rest:match('%S') then return nil end
-  return { kind = kind, text = text, file = file, anchor = anchor, check = check }
+  local alias
+  if kind == 'tag' then
+    local t, a = text:match('^(.-)|(.*)$')
+    if t then text = t; alias = a ~= '' and a or nil end
+  end
+  return { kind = kind, text = text, alias = alias, file = file, anchor = anchor, check = check }
 end
 
 function M.format_line(r)
   if r.kind == 'notag' then return 'tag: -' end
-  local s = r.kind .. ': [' .. r.text .. '](' .. M.target(r.file, r.anchor) .. ')'
+  local s = r.kind .. ': [' .. r.text .. (r.alias and ('|' .. r.alias) or '') .. '](' .. M.target(r.file, r.anchor) .. ')'
   if r.check ~= nil then s = s .. (r.check and ' [x]' or ' [ ]') end
   return s
 end

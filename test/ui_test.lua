@@ -217,7 +217,7 @@ case('gt: 新しいグループを作ってタグを付ける・/ は使えな�
   s:keys('<C-k>')
   s:type('本文')
   s:keys('<Esc>gt', 400)
-  t.ok(row_of(s, 'Enter 付ける'), '候補表示の操作説明')
+  t.ok(row_of(s, 'Enter 決める'), '候補表示の操作説明')
   local nfiles = #s:files()
   s:type('PKM/紙', 300)
   s:keys('<CR>', 500)
@@ -1082,40 +1082,17 @@ case('go: 上へ動くと前の日記を読み足す', function()
   s:stop()
 end)
 
-case('グループの整理: t 入れる・M 移す（新しい名前で細分化）・T 外す・X 解体', function()
+case('グループの整理: t で別のグループにも入れる（新しい名前なら作る）', function()
   local files = diaries(2)
   files['2026-11-01.md'][7] = 'tag: [読書](20261201000000.md)'
   table.insert(files['2026-11-01.md'], 8, '')
-  files['2026-11-02.md'][7] = 'tag: [読書](20261201000000.md)'
-  table.insert(files['2026-11-02.md'], 8, '')
   files['20261202000000.md'] = { '---', 'type: group', '---', '# 哲学' }
   local s = S.start({ cols = 80, rows = 20, files = files })
   s:keys('<Esc>gi', 400)
   s:keys('/読書<CR><CR>', 500)
   t.ok(row_of(s, '# 読書'), 'グループの画面')
   s:keys('go', 400)
-  t.ok(row_of(s, 'M 移す'), '整理の操作説明')
-  -- 1つ目の文章を「方法」へ移す（新しい名前 → 読書/方法 を作る）
-  s:keys('/話1<CR>', 200)
-  s:keys('M', 400)
-  s:type('方法', 300)
-  s:keys('<CR>', 800)
-  local l = s:file('2026-11-01.md')
-  t.ok(l[7]:match('^tag: %[方法%]%('), '移した文章の tag は 方法: ' .. l[7])
-  t.ok(row_of(s, '\u{f0256} 方法'), '小グループができた')
-  -- 2つ目を T で外す
-  s:keys('/話2<CR>', 200)
-  s:keys('T', 500)
-  t.eq(s:file('2026-11-02.md')[7], '', 'T で外れる')
-  -- 方法 を解体 → 中身は 読書 へ
-  s:keys('/方法<CR>', 200)
-  s:keys('X', 300)
-  s:type('yes')
-  s:keys('<CR>', 800)
-  l = s:file('2026-11-01.md')
-  t.eq(l[7], 'tag: [読書](20261201000000.md)', '解体すると中身は1つ上へ')
-  t.ok(not row_of(s, '\u{f0256} 方法'), 'グループは消えた')
-  -- t で 哲学 にも入れる
+  t.ok(row_of(s, 'X 解体') and not row_of(s, 'M 移す'), '整理の操作説明（M・T は gT へ移った）')
   s:keys('/話1<CR>', 200)
   s:keys('t', 400)
   s:type('哲学', 300)
@@ -1154,19 +1131,19 @@ case('整理: Space で選んだものは、階層を動いても残る（Index 
   s:keys('<BS>', 400)
   t.ok(row_of(s, '# 読書'), 'BS で上へ')
   t.ok(row_of(s, '選んだもの 2'), '上へ戻っても残る')
-  -- M で両方を 読書/まとめ へ（話1 は 小説 から移る・哲学 は Index にあったので入るだけ）
-  s:keys('M', 400)
+  -- t で両方を まとめ へ（新しい名前なら作る）
+  s:keys('t', 400)
   s:type('まとめ', 300)
   s:keys('<CR>', 900)
   local l = s:file('2026-11-01.md')
-  t.ok(l[7]:match('^tag: %[まとめ%]%('), '話1 は 小説 から まとめ へ移った: ' .. l[7])
-  t.ok(s:file('20261202000000.md')[5] and s:file('20261202000000.md')[5]:match('^tag: %[まとめ%]'), '哲学 は まとめ の下へ')
+  t.ok(table.concat(l, '\n'):find('tag: [まとめ]', 1, true), '話1 に まとめ が付いた: ' .. table.concat(l, '|'))
+  t.ok(table.concat(s:file('20261202000000.md'), '\n'):find('tag: [まとめ]', 1, true), '哲学 は まとめ の下へ')
   t.ok(not row_of(s, '選んだもの'), '使ったら選んだものは消える')
   s:stop()
 end)
 
 
-case('整理: 題の行を Space で選んで、今開いているグループ自身を M で移せる・自分の下には移せない・t でグループにも親を足せる（複数の親）・カーソルが見える', function()
+case('整理: 題の行を Space で選んで t でグループにも親を足せる（複数の親）・カーソルが見える', function()
   local files = {}
   files['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' }
   files['20261201000001.md'] = { '---', 'type: group', '---', '# 小説', 'tag: [読書](20261201000000.md)' }
@@ -1180,10 +1157,6 @@ case('整理: 題の行を Space で選んで、今開いているグループ�
   s:keys('<Space>', 200)
   s:keys('t', 400); s:type('哲学', 200); s:keys('<CR>', 800)
   t.ok(table.concat(s:file('20261201000001.md'), '\n'):find('tag: [哲学](20261202000000.md)', 1, true), 't でグループに2つ目の親を足せる')
-  s:keys('gg', 200); s:keys('<Space>', 200)
-  s:keys('M', 400); s:type('哲学', 200); s:keys('<CR>', 900)
-  local f = table.concat(s:file('20261201000001.md'), '\n')
-  t.ok(f:find('tag: [哲学]', 1, true) and not f:find('tag: [読書]', 1, true), '題を選んで M: 小説の親が 読書 → 哲学 に変わる: ' .. f)
   s:stop()
 end)
 
@@ -1976,6 +1949,106 @@ case('gm・gl は go に入らなくても使える・q で戻る（選択 → �
   s:keys('gn', 600)
   t.eq(#s:files(), before + 1, 'gn で新しいノートができる')
   t.ok(row_of(s, '# 新しい話'), 'gn はそのノートを開く')
+  s:stop()
+end)
+
+case('gt: → でグループの中へ入って小グループを選ぶ・中で名前を打てば小グループを作る・← で1つ上へ', function()
+  local files = diaries(3)
+  files['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' }
+  files['20261201000001.md'] = { '---', 'type: group', '---', '# 小説', 'tag: [読書](20261201000000.md)' }
+  local s = S.start({ cols = 80, rows = 22, files = files })
+  s:keys('<Esc>gj', 500); s:keys('<Esc>', 100)
+  s:keys('/話1<CR>', 200)
+  s:keys('gt', 400); s:type('読書', 300)
+  s:keys('<Right>', 400)
+  t.ok(row_of(s, '▸ 読書') and row_of(s, '小説'), '→ で中へ入ると、小グループが並ぶ')
+  s:keys('<CR>', 800)
+  local l = s:file('2026-11-01.md')
+  t.eq(l[7], 'tag: [小説](20261201000001.md)', 'Enter で小グループに決まる')
+  -- 中で名前を打つと、今いるグループの小グループとして作る
+  s:keys('/話2<CR>', 200)
+  s:keys('gt', 400); s:type('読書', 300)
+  s:keys('<Right>', 400)
+  s:type('随筆', 300)
+  s:keys('<CR>', 900)
+  local made
+  for _, f in ipairs(s:files()) do
+    local g = s:file(f)
+    if g[4] == '# 随筆' then made = g end
+  end
+  t.ok(made and made[5] == 'tag: [読書](20261201000000.md)', '随筆は 読書 の小グループとして作られる: ' .. table.concat(made or {}, '|'))
+  -- ← で1つ上へ戻って Enter = 読書 自身に決める
+  s:keys('/話3<CR>', 200)
+  s:keys('gt', 400); s:type('読書', 300)
+  s:keys('<Right>', 400)
+  s:keys('<Left>', 300)
+  t.ok(not row_of(s, '▸ 読書'), '← で1つ上へ戻る')
+  s:keys('<CR>', 800)
+  t.eq(s:file('2026-11-03.md')[7], 'tag: [読書](20261201000000.md)', '戻って Enter で 読書 自身に決まる')
+  s:stop()
+end)
+
+case('gT: 全部に付いたタグだけを出す・x 外す・a 足す・r 替える・複数選択は全部に同じタグ・自分の下には入れない', function()
+  local files = diaries(2)
+  files['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 話1', 'tag: [読書](20261201000000.md)', 'tag: [哲学](20261202000000.md)', '', '本文1', '', '## 話2', 'tag: [読書](20261201000000.md)', '', '本文2' }
+  files['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' }
+  files['20261202000000.md'] = { '---', 'type: group', '---', '# 哲学' }
+  files['20261203000000.md'] = { '---', 'type: group', '---', '# 小説', 'tag: [読書](20261201000000.md)' }
+  local s = S.start({ cols = 80, rows = 22, files = files })
+  s:keys('<Esc>gj', 500); s:keys('<Esc>', 100)
+  s:keys('/本文1<CR>', 200)
+  s:keys('gT', 400)
+  t.ok(row_of(s, '読書') and row_of(s, '哲学') and row_of(s, 'a 足す'), '付いているタグが出る')
+  s:keys('j', 100); s:keys('x', 500)
+  t.ok(not table.concat(s:file('2026-11-01.md'), '\n'):find('哲学', 1, true), 'x で外れる')
+  s:keys('a', 400); s:type('小説', 300); s:keys('<CR>', 800)
+  t.ok(table.concat(s:file('2026-11-01.md'), '\n'):find('tag: [小説](20261203000000.md)', 1, true), 'a で足せる')
+  s:keys('gT', 400)
+  s:keys('r', 400); s:type('哲学', 300); s:keys('<CR>', 800)
+  local f = table.concat({ s:file('2026-11-01.md')[7], s:file('2026-11-01.md')[8] }, '|')
+  t.ok(f:find('tag: [哲学]', 1, true) and not f:find('tag: [読書]', 1, true), 'r で 読書 が 哲学 に替わる: ' .. f)
+  -- 複数選択: 話1・話2 に同じタグを足す（全部に付いているタグだけ一覧に出る）
+  s:keys('go', 400)
+  s:keys('/本文1<CR>', 200); s:keys('<Space>', 200)
+  s:keys('/本文2<CR>', 200); s:keys('<Space>', 200)
+  s:keys('gT', 400)
+  t.ok(not row_of(s, '哲学'), '全部には付いていないタグは出ない')
+  s:keys('a', 400); s:type('読書', 300); s:keys('<CR>', 800)
+  t.ok(table.concat(s:file('2026-11-01.md'), '\n'):find('tag: [読書]', 1, true) and table.concat(s:file('2026-11-01.md'), '\n'):find('tag: [読書]', 1, true), '選んだ全部に足される')
+  s:stop()
+end)
+
+case('gT: グループ画面ではそのグループの親を編集・自分の下を親にはできない', function()
+  local files = {}
+  files['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' }
+  files['20261203000000.md'] = { '---', 'type: group', '---', '# 小説', 'tag: [読書](20261201000000.md)' }
+  local s = S.start({ cols = 80, rows = 20, files = files })
+  s:keys('<Esc>', 200)
+  s:eval([[(function() require('ordoch.nvim.views').open_group('20261201000000.md'); return 1 end)()]])
+  s:keys('gT', 400)
+  s:keys('a', 400); s:type('小説', 300); s:keys('<CR>', 800)
+  t.ok(not table.concat(s:file('20261201000000.md'), '\n'):find('tag:', 1, true), '読書 の親に 小説（自分の下）は入れない')
+  s:eval([[(function() require('ordoch.nvim.views').open_group('20261203000000.md'); return 1 end)()]])
+  s:keys('gT', 400)
+  t.ok(row_of(s, '読書'), '小説 の親（読書）が出る')
+  s:keys('x', 500)
+  t.ok(not table.concat(s:file('20261203000000.md'), '\n'):find('tag:', 1, true), 'x で親を外せる')
+  s:stop()
+end)
+
+case('gA: グループの中だけの表示名（元のタイトルは変えない・グループ画面では 題(表示名)）', function()
+  local files = diaries(2)
+  files['2026-11-01.md'] = { '---', 'diary: 2026-11-01', '---', '# 2026-11-01', '', '## 話1', 'tag: [読書](20261201000000.md)', '', '本文1' }
+  files['20261201000000.md'] = { '---', 'type: group', '---', '# 読書' }
+  local s = S.start({ cols = 80, rows = 20, files = files })
+  s:keys('<Esc>gj', 500); s:keys('<Esc>', 100)
+  s:keys('/本文1<CR>', 200)
+  s:eval([[(function() vim.ui.input = function(o, cb) cb('あの話') end; return 1 end)()]])
+  s:keys('gA', 500)
+  t.eq(s:file('2026-11-01.md')[7], 'tag: [読書|あの話](20261201000000.md)', 'tag の行に表示名が付く')
+  t.eq(s:file('2026-11-01.md')[6], '## 話1', '元のタイトルは変わらない')
+  s:eval([[(function() require('ordoch.nvim.views').open_group('20261201000000.md'); return 1 end)()]])
+  t.ok(row_of(s, '話1(あの話)'), 'グループ画面では 元のタイトル(表示名)')
   s:stop()
 end)
 

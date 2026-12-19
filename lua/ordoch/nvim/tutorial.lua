@@ -271,7 +271,7 @@ local steps = {
     done = function() return normal_mode() and has_after((today_lines()), '^reply:', true) end },
   -- 分類 --------------------------------------------------------------------
   { ch = 6, kind = 'do', ja = 'q で戻り、ブロックの中で gt を押して「読書」と打ち Enter。タグが付き、そのグループに入ります（無い名前なら新しく作られます）。gT でタグを外せます。',
-    en = 'Press q, then gt inside a block, type "Reading" and Enter. It joins that group (new names are created). gT removes tags.',
+    en = 'Press q, then gt inside a block, type "Reading" and Enter. It joins that group (new names are created). gT edits which groups it belongs to.',
     done = function()
       for _, l in ipairs((today_lines())) do
         local r = rel.parse_line(l)

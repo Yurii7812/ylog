@@ -196,6 +196,16 @@ function M:top_groups()
   return out
 end
 
+--- グループ file が、親 gfile の中で持っている表示名（gA で付けたもの）。無ければ nil
+function M:alias_in(file, gfile)
+  local n = self.notes[file]
+  local u = n and n.units[1]
+  for _, r in ipairs(u and u.rels or {}) do
+    if r.kind == 'tag' and r.file == gfile then return r.alias end
+  end
+  return nil
+end
+
 --- 小グループ（gfile を親に持つグループ）。作った順
 function M:subgroups(gfile)
   local out = {}
@@ -215,7 +225,7 @@ function M:members(gfile)
       for _, u in ipairs(n.units) do
         for _, r in ipairs(u.rels) do
           if r.kind == 'tag' and r.file == gfile then
-            out[#out + 1] = { note = n, unit = u, check = r.check }
+            out[#out + 1] = { note = n, unit = u, check = r.check, alias = r.alias }
             break
           end
         end

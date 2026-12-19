@@ -15,6 +15,7 @@ local ns = api.nvim_create_namespace('ordoch.picker')
 ---   prompt = '入力欄の前の文字'
 ---   multi = true なら Space で複数選べる（picker.marked）
 ---   no_input = true なら入力欄なし（gT）
+---   enter(item, picker) / leave(picker) = 入力欄の最後で → を押した時・入力が空で ← を押した時（グループの中へ入る・1つ上へ）。picker.reset() で入力を空にして引き直す
 function M.open(opts)
   local t = require('ordoch.nvim.i18n').t
   opts.prompt = nil -- 入力欄の前の文字は出さない（消せてしまうため）
@@ -115,7 +116,34 @@ function M.open(opts)
     end
   end
 
+  function self.reset()
+    self.query, self.sel = '', 1
+    if not opts.no_input then
+      api.nvim_buf_set_lines(buf, 0, 1, false, { '' })
+      api.nvim_win_set_cursor(win, { 1, 0 })
+    end
+    refresh()
+  end
+  function self.set_help(list)
+    help.pop()
+    help.push(list)
+  end
+
   local map = function(modes, lhs, fn) vim.keymap.set(modes, lhs, fn, { buffer = buf, nowait = true }) end
+  if opts.enter then
+    map({ 'i', 'n' }, '<Right>', function()
+      local first = api.nvim_buf_get_lines(buf, 0, 1, false)[1] or ''
+      local at_end = api.nvim_win_get_cursor(win)[2] >= #first
+      if at_end and current() then return opts.enter(current(), self) end
+      api.nvim_feedkeys(api.nvim_replace_termcodes('<Right>', true, false, true), 'n', false)
+    end)
+  end
+  if opts.leave then
+    map({ 'i', 'n' }, '<Left>', function()
+      if self.query == '' then return opts.leave(self) end
+      api.nvim_feedkeys(api.nvim_replace_termcodes('<Left>', true, false, true), 'n', false)
+    end)
+  end
   map({ 'i', 'n' }, '<CR>', choose)
   map({ 'i', 'n' }, '<Esc>', self.close)
   map({ 'i', 'n' }, '<C-c>', self.close)
@@ -128,8 +156,9 @@ function M.open(opts)
     map({ 'i', 'n' }, '<Tab>', function()
       local item = current()
       if not item or not item.text or item.new then return end
-      api.nvim_buf_set_lines(buf, 0, 1, false, { item.text })
-      api.nvim_win_set_cursor(win, { 1, #item.text })
+      local fill = item.fill or item.text
+      api.nvim_buf_set_lines(buf, 0, 1, false, { fill })
+      api.nvim_win_set_cursor(win, { 1, #fill })
       vim.cmd('startinsert!')
     end)
   end

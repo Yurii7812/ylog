@@ -265,6 +265,8 @@ t.eq(edit.heading_before({ 'x', '', 'a' }, 2, 2), { after = 2, insert = { '## ',
 -- 関係の行
 t.eq(rel.parse_line('reply: [読書方法について](a.md#読書方法について)'),
   { kind = 'reply', text = '読書方法について', file = 'a.md', anchor = '読書方法について' }, 'reply の行')
+t.eq(rel.parse_line('tag: [PKM|別名](g.md) [x]'), { kind = 'tag', text = 'PKM', alias = '別名', file = 'g.md', check = true }, 'tag の表示名（|）とチェック')
+t.eq(rel.format_line(rel.parse_line('tag: [PKM|別名](g.md) [x]')), 'tag: [PKM|別名](g.md) [x]', '表示名は書き戻しても残る')
 t.eq(rel.parse_line('tag: [PKM/紙](g.md)'), { kind = 'tag', text = 'PKM/紙', file = 'g.md' }, 'tag の行')
 t.eq(rel.parse_line('tag: [やること](g.md) [x]').check, true, 'チェック済み')
 t.eq(rel.parse_line('tag: [やること](g.md) [ ]').check, false, 'チェックまだ')

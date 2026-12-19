@@ -138,31 +138,60 @@ local function tag_rel(gfile)
 end
 
 --- グループを選ぶ（無い名前なら作る）。on_choose(gfile)
+--- 打って絞る。Enter = 決める。→ = そのグループの中へ入る（← で1つ上へ）。中で名前を打って Enter = 今いるグループの小グループとして新しく作る。
+--- そのグループ自身に決めたいときは ← で戻って Enter
 function M.pick_group(on_choose, opts)
   opts = opts or {}
   local idx = store.refresh()
+  local T = require('ordoch.nvim.i18n').t
+  local cwd
+  local function help_top() return { 'Enter 決める（無ければ作る）', '→ 中へ', '↑↓ 選ぶ', 'Tab 候補を入れる', 'Esc やめる' } end
+  local function help_in() return { '▸ ' .. idx.notes[cwd].title, 'Enter 決める（打てば新しい小グループ）', '→ 中へ', '← 1つ上へ', 'Esc やめる' } end
   picker.open({
     prompt = opts.prompt or 'タグ: ',
-    help = { 'Enter 付ける（無ければ作る）', '↑↓ 選ぶ', 'Tab 候補を入れる', 'Esc やめる' },
+    help = help_top(),
     items = function(q)
       local out = {}
-      for _, h in ipairs(idx:candidates(q, { groups = true })) do
-        if not (opts.exclude and opts.exclude[h.note.file]) then
-          out[#out + 1] = { icon = 'group', text = idx:group_label(h.note.file), title = h.note.title, data = h.note.file }
+      local q2 = vim.trim(q)
+      if cwd then
+        local want = Index.norm(q2)
+        for _, g in ipairs(idx:subgroups(cwd)) do
+          if want == '' or Index.norm(g.title):find(want, 1, true) then
+            out[#out + 1] = { icon = 'group', text = g.title, title = g.title, data = g.file }
+          end
+        end
+      else
+        for _, h in ipairs(idx:candidates(q, { groups = true })) do
+          out[#out + 1] = { icon = 'group', text = idx:group_label(h.note.file), title = h.note.title, fill = h.note.title, data = h.note.file }
         end
       end
-      local q2 = vim.trim(q)
       if q2 ~= '' then
         local exact = false
         for _, it in ipairs(out) do if it.title and Index.norm(it.title) == Index.norm(q2) then exact = true end end
-        if not exact then out[#out + 1] = { icon = 'group', text = q2, detail = require('ordoch.nvim.i18n').t('新しく作る'), new = q2 } end
+        if not exact then out[#out + 1] = { icon = 'group', text = q2, detail = T('新しく作る'), new = q2 } end
       end
       return out
     end,
+    enter = function(item, p)
+      if not item.data then return end
+      cwd = item.data
+      p.set_help(help_in())
+      p.reset()
+    end,
+    leave = function(p)
+      if not cwd then return end
+      local from = cwd
+      cwd = idx.notes[cwd] and idx.notes[cwd].parents[1] or nil
+      p.set_help(cwd and help_in() or help_top())
+      p.reset()
+      -- 出てきたグループの上に印を戻す（そのまま Enter で、そのグループ自身に決められる）
+      for i, it in ipairs(p.items) do if it.data == from then p.sel = i end end
+      p.refresh()
+    end,
     on_choose = function(item)
       if not item then return end
-      -- 「移す」で新しい名前だけ打ったら、今いるグループの下に作る（細分化）
-      local gfile = item.new and M.ensure_group(item.new, opts.base) or item.data
+      -- 中で新しい名前を打ったら、今いるグループの小グループとして作る
+      local gfile = item.new and M.ensure_group(item.new, cwd) or item.data
       if not gfile then return end
       store.refresh()
       on_choose(gfile)
@@ -206,49 +235,172 @@ function M.tag_range()
   end)
 end
 
---- gT: タグの編集（一覧・x で外す・Space で複数選ぶ）
+--- gT: 所属の編集。対象は、ジャーナル = 選んだブロック（無ければカーソルのブロック）、グループ画面 = 選んだグループ（無ければ今のグループ）。
+--- 一覧に出るのは、対象の全部に付いているタグだけ（小ブロックは大ブロックのタグを引き継がない）。
+--- x 外す / a 足す（gt と同じ選択画面。全部に同じタグを足す）/ r 替える。自分・自分の下を親にする操作は弾く
 function M.edit_tags()
-  local unit = M.unit_at_cursor()
-  if not unit then return end
-  M.save_current()
-  local origin = { file = unit.file, line = unit.line }
-  local function current_tags()
-    local lines = store.read(unit.file)
-    local rels = rel.rels_at(lines, unit.line)
+  local buf = api.nvim_get_current_buf()
+  local go = require('ordoch.nvim.go')
+  local views = require('ordoch.nvim.views')
+  local targets = {}
+  if go.state[buf] then
+    local sel = require('ordoch.nvim.go_sel')
+    go.save(buf)
+    for _, u in ipairs(sel.materialize(sel.targets(buf, true))) do targets[#targets + 1] = { file = u.file, line = u.line } end
+    sel.clear_all()
+  elseif views.kind[buf] then
+    targets = views.parent_targets(buf)
+  else
+    local unit = M.unit_at_cursor()
+    if unit then M.save_current(); targets = { { file = unit.file, line = unit.line } } end
+  end
+  if #targets == 0 then return end
+  -- 下の行から書く（行番号がずれないように）
+  table.sort(targets, function(a, b) if a.file ~= b.file then return a.file < b.file end return a.line > b.line end)
+  local function common()
+    local count, order, first = {}, {}, {}
+    for _, t in ipairs(targets) do
+      local seen = {}
+      for _, r in ipairs(rel.rels_at(store.read(t.file) or {}, t.line)) do
+        local k = r.kind == 'tag' and r.file or (r.kind == 'notag' and '-' or nil)
+        if k and not seen[k] then
+          seen[k] = true
+          if not count[k] then count[k] = 0; order[#order + 1] = k; first[k] = r end
+          count[k] = count[k] + 1
+        end
+      end
+    end
     local out = {}
-    for _, r in ipairs(rels) do
-      if r.kind == 'tag' then out[#out + 1] = { icon = 'tag', text = r.text, data = r } end
-      if r.kind == 'notag' then out[#out + 1] = { icon = 'notag', text = require('ordoch.nvim.i18n').t('分類不要'), data = r } end
+    local idx = store.index
+    for _, k in ipairs(order) do
+      if count[k] == #targets then
+        local r = first[k]
+        local name = r.kind == 'tag' and ((idx.notes[r.file] and idx.notes[r.file].title) or r.text) or require('ordoch.nvim.i18n').t('分類不要')
+        out[#out + 1] = { icon = r.kind == 'tag' and 'tag' or 'notag', text = name, data = { key = k, kind = r.kind, file = r.file } }
+      end
     end
     return out
   end
-  local function remove(rs)
-    local lines = store.read(unit.file)
-    -- 下の行から消す（行番号がずれないように）
-    table.sort(rs, function(a, b) return a.line > b.line end)
-    for _, r in ipairs(rs) do lines = rel.remove_line(lines, r.line) end
-    store.write(unit.file, lines)
+  local function remove(ds)
+    for _, t in ipairs(targets) do
+      local lines = store.read(t.file) or {}
+      local rs = rel.rels_at(lines, t.line)
+      table.sort(rs, function(x, y) return x.line > y.line end)
+      for _, r in ipairs(rs) do
+        for _, d in ipairs(ds) do
+          if (d.kind == 'tag' and r.kind == 'tag' and r.file == d.file) or (d.kind == 'notag' and r.kind == 'notag') then
+            lines = rel.remove_line(lines, r.line)
+          end
+        end
+      end
+      store.write(t.file, lines)
+    end
   end
-  picker.open({
+  local function add(gfile)
+    local blocked = 0
+    for _, t in ipairs(targets) do
+      if t.group and require('ordoch.nvim.views').is_descendant(store.index, gfile, t.file) then
+        blocked = blocked + 1
+      else
+        local has = false
+        for _, r in ipairs(rel.rels_at(store.read(t.file) or {}, t.line)) do if r.kind == 'tag' and r.file == gfile then has = true end end
+        if not has then M.add_rel(t.file, t.line, tag_rel(gfile)) end
+      end
+    end
+    if blocked > 0 then vim.notify(require('ordoch.nvim.i18n').f('%d 件は、自分自身・自分の下を親にする操作のため、動かしませんでした', blocked), vim.log.levels.INFO) end
+  end
+  local function after()
+    store.refresh()
+    views.refresh_view(buf)
+  end
+  local p
+  p = picker.open({
     no_input = true,
     multi = true,
     empty = '（タグなし）',
-    help = { 'x 外す', 'Space 選ぶ', 'Enter グループを開く', 'Esc 閉じる' },
-    items = function() return current_tags() end,
+    help = { 'x 外す', 'a 足す', 'r 替える', 'Space 選ぶ', 'Enter グループを開く', 'Esc 閉じる' },
+    items = function() return common() end,
     keys = {
-      x = function(item, p)
-        local rs = {}
-        for i in pairs(p.marked) do rs[#rs + 1] = p.items[i].data end
-        if #rs == 0 and item then rs = { item.data } end
-        if #rs == 0 then return end
-        remove(rs)
-        p.refresh()
+      x = function(item, pk)
+        local ds = {}
+        for i in pairs(pk.marked) do ds[#ds + 1] = pk.items[i].data end
+        if #ds == 0 and item then ds = { item.data } end
+        if #ds == 0 then return end
+        remove(ds)
+        pk.refresh()
+        after()
+      end,
+      a = function(_, pk)
+        pk.close()
+        vim.schedule(function() M.pick_group(function(gfile) add(gfile); after() end, { prompt = '足す: ' }) end)
+      end,
+      r = function(item, pk)
+        if not item or not item.data.file then return end
+        local from = item.data
+        pk.close()
+        vim.schedule(function()
+          M.pick_group(function(gfile)
+            if gfile ~= from.file then add(gfile); remove({ from }) end
+            after()
+          end, { prompt = '替える先: ' })
+        end)
       end,
     },
     on_choose = function(item)
-      if item and item.data.file then require('ordoch.nvim.views').open_group(item.data.file, { focus = origin }) end
+      if item and item.data.file then require('ordoch.nvim.views').open_group(item.data.file) end
     end,
   })
+  return p
+end
+
+--- gA: 目の前の所属（tag の行）に、そのグループの中だけの表示名を付ける。元のタイトルは変えない。空にすると消える
+function M.edit_alias()
+  local buf = api.nvim_get_current_buf()
+  local views = require('ordoch.nvim.views')
+  local file, line, gfile
+  local row = (views.rows[buf] or {})[api.nvim_win_get_cursor(0)[1]]
+  if views.kind[buf] and row then
+    gfile = views.kind[buf]
+    if gfile == 'index' then return end
+    if row.member then file, line = row.member.note.file, row.member.unit.line
+    elseif row.group and not row.up then
+      file, line = row.group, views.title_line_of(row.group)
+    end
+  else
+    local unit = M.unit_at_cursor()
+    if not unit then return end
+    M.save_current()
+    file, line = unit.file, unit.line
+    -- カーソルが tag の行の上ならそのグループ。そうでなければ、1つしか無い時だけそれ
+    local cur_line = api.nvim_win_get_cursor(0)[1]
+    local lines = require('ordoch.nvim.links').reveal(buf)
+    local on = lines[cur_line] and rel.parse_line(lines[cur_line])
+    if on and on.kind == 'tag' then gfile = on.file
+    else
+      local tags = {}
+      for _, r in ipairs(rel.rels_at(store.read(file) or {}, line)) do if r.kind == 'tag' then tags[#tags + 1] = r end end
+      if #tags == 1 then gfile = tags[1].file end
+    end
+  end
+  if not (file and line and gfile) then
+    return vim.notify(require('ordoch.nvim.i18n').t('表示名を付ける所属（tag の行）の上で押します'), vim.log.levels.WARN)
+  end
+  local lines = store.read(file) or {}
+  local target
+  for _, r in ipairs(rel.rels_at(lines, line)) do if r.kind == 'tag' and r.file == gfile then target = r end end
+  if not target then return end
+  vim.ui.input({ prompt = require('ordoch.nvim.i18n').t('このグループの中での表示名: '), default = target.alias or '' }, function(name)
+    if name == nil then return end
+    name = vim.trim(name):gsub('[|%[%]]', '')
+    local fresh = store.read(file) or {}
+    local r = rel.parse_line(fresh[target.line] or '')
+    if not (r and r.kind == 'tag' and r.file == gfile) then return end
+    r.alias = name ~= '' and name or nil
+    fresh[target.line] = rel.format_line(r)
+    store.write(file, fresh)
+    store.refresh()
+    views.refresh_view(buf)
+  end)
 end
 
 ---------------------------------------------------------------------------

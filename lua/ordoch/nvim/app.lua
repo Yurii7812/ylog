@@ -321,7 +321,7 @@ function M.name_block()
   return M.name_top()
 end
 
---- gA: 大きいほうの（親の）ブロックの名前。小ブロックの中にいても ## の方
+--- ga の続き: 大きいほうの（親の）ブロックの名前。小ブロックの中にいても ## の方
 function M.name_top()
   local buf = api.nvim_get_current_buf()
   local lines, base = part_of(buf)
@@ -614,6 +614,7 @@ local function keys()
   map('n', 'gj', M.journal, { desc = '今日の日記' })
   map({ 'n', 'i' }, '<C-j>', M.journal_twice, { desc = '今日の日記（gj と同じ）。下で もう一度 = 新しい ##' })
   map('n', 'ga', M.rename_here, { desc = 'カーソル位置の名前を変える' })
+  map('n', 'gA', function() ops.edit_alias() end, { desc = 'このグループの中だけの表示名' })
   -- Ctrl+K / Ctrl+L はノーマルでもインサートでも。押した時のモードのまま（2026-12-15 利用者）
   map({ 'n', 'i' }, '<C-k>', function() M.separator(2, false) end, { desc = '区切り' })
   map({ 'n', 'i' }, '<C-l>', function() M.separator(3, false) end, { desc = '小区切り' })

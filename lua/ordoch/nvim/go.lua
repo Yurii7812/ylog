@@ -583,7 +583,6 @@ function M.enter(buf)
   end)
   m('n', 'y', function() sel.copy(buf) end)
   m('n', 'gt', function() sel.tag(buf) end)
-  m('n', 'gT', function() sel.edit_tags(buf) end)
   -- 隠している行（m / M）を飛ばして動く。見えている通りにカーソルが動くように
   for key, d in pairs({ j = 1, k = -1, ['<Down>'] = 1, ['<Up>'] = -1 }) do
     m('n', key, function()
