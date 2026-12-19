@@ -228,7 +228,7 @@ function M.blank_gap(buf)
   end
 end
 
---- gm: いまのノート（日記ならカーソルのある日）を、決めたアプリで新しく開く。アプリを選ぶ画面は出さない
+--- ge: いまのノート（日記ならカーソルのある日）を、決めたアプリで新しく開く。アプリを選ぶ画面は出さない
 function M.open_external()
   -- go で選んでいる時（連なり c で選んだものだけを見ている時も）は、選んだものを一時ファイルにして開く
   if require('ordoch.nvim.go_sel').count() > 0 and require('ordoch.nvim.export').open_temp() then return end
@@ -655,7 +655,8 @@ local function keys()
     if views.organize_available(b) then return views.organize(b) end
     require('ordoch.nvim.go').open()
   end, { desc = '整理' })
-  map('n', 'gn', function() ops.new_material(nil) end, { desc = '資料' })
+  map('n', 'gn', function() ops.new_note() end, { desc = '新しいノート' })
+  map('n', 'gN', function() ops.new_material(nil) end, { desc = 'クリップボードの中身で新しいノート' })
   map('x', 'gn', ops.new_material_visual, { desc = '資料' })
   map('n', 'gp', function() require('ordoch.nvim.images').paste_raw(false) end, { desc = '貼り付け' })
   map({ 'n', 'i' }, '<C-v>', function() require('ordoch.nvim.images').paste_smart() end, { desc = '処理して貼り付け' })
@@ -663,8 +664,18 @@ local function keys()
   map('n', '<Esc>', function()
     if not require('ordoch.nvim.search').escape() then vim.cmd('nohlsearch') end
   end, { desc = '戻る' })
-  map('n', 'gm', function() M.open_external() end, { desc = '外のアプリで開く' })
-  map('n', 'gX', function() require('ordoch.nvim.export').export_html() end, { desc = '選んだ所を1つの HTML に書き出す' })
+  local function go_mod() return require('ordoch.nvim.go') end
+  map('n', 'gm', function() go_mod().toggle_mode('ungrouped') end, { desc = '未所属だけ表示' })
+  map('n', 'gM', function() go_mod().toggle_mode('excluded') end, { desc = '外したものだけ表示' })
+  map('n', 'gl', function() go_mod().toggle_mode('unchecked') end, { desc = 'チェックしていないものだけ' })
+  map('n', 'gL', function() go_mod().cycle_check() end, { desc = 'チェックしたもの・済みだけ' })
+  map('n', 'gx', function()
+    local buf = api.nvim_get_current_buf()
+    if not go_mod().state[buf] then return vim.notify(require('ordoch.nvim.i18n').t('ジャーナルの画面で使います'), vim.log.levels.WARN) end
+    require('ordoch.nvim.go_sel').exclude(buf)
+  end, { desc = '分類しない（外す）' })
+  map('n', 'ge', function() M.open_external() end, { desc = '外のアプリで開く' })
+  map('n', 'gE', function() require('ordoch.nvim.export').export_html() end, { desc = '選んだ所を1つの HTML に書き出す' })
   map('n', 'gz', function() require('ordoch.nvim.linestamps').toggle() end, { desc = '行の時刻を出す・隠す' })
   map('n', 'gC', function() local l = api.nvim_win_get_cursor(0)[1]; M.toggle_checkbox(l, l) end, { desc = 'チェックボックス' })
   map('x', 'gC', function()

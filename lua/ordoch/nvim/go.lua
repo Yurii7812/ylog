@@ -3,8 +3,8 @@
 --   ・日記（日付ノート）だけを古い順につなぐ。今いる所から始まり、上・下へ動くと前後の日記を読み足す。
 --   ・本文はそのまま書き直せる。保存は日ごとに、元の日記のファイルへ戻す（表示のつながりでファイルを書き換えない）。
 --     どの行がどの日記かは、各日の1行目に付けた印（extmark）で覚える。
---   ・キー（go の中だけ）: t 入れる / m 未所属だけ⇔全部 / x 分類不要 / Enter 元の日記へ / q・BS 終わる
---     V で範囲を選んで t・x を押すと、触れた単位すべてが対象。
+--   ・キー（go の中）: Space・v・V で選ぶ / gt 入れる / l r R つなぐ / y コピー / q 一段戻る（選択を解除→go を終える）
+--     絞り込み gm（未所属だけ）・gM（外したものだけ）・gl・gL と、gx（外す）は go の外でも使える。
 local links = require('ordoch.nvim.links')
 local parse = require('ordoch.core.parse')
 local rel = require('ordoch.core.rel')
@@ -577,34 +577,10 @@ function M.enter(buf)
       sel.relate(buf, kind)
     end)
   end
+  -- Esc は選んだものを外さない（誤操作を防ぐ）。範囲選択の途中だけやめる。q が一段戻る
   m('n', '<Esc>', function()
-    if not sel.escape(buf) then vim.cmd('nohlsearch') end
+    if not sel.cancel_range(buf) then vim.cmd('nohlsearch') end
   end)
-  m('n', 'm', function()
-    st.mode = st.mode ~= 'ungrouped' and 'ungrouped' or nil
-    M.apply_filter(buf)
-    sel.set_help(buf)
-  end)
-  m('n', 'M', function()
-    st.mode = st.mode ~= 'excluded' and 'excluded' or nil
-    M.apply_filter(buf)
-    sel.set_help(buf)
-  end)
-  -- gl: チェックしていないものだけ（もう一度で全部）。gL: チェックの付いたもの全部 → 済みだけ → 全部
-  m('n', 'gl', function()
-    st.mode = st.mode ~= 'unchecked' and 'unchecked' or nil
-    M.apply_filter(buf)
-    sel.set_help(buf)
-  end)
-  m('n', 'gL', function()
-    if st.mode == 'checkall' then st.mode = 'checked'
-    elseif st.mode == 'checked' then st.mode = nil
-    else st.mode = 'checkall' end
-    M.apply_filter(buf)
-    sel.set_help(buf)
-  end)
-  m('n', 'c', function() require('ordoch.nvim.chains').journal(buf) end)
-  m('n', 'x', function() sel.exclude(buf) end)
   m('n', 'y', function() sel.copy(buf) end)
   m('n', 'gt', function() sel.tag(buf) end)
   m('n', 'gT', function() sel.edit_tags(buf) end)
@@ -624,10 +600,37 @@ function M.enter(buf)
       else vim.cmd('normal! ' .. api.nvim_replace_termcodes(key, true, false, true)) end
     end)
   end
-  m('n', 'q', M.close)
+  -- q: 一段戻る（選んでいれば選択を解除、選んでいなければ go を終える）
+  m('n', 'q', function()
+    if not sel.back(buf) then M.close() end
+  end)
   m('n', '<C-x>', M.close)
   sel.set_help(buf)
   pcall(function() require('ordoch.nvim.search').refresh_help() end)
+end
+
+--- gm / gM / gl: 絞り込みの切り替え（もう一度で解除）。go の外でも使える（使うと go に入る）
+function M.toggle_mode(mode)
+  local buf = api.nvim_get_current_buf()
+  local st = M.state[buf]
+  if not st then return vim.notify(require('ordoch.nvim.i18n').t('ジャーナルの画面で使います'), vim.log.levels.WARN) end
+  if not st.active then M.enter(buf) end
+  st.mode = st.mode ~= mode and mode or nil
+  M.apply_filter(buf)
+  require('ordoch.nvim.go_sel').set_help(buf)
+end
+
+--- gL: チェックの付いたもの全部 → 済みだけ → 全部
+function M.cycle_check()
+  local buf = api.nvim_get_current_buf()
+  local st = M.state[buf]
+  if not st then return vim.notify(require('ordoch.nvim.i18n').t('ジャーナルの画面で使います'), vim.log.levels.WARN) end
+  if not st.active then M.enter(buf) end
+  if st.mode == 'checkall' then st.mode = 'checked'
+  elseif st.mode == 'checked' then st.mode = nil
+  else st.mode = 'checkall' end
+  M.apply_filter(buf)
+  require('ordoch.nvim.go_sel').set_help(buf)
 end
 
 --- go を終える（表示はそのまま・絞り込みだけ外す）

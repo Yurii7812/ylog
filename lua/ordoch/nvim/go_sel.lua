@@ -208,10 +208,9 @@ function M.set_help(buf)
   if M.pending then
     help = { '範囲選択中', 'V 確定', 'Esc 中止' }
   else
-    local mode = st.mode == 'ungrouped' and 'm 未所属だけ' or (st.mode == 'excluded' and 'M 除外だけ' or (({ unchecked = 'gl 未チェックだけ', checkall = 'gL チェック全部', checked = 'gL 済みだけ' })[st.mode] or '全部'))
-    help = { 'go', mode, 'Space ブロック', 'v 行', 'V 範囲', 'l リンク', 'r 連続', 'R 個別', 'x 除外', 'y コピー', 'gt タグ', 'gT 外す', 'Esc 解除', 'q 終わる' }
+    local mode = st.mode == 'ungrouped' and 'gm 未所属だけ' or (st.mode == 'excluded' and 'gM 外したものだけ' or (({ unchecked = 'gl 未チェックだけ', checkall = 'gL チェック全部', checked = 'gL 済みだけ' })[st.mode] or '全部'))
+    help = { 'go', mode, 'Space ブロック', 'v 行', 'V 範囲', 'l リンク', 'r 連続', 'R 個別', 'gx 外す', 'y コピー', 'gt タグ', 'gT 外す', 'q 戻る' }
     if #M.resolved() > 0 then table.insert(help, 2, ('選択 %d'):format(#M.resolved())) end
-    if st.mode then table.insert(help, #help, 'c 連なり') end
   end
   vim.b[buf].ordoch_help = { n = help, v = help }
   require('ordoch.nvim.help').update()
@@ -273,9 +272,15 @@ function M.toggle_range(buf)
   redraw_all()
 end
 
---- Esc: 範囲指定の途中ならその範囲だけやめる。そうでなければ選んだものを全部外す。何かしたら true
-function M.escape(buf)
+--- Esc: 範囲指定の途中ならその範囲だけやめる（選んだものは外さない）。何かしたら true
+function M.cancel_range(buf)
   if M.pending then M.pending = nil; redraw_all(); return true end
+  return false
+end
+
+--- q: 一段戻る。範囲指定の途中ならそれをやめ、そうでなければ選んだものを全部外す。何かしたら true
+function M.back(buf)
+  if M.cancel_range(buf) then return true end
   if Sel.count(M.S) > 0 then Sel.clear(M.S); redraw_all(); return true end
   return false
 end
@@ -598,12 +603,12 @@ function M.edit_tags(buf)
   local _ = ops
 end
 
---- x: 除外する。除外だけを表示している時は解除する
+--- gx: 外す（tag: - を付ける。もう一度で戻す）。除外だけを表示している時は解除する
 function M.exclude(buf)
-  local ts = M.targets(buf)
+  local ts = M.targets(buf, true)
   local st = st_of(buf)
   if #ts == 0 then return end
-  local mode_ex = st.mode == 'excluded'
+  local mode_ex = st and st.mode == 'excluded'
   for _, t in ipairs(ts) do
     local ul = unit_line(t)
     if ul then

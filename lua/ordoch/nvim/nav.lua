@@ -172,41 +172,30 @@ local function jump_rows(rows, d, msg)
   api.nvim_win_set_cursor(0, { target, 0 })
 end
 
---- { }: 前後の「連なりの先頭」のブロックへ（go の外でも使える）。
---- リプライ（reply:）の付いていないブロックが連なりの先頭。リプライの無い単独のブロックも、1つで連なり。端で止まる
-function M.reply(d)
+--- { }: 前後の「未所属」のブロック（タグ行が1つも無いもの）へ。端で止まる。
+--- reply: だけ付いていて tag: の無いものも含む。gx で外したもの（tag: -）は含めない
+function M.ungrouped(d)
   local buf = api.nvim_get_current_buf()
   local lines = require('ordoch.nvim.links').reveal(buf)
   local doc = require('ordoch.core.parse').parse(lines)
   local rows = {}
   for l, h in pairs(doc.headings) do
     if h.level == 2 then
-      local has_reply, j = false, l + 1
+      local tagged, j = false, l + 1
       while lines[j] and (lines[j]:match('^tag:') or lines[j]:match('^reply:')) do
-        if lines[j]:match('^reply:') then has_reply = true end
+        if lines[j]:match('^tag:') then tagged = true end
         j = j + 1
       end
-      if not has_reply then rows[#rows + 1] = l end
+      if not tagged then rows[#rows + 1] = l end
     end
   end
-  jump_rows(rows, d, '連なりは')
+  jump_rows(rows, d, '未所属は')
 end
 
---- { }: 連なりの画面では前後の連なり、グループの go では 題・小グループ・リンク一覧の先頭
+--- { }: グループの画面では 題・親・小グループ・リンク一覧の先頭、それ以外は未所属のブロック
 function M.structural(d)
   local buf = api.nvim_get_current_buf()
   local rows = {}
-  local name = api.nvim_buf_get_name(buf)
-  if name:match('ordoch://chains$') then
-    local seen = {}
-    local owner = require('ordoch.nvim.chains').owner or {}
-    for row, o in pairs(owner) do
-      local k = o.section or o.chain
-      if k and (not seen[k] or row < seen[k]) then seen[k] = row end
-    end
-    for _, r in pairs(seen) do rows[#rows + 1] = r end
-    return jump_rows(rows, d, '連なりは')
-  end
   local views = require('ordoch.nvim.views')
   local vr = views.rows[buf]
   if vr then
@@ -224,19 +213,12 @@ function M.structural(d)
     for _, r in ipairs(rows) do if not seen[r] then seen[r] = true; uniq[#uniq + 1] = r end end
     return jump_rows(uniq, d, '')
   end
-  M.reply(d)
+  M.ungrouped(d)
 end
 
 --- グループ・Index・連なりの画面で、[ ] が動く行（開ける項目・見出し）
 local function item_rows(buf)
   local rows = {}
-  local name = api.nvim_buf_get_name(buf)
-  if name:match('ordoch://chains$') then
-    for i, l in ipairs(api.nvim_buf_get_lines(buf, 0, -1, false)) do
-      if l:match('^#+ ') then rows[#rows + 1] = i end
-    end
-    return rows
-  end
   local vr = require('ordoch.nvim.views').rows[buf]
   if vr then
     for row, r in pairs(vr) do if r.group or r.member or r.up or r.action then rows[#rows + 1] = row end end

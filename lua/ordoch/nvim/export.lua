@@ -1,11 +1,27 @@
--- 選んだ箇所を、ほかのアプリで開く（gm）・1つの HTML にして書き出す（gX）。
+-- 選んだ箇所を、ほかのアプリで開く（ge）・1つの HTML にして書き出す（gE）。
 --   ・選んだもの（go の v / V / Space）が対象。何も選んでいなければ、カーソルの小ブロック（無ければブロック）。
---   ・gm: 連なり（c）で選んだものだけを見ている時などに、その内容を一時的なファイルにして、決めたアプリで開く。
---   ・gX: 画像まで中に含めた1つの HTML（ネットが無くても、メールで送っても見える）にして、ふだんのブラウザで開く。
+--   ・ge: 選んだものを一時的なファイルにして、決めたアプリで開く。
+--   ・gE: 画像まで中に含めた1つの HTML（ネットが無くても、メールで送っても見える）にして、ふだんのブラウザで開く。
 local store = require('ordoch.nvim.store')
 local settings = require('ordoch.nvim.settings')
+local rel = require('ordoch.core.rel')
 local M = {}
 local uv = vim.uv
+
+--- 1つの文章の本文の行（関係の行・前後の空行を除く）。x.only があれば、その行の範囲だけ
+function M.body_of(x)
+  local lines = store.read(x.note.file) or {}
+  local body = {}
+  local from, to = x.unit.body_first or 0, x.unit.body_last or -1
+  if x.only then from, to = math.max(from, x.only[1]), math.min(to, x.only[2]) end
+  for l = from, to do
+    local t = lines[l]
+    if t and not rel.parse_line(t) then body[#body + 1] = t end
+  end
+  while body[1] and not body[1]:match('%S') do table.remove(body, 1) end
+  while body[#body] and not body[#body]:match('%S') do table.remove(body) end
+  return body
+end
 
 local function units()
   local gsel = require('ordoch.nvim.go_sel')
@@ -32,7 +48,6 @@ M.units = units
 
 --- 選んだものを Markdown の行にする。画像などの相手先は、そのまま（vault の中の相対）
 function M.markdown(list)
-  local chains = require('ordoch.nvim.chains')
   local Index = require('ordoch.core.index')
   local out = {}
   for k, x in ipairs(list) do
@@ -43,7 +58,7 @@ function M.markdown(list)
     local from = n.kind == 'diary' and n.date or n.title
     out[#out + 1] = '<span class="src">' .. from .. '</span>'
     out[#out + 1] = ''
-    for _, l in ipairs(chains.body_of(x)) do out[#out + 1] = l end
+    for _, l in ipairs(M.body_of(x)) do out[#out + 1] = l end
   end
   return out
 end

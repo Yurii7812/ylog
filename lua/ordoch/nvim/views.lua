@@ -122,7 +122,6 @@ M.icon_len = {}
 M.rows = {}
 M.kind = {}
 M.organizing = {}
-M.tree = {} -- グループごとの「リプライの木」表示（C）
 local fns = api.nvim_create_namespace('ordoch.views.focus')
 
 
@@ -256,18 +255,8 @@ function M.open_group(gfile, vopts)
   local members = idx:members(gfile)
   if #members > 0 then
     rows[#rows + 1] = { text = '' }
-    -- C: リプライの親から子の順にして、子は字下げする（グループの画面のまま）
     local ordered = {}
-    if M.tree[gfile] then
-      local thread = require('ordoch.core.thread')
-      local by = {}
-      for _, m in ipairs(members) do by[thread.key(m.note, m.unit)] = m end
-      for _, chain in ipairs(require('ordoch.nvim.chains').build(members)) do
-        for _, x in ipairs(chain) do ordered[#ordered + 1] = { m = by[thread.key(x.note, x.unit)], depth = x.depth or 0 } end
-      end
-    else
-      for _, m in ipairs(members) do ordered[#ordered + 1] = { m = m, depth = 0 } end
-    end
+    for _, m in ipairs(members) do ordered[#ordered + 1] = { m = m, depth = 0 } end
     for _, o in ipairs(ordered) do
       local m = o.m
       local n, u = m.note, m.unit
@@ -436,7 +425,7 @@ end
 -- Space で選ぶ（いくつでも）。選んだものは、Enter で下のグループへ・BS で上へ動いても残る（2026-12-15 利用者の要望）。
 -- 選んだものが無ければ、V の範囲かカーソルの行が対象。
 ---------------------------------------------------------------------------
-M.ORGANIZE_HELP = { 'Space 選ぶ', 'v 行', 'V 範囲', 'Esc 解除', 't 入れる', 'T 外す', 'M 移す', 'X 解体', 'ga 名前', 'c 本文', 'C リプライの木', 'gC チェック', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
+M.ORGANIZE_HELP = { 'Space 選ぶ', 'v 行', 'V 範囲', 'Esc 解除', 't 入れる', 'T 外す', 'M 移す', 'X 解体', 'ga 名前', 'gC チェック', 'Enter 下へ', 'BS 上へ', 'q 終わる' }
 -- 選んだもの（ジャーナルの go と同じ集合 go_sel.S。ファイルの行のキー）。階層を動いても残る。
 -- 文章はその単位の行すべて、グループはその題の行を選ぶ。選んだ時にいたグループは M.from_of に覚える。
 M.from_of = {}
@@ -612,7 +601,7 @@ local function current_group(buf)
   return k ~= 'index' and k or nil
 end
 
-local ORG_KEYS = { 't', 'T', 'M', 'X', 'r', 'ga', 'gC', 'c', 'C', 'q', '<Space>', 'v', 'V', '<Esc>', '<CR>', '<BS>' }
+local ORG_KEYS = { 't', 'T', 'M', 'X', 'ga', 'gC', 'q', '<Space>', 'v', 'V', '<Esc>', '<CR>', '<BS>' }
 
 function M.organize(buf)
   reopen(buf, true)
@@ -687,7 +676,7 @@ function M.organize(buf)
       else M.organize(buf) end
     end)
   end, o)
-  -- 名前を変える（r / ga）: カーソルか選んだ行が小グループならそのグループ、文章ならそのノート、
+  -- 名前を変える（ga）: カーソルか選んだ行が小グループならそのグループ、文章ならそのノート、
   -- どちらでもなければ（題の行など）今開いているグループ自体
   local function rename_in_organize()
     local r = selected_rows(buf)[1]
@@ -697,19 +686,10 @@ function M.organize(buf)
     local g = current_group(buf)
     if g then M.edit_group_title(g) end
   end
-  map('n', 'r', rename_in_organize, o)
   map('n', 'ga', rename_in_organize, o)
   map('n', 'gC', function()
     local g = current_group(buf)
     if g then M.toggle_check_group(g, function() M.organize(buf) end) end
-  end, o)
-  map('n', 'c', function() require('ordoch.nvim.chains').group(buf) end, o)
-  -- C: グループの画面のまま、中の文章をリプライの親子で字下げした木にする（もう一度で元の並び）
-  map('n', 'C', function()
-    local g = M.kind[buf]
-    if not g or g == 'index' then return end
-    M.tree[g] = not M.tree[g] or nil
-    M.open_group(g, { organize = true, nomark = true })
   end, o)
   map('n', 'q', function()
     for _, k in ipairs(ORG_KEYS) do

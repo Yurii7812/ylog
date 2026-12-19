@@ -346,11 +346,11 @@ function M.settings(select)
       action = function() settings.set('line_times', not v.line_times); reopen(4) end,
       left = function() settings.set('line_times', not v.line_times); reopen(4) end,
       rightkey = function() settings.set('line_times', not v.line_times); reopen(4) end },
-    { text = T('gm で開くアプリ'), right = (v.open_app or '') ~= '' and v.open_app or T('既定のアプリ'),
-      desc = L('gm でノートを開くアプリです（例: typora / code / obsidian、macOS は Typora のようなアプリ名）。アプリを選ぶ画面が出ないよう、ここで決めておきます。空にすると、その OS の既定のアプリ。Enter で入力。',
-        'The app gm opens the note in (e.g. typora / code / obsidian; on macOS an app name such as Typora). Set it here so no "choose an app" dialog appears. Empty = the OS default app. Enter to edit.'),
+    { text = T('ge で開くアプリ'), right = (v.open_app or '') ~= '' and v.open_app or T('既定のアプリ'),
+      desc = L('ge でノートを開くアプリです（例: typora / code / obsidian、macOS は Typora のようなアプリ名）。アプリを選ぶ画面が出ないよう、ここで決めておきます。空にすると、その OS の既定のアプリ。Enter で入力。',
+        'The app ge opens the note in (e.g. typora / code / obsidian; on macOS an app name such as Typora). Set it here so no "choose an app" dialog appears. Empty = the OS default app. Enter to edit.'),
       action = function()
-        vim.ui.input({ prompt = T('gm で開くアプリ') .. ': ', default = v.open_app or '' }, function(x)
+        vim.ui.input({ prompt = T('ge で開くアプリ') .. ': ', default = v.open_app or '' }, function(x)
           if x == nil then return end
           settings.set('open_app', vim.trim(x))
           reopen(5)

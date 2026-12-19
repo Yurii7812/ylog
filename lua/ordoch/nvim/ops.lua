@@ -650,6 +650,22 @@ function M.original_time(body)
   end
 end
 
+--- gn: 新しいノートを作って開くだけ（名前を決める）
+function M.new_note()
+  M.save_current()
+  vim.ui.input({ prompt = require('ordoch.nvim.i18n').t('ノートの名前: ') }, function(name)
+    name = name and vim.trim(name) or ''
+    if name == '' then return end
+    local file = store.new_name()
+    store.create(file, { '# ' .. name, '' })
+    vim.cmd("normal! m'")
+    vim.cmd('edit ' .. vim.fn.fnameescape(store.path(file)))
+    api.nvim_win_set_cursor(0, { api.nvim_buf_line_count(0), 0 })
+    vim.cmd('startinsert')
+  end)
+end
+
+--- gN: クリップボードの中身を貼った新しいノートを作る（名前を決める。いまの所にリンクを入れる）
 function M.new_material(sel)
   local buf = api.nvim_get_current_buf()
   local win = api.nvim_get_current_win()

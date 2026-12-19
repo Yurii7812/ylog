@@ -281,16 +281,16 @@ local steps = {
   { ch = 6, kind = 'do', ja = 'gi で Index を開き、j/k で「読書」を選んで Enter。グループの中に、タグを付けた文章が書いた順に並びます。',
     en = 'Press gi for the Index, pick "Reading" with j/k and Enter. Tagged writing is listed in the order it was written.',
     done = function() return bufname():find('ordoch://group/', 1, true) ~= nil end },
-  { ch = 6, kind = 'do', ja = 'go で日記の流れを開きます。m で未所属だけにして、「散歩」の文章の所で t を押してタグを付けてください（新しい名前でも大丈夫）。',
-    en = 'Press go for the journal stream. Press m to show ungrouped only, then t on the "walk" text to tag it (a new name is fine).',
+  { ch = 6, kind = 'do', ja = 'gm で未所属だけにします。「散歩」の文章の所で gt を押してタグを付けてください（新しい名前でも大丈夫）。',
+    en = 'Press gm to show ungrouped only, then gt on the "walk" text to tag it (a new name is fine).',
     done = function()
       for _, l in ipairs(store.read(stamp(days_ago(3)) .. '.md') or {}) do
         local r = rel.parse_line(l)
         if r and r.kind == 'tag' and not l:find('20000101000000', 1, true) then return true end
       end
     end },
-  { ch = 6, kind = 'do', ja = 'すべてを分類する必要はありません。「晩ごはん」の文章の所で x を押すと「分類不要」になり、未所属の一覧から消えます。',
-    en = 'Not everything needs a category. Press x on the "dinner" text to mark it as "no category"; it leaves the ungrouped list.',
+  { ch = 6, kind = 'do', ja = 'すべてを分類する必要はありません。「晩ごはん」の文章の所で gx を押すと「分類不要」になり、未所属の一覧から消えます。',
+    en = 'Not everything needs a category. Press gx on the "dinner" text to mark it as "no category"; it leaves the ungrouped list.',
     done = function()
       for _, l in ipairs(store.read(stamp(days_ago(3)) .. '.md') or {}) do
         local r = rel.parse_line(l)
@@ -307,8 +307,8 @@ local steps = {
     end },
   -- 資料・画像・設定 -------------------------------------------------------------
   { ch = 7, kind = 'page', title = { '資料と画像', 'Materials and images' },
-    ja = '・gn（資料）: AI の答えやコピーした文章を、クリップボードから新しいノートにして、カーソルの行の下にリンクを入れます。清書は資料ではなく、グループを作ってまとめます。\n・Ctrl+V（貼る）: ブラウザなどでコピーした画像を、attachments フォルダに保存して、その場に入れます。URL は題つきのリンクにします。gp は文字をそのまま貼ります（文字が無くて画像だけの時は、画像を貼ります）。対応する端末（Konsole・kitty・WezTerm・Ghostty）では本文の中に画像が見えます。Enter でほかのアプリで開きます。\n・gC: 行にチェックボックスを付けます（範囲を選んでも）。',
-    en = '- gn (material): turns the clipboard (an AI answer, copied text) into a new note and links it below the cursor. Final write-ups go into groups instead.\n- Ctrl+V (paste): saves a copied image (e.g. from a browser) into attachments and inserts it; a URL becomes a titled link. gp pastes text as is (or the image when only an image is copied). Supported terminals (Konsole, kitty, WezTerm, Ghostty) show it inline. Enter opens it in another app.\n- gC: adds checkboxes to lines (or a selection).' },
+    ja = '・gN（資料）: AI の答えやコピーした文章を、クリップボードから新しいノートにして、カーソルの行の下にリンクを入れます。清書は資料ではなく、グループを作ってまとめます。\n・Ctrl+V（貼る）: ブラウザなどでコピーした画像を、attachments フォルダに保存して、その場に入れます。URL は題つきのリンクにします。gp は文字をそのまま貼ります（文字が無くて画像だけの時は、画像を貼ります）。対応する端末（Konsole・kitty・WezTerm・Ghostty）では本文の中に画像が見えます。Enter でほかのアプリで開きます。\n・gC: 行にチェックボックスを付けます（範囲を選んでも）。',
+    en = '- gN (material): turns the clipboard (an AI answer, copied text) into a new note and links it below the cursor. Final write-ups go into groups instead.\n- Ctrl+V (paste): saves a copied image (e.g. from a browser) into attachments and inserts it; a URL becomes a titled link. gp pastes text as is (or the image when only an image is copied). Supported terminals (Konsole, kitty, WezTerm, Ghostty) show it inline. Enter opens it in another app.\n- gC: adds checkboxes to lines (or a selection).' },
   { ch = 7, kind = 'page', title = { '設定と操作説明', 'Settings and hints' },
     ja = '・gh で設定を開きます（言語・文字の大きさ・操作説明・ノートの置き場・同期・MCP・バックアップ・チュートリアル）。q で元の所に戻ります。\n・一番下の操作説明は、覚えたら「簡易表示」や「非表示」にできます。\n・? でその画面の操作を全部見られます。\n・BS で前の所へ戻ります。\n・Ctrl+J で今日の日記の一番下へ行きます。書いている途中でもう一度 Ctrl+J を押すと、新しいブロック（##）で書き始めます。\n\nこれでおしまいです。gq で練習を終えて、あなたの日記で書き始めましょう。',
     en = '- gh opens settings (language, text size, hints, notes folder, sync, MCP, backup, tutorial). q returns.\n- Once learned, switch the bottom hints to "Short" or "Off".\n- ? shows every action on the screen.\n- BS goes back.\n- Ctrl+J jumps to the bottom of the journal for today. Press Ctrl+J again while writing to start a new block (##).\n\nThat is all. Press gq to finish and start writing in your own journal.' },
