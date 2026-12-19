@@ -598,6 +598,20 @@ do
   t.eq(e5, true, 'MCP: 新しいグループは作らない')
   local _, e4b = call('journal', { text = ' tag: [散歩](20000102000000.md)' })
   t.eq(e4b, true, 'MCP: 行頭に空白があっても、タグの行は書けない')
+  -- 名前のないブロック・消す・改行
+  local tf = today:match('[^/]+$')
+  local _, ed = call('delete_block', { file = tf, heading = '#1' })
+  t.eq(ed, true, 'MCP: 消すのは rewrite を許した時だけ')
+  pol.basic.rewrite = true
+  local rd = call('read_note', { file = tf, heading = '#1' })
+  t.ok(rd:find('二つ目', 1, true), 'MCP: 名前のないブロックを「#1」（上から1番目）で読める')
+  t.ok(call('search', { query = '二つ目' }):find(tf .. '##1', 1, true), 'MCP: 検索結果に、名前のないブロックの場所（##1）が出る')
+  local ok1 = call('delete_block', { file = tf, heading = '#1' })
+  t.ok(ok1:find('消しました', 1, true) and not table.concat(files[today], '\n'):find('二つ目', 1, true), 'MCP: 名前のないブロックを消せる')
+  local _, e6 = call('delete_block', { file = tf, heading = '' })
+  t.eq(e6, true, 'MCP: ノートの題は消せない')
+  call('journal', { text = '一行目\n二行目\n\n空行のあと\n  字下げ' })
+  t.ok(table.concat(files[today], '\n'):find('一行目\n二行目\n\n空行のあと\n  字下げ', 1, true), 'MCP: 追記しても、利用者の改行・空白はそのまま')
   local _, e4c = call('rewrite', { file = '20000102000000.md', heading = '', text = '直す' })
   t.eq(e4c, true, 'MCP: グループのノートは書き換えられない')
   pol.basic.organize = false

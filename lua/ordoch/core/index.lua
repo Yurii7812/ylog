@@ -261,6 +261,18 @@ function M:find_unit(file, anchor)
   local n = self.notes[file]
   if not n then return nil end
   if not anchor then return n, n.units[1] end
+  -- 名前のないブロック: 「#3」= ノートの中の3番目の ## / ###（名前の有無にかかわらず、上から数える）
+  local nth = anchor:match('^#(%d+)$')
+  if nth then
+    local k = 0
+    for _, u in ipairs(n.units) do
+      if u.level > 1 then
+        k = k + 1
+        if k == tonumber(nth) then return n, u end
+      end
+    end
+    return n, nil
+  end
   for _, u in ipairs(n.units) do
     if u.name == anchor then return n, u end
   end

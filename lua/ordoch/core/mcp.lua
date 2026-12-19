@@ -138,6 +138,9 @@ M.MANUAL = [[# ylog の AI向けマニュアル（組み込み）
   - 利用者が明示的に書き換えを頼んだ時だけ、頼まれた範囲（rewrite）を書き換える。AI が作ったノートに限らず、利用者のノートも同じ（書き換えの権限が許されている時）。改行だけの直しも頼まれればできる。
   - 範囲の外、見出し・タグ・リプライなどの関係は変えない。
   - 改善点や誤りを見つけても、文章は変えず、利用者に指摘する。
+- 名前のないブロック（## だけの見出し）は、「ファイル.md##3」（ノートの中で上から3番目の ## / ###）で指す。検索・グループの中・つながりの結果に、この書き方で出る。heading には「#3」を渡してもよい。
+- delete_block: 利用者が「このブロックを消して」と頼んだ時だけ（書き換えの権限が許されている時）。ノートの題・グループは消せない。変更前の版は自動バックアップに残る。
+- 書き込む文章は、改行と空白以外は1文字も変えない（変わる場合は ylog が書き込みを断る）。
 - journal: 利用者が「日記に書いておいて」「メモして」と頼んだ時だけ。内容も表現も変えずに書く。意味のまとまり（話題・文の切れ目）ごとに適切に改行を入れる。
 - set_custom_instructions: 利用者が「カスタム指示をこう変えて」と頼んだ時だけ。今の内容は上に出ている。頼まれた変更だけを入れ、ほかは変えない。許されていない権限や道具の設定は、これでは変えられない。
 - new_note: 利用者が「新しいノートを作って」と明示的に頼んだ時だけ。日記とは別のノート（gn と同じ）。題と本文を、言い換えずに書く。改行は journal と同じ。新しいブロック（`##`）として今日の日記の最後に入る。
@@ -194,9 +197,18 @@ end
 ---------------------------------------------------------------------------
 local function anchor_of(u) return u.level > 1 and u.name or nil end
 
+-- 道具が指す場所の書き方。名前のあるブロックは「ファイル.md#名前」、名前のないブロックは「ファイル.md##3」（上から3番目）
 local function ref(n, u)
   local a = anchor_of(u)
-  return a and (n.file .. '#' .. rel.encode(a)) or n.file
+  if a then return n.file .. '#' .. rel.encode(a) end
+  if u.level > 1 then
+    local k = 0
+    for _, x in ipairs(n.units) do
+      if x.level > 1 then k = k + 1 end
+      if x == u then return n.file .. '##' .. k end
+    end
+  end
+  return n.file
 end
 
 local function label(n, u) return Index.label(n, u) end
@@ -367,6 +379,13 @@ local function append_block(lines, block)
   return out
 end
 
+--- 書いた行が、頼まれた文章と「改行と空白以外は1文字も違わない」ことを確かめる（違えば止める）
+local function same_chars(text, lines)
+  local a = (text or ''):gsub('%s', '')
+  local b = table.concat(lines, ''):gsub('%s', '')
+  if a ~= b then error('書き込もうとした文章が、頼まれた文章と違っています（改行・空白以外が変わるため、書きません）') end
+end
+
 local function split(text)
   local out = {}
   for l in (text:gsub('\n+$', '') .. '\n'):gmatch('(.-)\n') do out[#out + 1] = l end
@@ -378,6 +397,7 @@ T.journal = { cat = 'append', desc = '今日の日記の最後に、新しいブ
     check_text(a.text)
     local file, d = today_diary(self)
     local before = self.fs.read(self.vault .. '/' .. file) or {}
+    same_chars(a.text, split(a.text))
     self:cas_write(file, before, append_block(before, split(a.text)))
     return d .. ' の日記（' .. file .. '）に書き足しました'
   end }
@@ -495,8 +515,31 @@ T.rewrite = { cat = 'rewrite', desc = 'ある見出しの下の文章（その�
     return '「' .. label(n, u) .. '」の文章を書き換えました'
   end }
 
+T.delete_block = { cat = 'rewrite', desc = 'ある見出し（## / ###）のブロックを、まるごと消す（見出し・関係の行・本文）。名前のないブロックは「ファイル.md##3」（上から3番目）で指す。利用者が明示的に頼んだ時だけ。ノート自体・題・グループは消せない。変更前の版は自動バックアップに残る。',
+  props = { file = { type = 'string' }, heading = { type = 'string' } }, req = { 'file', 'heading' },
+  run = function(self, a)
+    local _, n, u = find(self, a.file, a.heading)
+    if n.kind == 'group' then error('グループのノートは AI には書き換えられません（利用者がします）') end
+    if u.level < 2 or not u.line then error('ノートの題は消せません（## / ### のブロックだけ消せます）') end
+    local path = self.vault .. '/' .. n.file
+    local before = self.fs.read(path) or {}
+    local last = u.stop or u.line
+    -- 小ブロックを持つ ## は、その小ブロックごと
+    if u.level == 2 then
+      for _, x in ipairs(n.units) do
+        if x.level == 3 and x.parent_line == u.line and (x.stop or x.line) > last then last = x.stop or x.line end
+      end
+    end
+    local after = {}
+    for i = 1, u.line - 1 do after[#after + 1] = before[i] end
+    while #after > 0 and not after[#after]:match('%S') and not (before[last + 1] or ''):match('%S') do after[#after] = nil end
+    for i = last + 1, #before do after[#after + 1] = before[i] end
+    self:cas_write(n.file, before, after)
+    return '「' .. label(n, u) .. '」のブロックを消しました'
+  end }
+
 M.TOOLS = T
-M.ORDER = { 'read_manual', 'search', 'read_note', 'groups', 'members', 'related', 'thread', 'journal', 'new_note', 'reply', 'rewrite', 'set_custom_instructions', 'add_tag' }
+M.ORDER = { 'read_manual', 'search', 'read_note', 'groups', 'members', 'related', 'thread', 'journal', 'new_note', 'reply', 'rewrite', 'delete_block', 'set_custom_instructions', 'add_tag' }
 
 function M.tool_list()
   local out = {}

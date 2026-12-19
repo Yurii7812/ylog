@@ -1461,7 +1461,9 @@ case('MCP: 基本は5項目を独立に入り切り・詳細設定の画面・�
   s:eval('require("ordoch.nvim.mcp").policy().basic.rewrite')
   s:eval('require("ordoch.nvim.start").mcp_detail_screen()')
   vim.wait(500)
-  t.ok(row_of(s, '道具ごとの許可') and row_of(s, '操作履歴') and row_of(s, 'AI に見せないグループ'), '詳細設定の画面')
+  t.ok(row_of(s, '道具ごとの許可'), '詳細設定の画面')
+  s:keys('G', 300)
+  t.ok(row_of(s, '操作履歴') and row_of(s, 'AI に見せないグループ'), '詳細設定の画面の下の方')
   s:stop()
 end)
 
