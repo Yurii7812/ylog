@@ -362,7 +362,7 @@ function createStore(dir, opts = {}) {
     return { file, image, name: orig, md: image ? `![](${file})` : `[${nameEscape(orig) || file}](${file})` };
   }
 
-  // ---- グループ ----
+  // ---- 旧グループ（読むだけ。インデックスへ移すときに使う） ----
   function listGroupFiles() { return files().filter((f) => GROUP_RE.test(f)).sort(); }
   function readGroup(file) {
     const g = readCached(file, (t, f) => parseGroup(t, f));
@@ -371,166 +371,238 @@ function createStore(dir, opts = {}) {
   function listGroups() {
     return listGroupFiles().map(readGroup).filter((g) => g && g.type === 'group');
   }
-  function writeGroup(g) { writeAtomic(g.file, serializeGroup(g)); }
-  function modifyGroup(file, fn) {
-    const g = readGroup(file);
-    if (!g) throw new Error('グループがない');
-    const r = fn(g);
-    writeGroup(g);
-    return r;
-  }
-  function groupByName(name) { return listGroups().find((g) => g.name === name) || null; }
-
-  function createGroup(name) {
-    name = nameEscape(name);
-    if (!name) throw new Error('名前が空');
-    if (groupByName(name)) throw new Error(`同じ名前のグループがある: ${name}`);
-    const file = uniqueStampName('.md');
-    const g = { file, name, meta: [{ key: 'name', value: name }, { key: 'type', value: 'group' }, { key: 'created', value: isoLocal(now()) }], lines: [] };
-    writeGroup(g);
-    return file;
-  }
-
   function childrenOf(g) { return g.lines.filter((l) => l.kind === 'child').map((l) => l.file); }
-  function descendants(file, all) {
-    const map = new Map(all.map((g) => [g.file, g]));
-    const seen = new Set();
-    const st = [file];
-    while (st.length) {
-      const f = st.pop();
-      const g = map.get(f);
-      if (!g) continue;
-      for (const c of childrenOf(g)) if (!seen.has(c)) { seen.add(c); st.push(c); }
-    }
-    return seen;
-  }
-  function canAddChild(parent, child) {
-    if (parent === child) return false;
-    return !descendants(child, listGroups()).has(parent);
-  }
-  function addChild(parent, child) {
-    if (!canAddChild(parent, child)) throw new Error('ぐるぐる回る形になる');
-    const c = readGroup(child);
-    if (!c) throw new Error('グループがない');
-    modifyGroup(parent, (g) => { g.lines.push({ kind: 'child', file: child, name: c.name, dirty: true }); });
-  }
-  function removeChild(parent, child) {
-    modifyGroup(parent, (g) => { g.lines = g.lines.filter((l) => !(l.kind === 'child' && l.file === child)); });
-  }
-  function createChildGroup(parent, name) {
-    const f = createGroup(name);
-    addChild(parent, f);
-    return f;
-  }
-
-  function renameGroup(file, name) {
-    name = nameEscape(name);
-    if (!name) throw new Error('名前が空');
-    const other = groupByName(name);
-    if (other && other.file !== file) throw new Error(`同じ名前のグループがある: ${name}`);
-    modifyGroup(file, (g) => { g.name = name; });
-    for (const g of listGroups()) {
-      if (g.lines.some((l) => l.kind === 'child' && l.file === file)) {
-        modifyGroup(g.file, (x) => { for (const l of x.lines) if (l.kind === 'child' && l.file === file) { l.name = name; l.dirty = true; } });
-      }
-    }
-  }
-  function countReferences(file) {
-    let n = 0;
-    for (const g of listGroups()) n += g.lines.filter((l) => l.kind === 'child' && l.file === file).length;
-    return n;
-  }
-  function deleteGroup(file) {
-    for (const g of listGroups()) {
-      if (g.file !== file && g.lines.some((l) => l.kind === 'child' && l.file === file)) removeChild(g.file, file);
-    }
-    try { fs.unlinkSync(p(file)); } catch {}
-    cache.delete(file);
-  }
-
-  // 入力の文（`キーワード [1/..](..)`、打った ID も）→ 行
-  function lineFromText(text) {
-    const l = parseGroupLine('- ' + String(text).replace(/\n/g, ' '));
-    if (l.kind === 'child') return { kind: 'child', file: l.file, name: l.name, dirty: true };
-    // 打った ID の文字（`1/23:11:12` `1/23:11`）。1つに決まるものだけリンクにする
-    const words = l.keyword.split(' ');
-    const kw = [];
-    const refs = l.refs.map((r) => ({ ...r, file: r.file }));
-    for (const w of words) {
-      const c = ID_RE.test(w) ? resolveId(w) : [];
-      if (c.length === 1) refs.push({ label: c[0].label, file: `${c[0].date}.md`, time: c[0].time });
-      else if (w) kw.push(w);
-    }
-    return { kind: 'item', keyword: kw.join(' '), refs: refs.map((r) => ({ label: r.label, file: r.file || '', time: r.time })), dirty: true };
-  }
-  function addLine(file, text) {
-    const line = typeof text === 'string' ? lineFromText(text) : { ...text, dirty: true };
-    if (line.kind === 'child') { addChild(file, line.file); return; }
-    if (!line.keyword && !line.refs.length) return;
-    modifyGroup(file, (g) => { g.lines.push(line); });
-  }
-  function addBubbles(file, keyword, items) {
-    const refs = items.map((it) => ({ label: idLabel(it.date, it.time), file: `${it.date}.md`, time: it.time }));
-    modifyGroup(file, (g) => { g.lines.push({ kind: 'item', keyword: nameEscape(keyword || ''), refs, dirty: true }); });
-  }
-  function editLine(file, index, text) {
-    const line = lineFromText(text);
-    modifyGroup(file, (g) => {
-      if (!g.lines[index]) throw new Error('行がない');
-      if (line.kind === 'child') {
-        if (!canAddChild(file, line.file)) throw new Error('ぐるぐる回る形になる');
-      }
-      g.lines[index] = line;
-    });
-  }
-  function removeLines(file, indexes) {
-    const set = new Set(indexes);
-    modifyGroup(file, (g) => { g.lines = g.lines.filter((_, i) => !set.has(i)); });
-  }
-  function getLines(file, indexes) {
-    const g = readGroup(file);
-    return indexes.map((i) => g.lines[i]).filter(Boolean);
-  }
-  // 行を、ほかのグループへ（移す / コピー）。一番下に足す
-  function transferLines(from, indexes, to, move) {
-    const lines = getLines(from, indexes).filter((l) => l.kind !== 'blank');
-    for (const l of lines) if (l.kind === 'child' && !canAddChild(to, l.file)) throw new Error('ぐるぐる回る形になる');
-    modifyGroup(to, (g) => { for (const l of lines) g.lines.push({ ...l, dirty: true }); });
-    if (move && from !== to) removeLines(from, indexes);
-    else if (move && from === to) {
-      // 同じグループへ移す: 元を消して下へ
-      const n = lines.length;
-      modifyGroup(to, (g) => {
-        const set = new Set(indexes);
-        const head = g.lines.slice(0, g.lines.length - n).filter((_, i) => !set.has(i));
-        g.lines = head.concat(g.lines.slice(g.lines.length - n));
-      });
-    }
-  }
-  function pasteLines(to, lines) {
-    for (const l of lines) if (l.kind === 'child' && !canAddChild(to, l.file)) throw new Error('ぐるぐる回る形になる');
-    modifyGroup(to, (g) => { for (const l of lines) g.lines.push({ ...l, dirty: true }); });
-  }
-
   // 一覧の木: どこからも指されていないものが上の階層
-  function tree() {
-    const all = listGroups();
+  function groupTree(all) {
     const map = new Map(all.map((g) => [g.file, g]));
     const pointed = new Set();
     for (const g of all) for (const c of childrenOf(g)) if (map.has(c) && c !== g.file) pointed.add(c);
     const build = (g, seen) => ({
-      file: g.file, name: g.name, created: g.created,
-      count: g.lines.filter((l) => l.kind === 'item').length,
+      file: g.file, name: g.name,
       children: childrenOf(g).filter((c) => map.has(c) && !seen.has(c)).map((c) => build(map.get(c), new Set([...seen, c]))),
     });
     const roots = all.filter((g) => !pointed.has(g.file));
-    // ぐるぐる回る形しかない（外から作られた）ものも、見えるように上に出す
-    const reach = new Set();
-    for (const r of roots) { reach.add(r.file); for (const d of descendants(r.file, all)) reach.add(d); }
-    for (const g of all) if (!reach.has(g.file)) { roots.push(g); reach.add(g.file); for (const d of descendants(g.file, all)) reach.add(d); }
+    if (!roots.length && all.length) roots.push(all[0]);
     return roots.map((g) => build(g, new Set([g.file])));
   }
-  function groupSubtreeFiles(file) { return new Set([file, ...descendants(file, listGroups())]); }
+
+  // グループ → インデックスの項目（グループ名はトピックに。子のグループは 親/子）。
+  // 元のファイルは消さずに old-groups/ へ移す
+  function migrateGroups() {
+    const groups = listGroups();
+    if (!groups.length) return { groups: 0, items: 0 };
+    const paths = new Map();
+    const walk = (nodes, prefix) => {
+      for (const n of nodes) {
+        const pth = normTopic((prefix ? prefix + '/' : '') + String(n.name).replace(/\//g, '／'));
+        if (!paths.has(n.file)) paths.set(n.file, pth);
+        walk(n.children, pth);
+      }
+    };
+    walk(groupTree(groups), '');
+    const add = [];
+    for (const g of groups) {
+      let base = Date.parse(g.created);
+      if (!Number.isFinite(base)) base = fs.statSync(p(g.file)).mtimeMs;
+      let k = 0;
+      for (const l of g.lines) {
+        if (l.kind !== 'item') continue;
+        const text = (l.raw !== undefined ? l.raw.replace(/^\s*[-*+]\s/, '') : groupLineText(l).replace(/^- /, '')).trim();
+        if (!text) continue;
+        add.push({ t: base + 1000 * k++, topic: paths.get(g.file) || normTopic(g.name), text });
+      }
+    }
+    add.sort((a, b) => a.t - b.t);
+    if (add.length) {
+      modifyIndex((ix) => {
+        for (const a of add) ix.items.push({ id: freeId(ix, a.t), topic: a.topic, text: cleanText(a.text) });
+      });
+    }
+    const old = p('old-groups');
+    fs.mkdirSync(old, { recursive: true });
+    for (const f of listGroupFiles()) {
+      let dest = path.join(old, f);
+      for (let i = 2; fs.existsSync(dest); i++) dest = path.join(old, f.replace(/\.md$/, `-${i}.md`));
+      fs.renameSync(p(f), dest);
+      cache.delete(f);
+    }
+    return { groups: groups.length, items: add.length };
+  }
+
+  // ---- インデックス（index.md・ひとつだけ） ----
+  function readIndex() {
+    const d = readCached(INDEX_FILE, (t) => parseIndex(t));
+    return d ? clone(d) : { meta: [{ key: 'type', value: 'index' }], pre: '', items: [] };
+  }
+  function writeIndex(ix) { writeAtomic(INDEX_FILE, serializeIndex(ix)); }
+  function modifyIndex(fn) { const ix = readIndex(); const r = fn(ix); writeIndex(ix); return r; }
+  function freeId(ix, t) {
+    const used = new Set(ix.items.map((i) => i.id));
+    for (;;) { const id = stamp(new Date(t)); if (!used.has(id)) return id; t += 1000; }
+  }
+  function findItem(ix, id) {
+    const it = ix.items.find((x) => x.id === id);
+    if (!it) throw new Error('項目がない');
+    return it;
+  }
+  const refKey = (r) => `${r.date}#${r.time}`;
+  function refLink(r) {
+    const label = idLabel(r.date, r.time) || `${r.date} ${colon(r.time)}`;
+    return `[${label}](${r.date}.md#${r.time})`;
+  }
+  // 文の後ろにリンクを足す（もうあるものは足さない）
+  function appendRefs(text, refs) {
+    const have = new Set(refsOf(text).map(refKey));
+    const add = [];
+    for (const r of refs) { const k = refKey(r); if (!have.has(k)) { have.add(k); add.push(refLink(r)); } }
+    if (!add.length) return text;
+    return text ? `${text} ${add.join(' ')}` : add.join(' ');
+  }
+
+  function addItem({ text = '', topic = '', refs = [] } = {}) {
+    const body = appendRefs(cleanText(text).trim(), refs);
+    if (!body) throw new Error('空の項目は作れない');
+    return modifyIndex((ix) => {
+      const id = freeId(ix, now().getTime());
+      ix.items.push({ id, topic: normTopic(topic), text: body });
+      return id;
+    });
+  }
+  function addRefs(id, refs) {
+    modifyIndex((ix) => { const it = findItem(ix, id); it.text = appendRefs(it.text, refs); });
+  }
+  function editItem(id, text) {
+    const t = cleanText(text).trim();
+    if (!t) throw new Error('空にはできない（消すときは右クリック）');
+    modifyIndex((ix) => { findItem(ix, id).text = t; });
+  }
+  function deleteItems(ids) {
+    const set = new Set(ids);
+    modifyIndex((ix) => { ix.items = ix.items.filter((i) => !set.has(i.id)); });
+  }
+  function setTopic(ids, topic) {
+    const t = normTopic(topic);
+    const set = new Set(ids);
+    modifyIndex((ix) => { for (const it of ix.items) if (set.has(it.id)) it.topic = t; });
+  }
+
+  const under = (t, pth) => t === pth || t.startsWith(pth + '/');
+  // トピックの一覧（階層の順・同じ階層は名前順）。count は下を含む数、direct はじかに付いている数
+  function topics() {
+    const ix = readIndex();
+    const all = new Set();
+    for (const it of ix.items) {
+      if (!it.topic) continue;
+      const parts = it.topic.split('/');
+      for (let i = 1; i <= parts.length; i++) all.add(parts.slice(0, i).join('/'));
+    }
+    const list = [...all].sort(topicCompare);
+    return list.map((pth) => ({
+      path: pth,
+      count: ix.items.filter((it) => under(it.topic, pth)).length,
+      direct: ix.items.filter((it) => it.topic === pth).length,
+      hasChildren: list.some((x) => x.startsWith(pth + '/')),
+    }));
+  }
+  // 名前を変える・別の親へ移す・統合する（同じ名前があれば一緒になる）。下のトピックもついてくる
+  function renameTopic(from, to) {
+    from = normTopic(from); to = normTopic(to);
+    if (!from || !to) throw new Error('名前が空');
+    if (from === to) return;
+    if (to.startsWith(from + '/')) throw new Error('自分の下には移せない');
+    modifyIndex((ix) => {
+      for (const it of ix.items) if (under(it.topic, from)) it.topic = to + it.topic.slice(from.length);
+    });
+  }
+  // 削除: そのトピックの段だけ抜く（じかに付いていた項目は一つ上へ、下のトピックは一つ上がる）
+  function deleteTopic(pth) {
+    pth = normTopic(pth);
+    const parent = pth.includes('/') ? pth.slice(0, pth.lastIndexOf('/')) : '';
+    modifyIndex((ix) => {
+      for (const it of ix.items) {
+        if (!under(it.topic, pth)) continue;
+        it.topic = normTopic(parent + it.topic.slice(pth.length));
+      }
+    });
+  }
+  function topicExists(pth) { pth = normTopic(pth); return topics().some((t) => t.path === pth); }
+
+  // どの吹き出しが、いくつの項目から指されているか
+  function classified() {
+    const c = {};
+    for (const it of readIndex().items) for (const r of refsOf(it.text)) c[refKey(r)] = (c[refKey(r)] || 0) + 1;
+    return c;
+  }
+  function indexView() {
+    const ix = readIndex();
+    const infos = {};
+    for (const it of ix.items) {
+      for (const l of parseLinks(it.text)) if (!infos[l.target]) infos[l.target] = linkInfo(null, l.target);
+    }
+    return { items: ix.items, links: infos };
+  }
+
+  // ---- あとで整理（later.md） ----
+  function readLater() {
+    const d = readCached(LATER_FILE, (t) => refsOf(splitFront(t).body));
+    return d ? clone(d) : [];
+  }
+  function writeLater(list) {
+    const seen = new Set();
+    const xs = list.filter((r) => { const k = refKey(r); if (seen.has(k)) return false; seen.add(k); return true; })
+      .sort((a, b) => (refKey(a) < refKey(b) ? -1 : refKey(a) > refKey(b) ? 1 : 0));
+    writeAtomic(LATER_FILE, `---\ntype: later\n---\n\n${xs.map((r) => `- ${refLink(r)}`).join('\n')}${xs.length ? '\n' : ''}`);
+  }
+  function setLater(refs, on) {
+    const keys = new Set(refs.map(refKey));
+    const cur = readLater().filter((r) => !keys.has(refKey(r)));
+    writeLater(on ? cur.concat(refs.map((r) => ({ date: r.date, time: r.time }))) : cur);
+  }
+  function clearLater() { writeLater([]); }
+  function marks() {
+    return { later: readLater().map(refKey), classified: classified() };
+  }
+
+  // 吹き出しの集まり → 日付ごとの表示
+  function sectionsFor(refs) {
+    const by = new Map();
+    for (const r of refs) { if (!by.has(r.date)) by.set(r.date, new Set()); by.get(r.date).add(r.time); }
+    const out = [];
+    for (const date of [...by.keys()].sort()) {
+      const v = pageView(date);
+      if (!v) continue;
+      const set = by.get(date);
+      const blocks = v.blocks.filter((b) => b.type === 'bubble' && set.has(b.time));
+      if (blocks.length) out.push({ date, number: v.number, blocks, links: v.links });
+    }
+    return out;
+  }
+  function laterView() { return sectionsFor(readLater()); }
+
+  // ---- 連なり（吹き出しの先頭のリンク＝続き） ----
+  function pageData(date) { return readCached(`${date}.md`, (t) => parsePage(t)); }
+  function threadOf(date, time) {
+    const adj = new Map();
+    const link = (a, b) => {
+      if (!adj.has(a)) adj.set(a, new Set());
+      if (!adj.has(b)) adj.set(b, new Set());
+      adj.get(a).add(b); adj.get(b).add(a);
+    };
+    for (const d of listPages()) {
+      const pg = pageData(d);
+      if (!pg) continue;
+      for (const b of pg.blocks) {
+        if (b.type !== 'bubble') continue;
+        for (const r of replyTargets(d, b.text)) link(`${d}#${b.time}`, refKey(r));
+      }
+    }
+    const start = `${date}#${time}`;
+    const seen = new Set([start]);
+    const st = [start];
+    while (st.length) for (const n of adj.get(st.pop()) || []) if (!seen.has(n)) { seen.add(n); st.push(n); }
+    return [...seen].map((k) => ({ date: k.slice(0, 10), time: k.slice(11) }));
+  }
+  function threadView(date, time) { return sectionsFor(threadOf(date, time)); }
 
   // ---- 表示用 ----
   function bubbleText(text) {
@@ -538,7 +610,9 @@ function createStore(dir, opts = {}) {
     return text.replace(LINK_RE, (_, img, label, target) => (img ? '' : label)).replace(/\s+/g, ' ').trim();
   }
   function snippet(text, n = 30) {
-    const s = bubbleText(text);
+    let t = String(text);
+    while (LEAD_RE.test(t)) t = t.replace(LEAD_RE, '');   // 先頭の引用は除く
+    const s = bubbleText(t);
     return s.length > n ? s.slice(0, n) + '…' : s;
   }
   // 吹き出しの中のリンクの、指す先の情報
@@ -575,31 +649,18 @@ function createStore(dir, opts = {}) {
     return { date, number: pageNumber(date), blocks: page.blocks, links: infos };
   }
 
-  function groupView(file) {
-    const g = readGroup(file);
-    if (!g) return null;
-    const infos = {};
-    for (const l of g.lines) {
-      if (l.kind === 'item') for (const r of l.refs) {
-        const k = `${r.file}#${r.time}`;
-        if (!infos[k]) infos[k] = linkInfo(null, k);
-      }
-      if (l.kind === 'child') { const c = readGroup(l.file); l.exists = !!c; if (c) l.name = c.name; }
-    }
-    return { file, name: g.name, created: g.created, lines: g.lines, links: infos };
-  }
 
   // ---- 検索 ----
   function parseQuery(q) {
-    const r = { words: [], not: [], in: null, group: null, date: null };
+    const r = { words: [], not: [], in: null, topic: null, date: null };
     const re = /(-?)"([^"]*)"|(\S+)/g;
     let m;
     while ((m = re.exec(q))) {
       if (m[2] !== undefined) { if (!m[2]) continue; (m[1] ? r.not : r.words).push(m[2].toLowerCase()); continue; }
       const w = m[3];
       let x;
-      if ((x = w.match(/^in:(group|text)$/i))) r.in = x[1].toLowerCase();
-      else if ((x = w.match(/^group:(.+)$/i))) r.group = x[1];
+      if ((x = w.match(/^in:(index|text)$/i))) r.in = x[1].toLowerCase();
+      else if ((x = w.match(/^topic:(.+)$/i))) r.topic = normTopic(x[1]);
       else if ((x = w.match(/^date:(\d{4}-\d{2}(?:-\d{2})?)(?:\.\.(\d{4}-\d{2}(?:-\d{2})?))?$/i))) r.date = [x[1], x[2] || null];
       else if (w.startsWith('-') && w.length > 1) r.not.push(w.slice(1).toLowerCase());
       else r.words.push(w.toLowerCase());
@@ -620,26 +681,22 @@ function createStore(dir, opts = {}) {
   }
   function search(query) {
     const q = parseQuery(query);
-    const empty = !q.words.length && !q.not.length && !q.group && !q.date;
-    if (!String(query).trim() || (empty && !q.in)) return { groups: [], blocks: [], words: [] };
-    const out = { groups: [], blocks: [], words: q.words };
-    const groups = listGroups();
-    if (q.in !== 'text' && (q.words.length || q.not.length)) {
-      for (const g of groups) {
-        const nameHit = textOk(g.name, q);
-        const lines = g.lines.filter((l) => l.kind === 'item' && textOk(l.keyword, q)).map((l) => l.keyword);
-        if (nameHit || lines.length) out.groups.push({ file: g.file, name: g.name, lines });
+    const empty = !q.words.length && !q.not.length && !q.topic && !q.date;
+    if (!String(query).trim() || (empty && !q.in)) return { items: [], blocks: [], words: [] };
+    const out = { items: [], blocks: [], words: q.words };
+    const items = readIndex().items;
+    const topicHit = (t) => q.topic && (under(t, q.topic) || t.split('/').some((s) => s.includes(q.topic)));
+    if (q.in !== 'text' && (q.words.length || q.not.length || q.topic)) {
+      for (const it of items.slice().reverse()) {
+        if (q.topic && !topicHit(it.topic)) continue;
+        if (textOk(`${bubbleText(it.text)} ${it.topic}`, q)) out.items.push({ id: it.id, topic: it.topic, text: it.text });
       }
     }
-    if (q.in === 'group') return out;
+    if (q.in === 'index') return out;
     let allowed = null;
-    if (q.group) {
-      const g = groups.find((x) => x.name === q.group) || groups.find((x) => x.name.includes(q.group));
+    if (q.topic) {
       allowed = new Set();
-      if (g) {
-        const files = groupSubtreeFiles(g.file);
-        for (const x of groups) if (files.has(x.file)) for (const l of x.lines) if (l.kind === 'item') for (const r of l.refs) allowed.add(`${r.file.slice(0, 10)}#${r.time}`);
-      }
+      for (const it of items) if (topicHit(it.topic)) for (const r of refsOf(it.text)) allowed.add(refKey(r));
     }
     const pages = listPages().filter((d) => dateOk(d, q.date)).reverse();
     for (const date of pages) {
@@ -661,20 +718,94 @@ function createStore(dir, opts = {}) {
     return out;
   }
 
-  // ---- 日記一覧（カレンダー用） ----
-  function isOwnFile(f) { return PAGE_RE.test(f) || GROUP_RE.test(f); }
+  function isOwnFile(f) { return PAGE_RE.test(f) || GROUP_RE.test(f) || f === INDEX_FILE || f === LATER_FILE; }
 
   return {
     dir, listPages, pageNumber, readPage, latestPage, pageView, appendBubble, addSeparator,
     editBubble, deleteBubble, deleteBlockAt, getBubble, idLabel, resolveId, linkFor, saveAttachment,
-    listGroups, readGroup, groupView, createGroup, renameGroup, deleteGroup, countReferences,
-    addChild, removeChild, createChildGroup, canAddChild, addLine, addBubbles, editLine, removeLines,
-    getLines, transferLines, pasteLines, tree, groupSubtreeFiles, search, parseQuery, snippet, bubbleText,
-    linkInfo, isOwnFile, today: () => ymd(now()),
+    listGroups, migrateGroups,
+    readIndex, indexView, addItem, addRefs, editItem, deleteItems, setTopic, topics, renameTopic, deleteTopic, topicExists,
+    classified, readLater, setLater, clearLater, marks, laterView, threadOf, threadView,
+    search, parseQuery, snippet, bubbleText, linkInfo, isOwnFile, today: () => ymd(now()),
   };
+}
+
+// ---------- インデックスのファイル ----------
+
+const INDEX_FILE = 'index.md';
+const LATER_FILE = 'later.md';
+const ITEM_RE = /^### (\d{8}-\d{6})(?:\s+·\s+(.*?))?\s*$/;
+
+// トピック: `/` で階層。前後の空白・空の段は取る。` · ` は見出しの区切りなので使わない
+function normTopic(s) {
+  return String(s || '').replace(/[\r\n]+/g, ' ').replace(/·/g, '・')
+    .split('/').map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean).join('/');
+}
+function topicCompare(a, b) {
+  const A = a.split('/'); const B = b.split('/');
+  for (let i = 0; i < Math.min(A.length, B.length); i++) {
+    const c = A[i].localeCompare(B[i], 'ja');
+    if (c) return c;
+  }
+  return A.length - B.length;
+}
+
+function parseIndex(text) {
+  const { yaml, body } = splitFront(text);
+  const meta = yaml === null ? [{ key: 'type', value: 'index' }] : parseYaml(yaml);
+  const items = [];
+  const pre = [];
+  let cur = null;
+  for (const line of body.split('\n')) {
+    const m = line.match(ITEM_RE);
+    if (m) { cur = { id: m[1], topic: normTopic(m[2] || ''), lines: [] }; items.push(cur); continue; }
+    (cur ? cur.lines : pre).push(line);
+  }
+  const trim = (ls) => { while (ls.length && !ls[ls.length - 1].trim()) ls.pop(); while (ls.length && !ls[0].trim()) ls.shift(); return ls; };
+  for (const it of items) {
+    it.text = trim(it.lines).map((l) => l.replace(/ {2,}$/, '')).join('\n');
+    delete it.lines;
+  }
+  return { meta, pre: trim(pre).join('\n'), items };
+}
+
+function serializeIndex(ix) {
+  const parts = [];
+  if (ix.pre) parts.push(ix.pre);
+  for (const it of ix.items) {
+    const lines = cleanText(it.text).split('\n').filter((l) => l !== '');
+    parts.push([`### ${it.id}${it.topic ? ` · ${it.topic}` : ''}`, ...lines.map((l, i) => (i < lines.length - 1 ? l + '  ' : l))].join('\n'));
+  }
+  return ['---', yamlText(ix.meta), '---', ''].join('\n') + '\n' + parts.join('\n\n') + (parts.length ? '\n' : '');
+}
+
+// 文の中の、吹き出しへのリンク（ファイル名つきのもの）
+function refsOf(text) {
+  const out = [];
+  for (const l of parseLinks(String(text))) {
+    if (l.image) continue;
+    const t = parseTarget(l.target);
+    if (t && t.file) out.push({ date: t.file.slice(0, 10), time: t.time });
+  }
+  return out;
+}
+
+// 先頭のリンク（続き）の指す先
+const LEAD_RE = /^\s*\[[^\]\n]*\]\(((?:\d{4}-\d{2}-\d{2}\.md)?#\d{6})\)/;
+function replyTargets(date, text) {
+  const out = [];
+  let rest = String(text);
+  let m;
+  while ((m = rest.match(LEAD_RE))) {
+    const t = parseTarget(m[1]);
+    out.push({ date: t.file ? t.file.slice(0, 10) : date, time: t.time });
+    rest = rest.slice(m[0].length);
+  }
+  return out;
 }
 
 module.exports = {
   createStore, parsePage, serializePage, parseGroup, serializeGroup, parseTarget, linkTarget, parseLinks,
+  parseIndex, serializeIndex, normTopic, topicCompare, refsOf, replyTargets,
   cleanText, PAGE_RE, GROUP_RE, ID_RE, addDays, ymd, hms,
 };

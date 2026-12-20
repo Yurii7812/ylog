@@ -1,6 +1,7 @@
 'use strict';
 /* global ylog */
 // ylog の画面。ファイルの読み書きは、全部 main（src/store.js）に頼む。
+// 右: ジャーナル（日付別／全期間・あとで整理・連なり）。左: インデックス（ひとつだけ・トピックで絞り込む）。
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -11,27 +12,29 @@ const ID_RE = /^(\d+)\/(\d{1,2}):(\d{2})(?::(\d{2}))?$/;
 const GROUP_RE = /^\d{8}-\d{6}\.md$/;
 const isImg = (f) => /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(f);
 const hm = (t) => `${t.slice(0, 2)}:${t.slice(2, 4)}`;
-const colon = (t) => `${t.slice(0, 2)}:${t.slice(2, 4)}:${t.slice(4, 6)}`;
-const FOLDER = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>';
+const key = (date, time) => `${date}#${time}`;
 
 const S = {
-  dir: '', dirUrl: '', pages: [], date: null, view: null,
+  dir: '', dirUrl: '', pages: [], date: null,
+  mode: 'day', allCount: 10, later: false, thread: null, cls: false,
+  view: [], // 表示中の [{date, number, blocks, links}]
   quotes: [], atts: [],
-  multi: false, picked: new Map(), // key `${date}#${time}` → {date,time}
-  tab: 'groups', group: null, gview: null, expanded: new Set(), flashFile: null,
-  recent: [], sort: { by: 'inserted', dir: 'desc' }, insertedAt: {},
-  lineSel: new Set(), lineAnchor: null, lineClip: null,
-  editing: 0, pendingRefresh: false, groupsCache: [],
+  multi: false, picked: new Map(), // key → {date,time}
+  marks: { later: new Set(), classified: {} },
+  ix: { items: [], links: {} }, filter: { kind: 'all' },
+  target: null, draftRefs: [], ixSel: new Set(), ixAnchor: null,
+  picking: null, topics: [],
+  autoCommit: false, editing: 0, pendingRefresh: false,
 };
 
 // ---------- 小物 ----------
 
 let toastTimer = null;
-function toast(msg) {
+function toast(msg, ms = 1600) {
   const t = $('#toast');
   t.textContent = msg; t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 1600);
+  toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 const FAIL = Symbol('fail');
 async function safe(fn) {
@@ -39,6 +42,20 @@ async function safe(fn) {
 }
 const fileUrl = (f) => `${S.dirUrl}/${encodeURIComponent(f)}`;
 const isNarrow = () => window.innerWidth < 760;
+function textSnippet(t, n = 30) {
+  const s = String(t).replace(LINK_RE, (_, img, label) => (img ? '' : label)).replace(/\s+/g, ' ').trim();
+  return s.length > n ? s.slice(0, n) + '…' : s;
+}
+function normTopic(s) {
+  return String(s || '').replace(/[\r\n]+/g, ' ').replace(/·/g, '・')
+    .split('/').map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean).join('/');
+}
+const under = (t, p) => t === p || t.startsWith(p + '/');
+// 項目の見出し（リンクを除いた文。文がなければリンクの文字）
+function itemTitle(it, n = 24) {
+  const s = String(it.text).replace(LINK_RE, '').replace(/\s+/g, ' ').trim();
+  return s ? textSnippet(s, n) : textSnippet(it.text, n);
+}
 
 // ---------- 入力欄（contenteditable）とリンクの札 ----------
 
@@ -237,18 +254,20 @@ function splitQuotes(text) {
   return { quotes, rest: rest.replace(/^[ \t]+/, '') };
 }
 
+// ---------- 吹き出し ----------
+
 function bubbleEl(b, ctx) {
   const row = document.createElement('div');
   row.className = 'r';
   row.dataset.date = ctx.date; row.dataset.time = b.time;
   const hb = document.createElement('span');
-  hb.className = 'hb'; hb.textContent = '↩'; hb.title = '引用（Ctrl+クリック）';
+  hb.className = 'hb'; hb.textContent = '↩'; hb.title = '続きを書く（Ctrl+クリック）';
   const el = document.createElement('div');
   el.className = 'b';
-  if (S.picked.has(`${ctx.date}#${b.time}`)) el.classList.add('sel');
+  if (S.picked.has(key(ctx.date, b.time))) el.classList.add('sel');
+  el._b = b; el._ctx = ctx;
   fillBubble(el, b, ctx);
   row.append(hb, el);
-  el._b = b; el._ctx = ctx;
   return row;
 }
 function fillBubble(el, b, ctx) {
@@ -259,12 +278,28 @@ function fillBubble(el, b, ctx) {
     const bt = q.target.match(/^(?:(\d{4}-\d{2}-\d{2})\.md)?#(\d{6})$/);
     const date = bt[1] || ctx.date;
     const sn = info ? (info.exists ? info.snippet : '（見つからない）') : q.label;
-    html += `<div class="q" data-date="${date}" data-time="${bt[2]}">${esc(sn || q.label)}</div>`;
+    html += `<div class="q" data-date="${date}" data-time="${bt[2]}"><span>${esc(sn || q.label)}</span><span class="thr" title="この続きのつながりだけを出す">連なり</span></div>`;
   }
   html += '<div class="tx">' + rest.split('\n').map((l) => renderLine(l, ctx)).join('<br>') + '</div>';
-  html += `<div class="t" title="${esc(ctx.id || '')}">${hm(b.time)}</div>`;
+  const long = rest.length > 300 || rest.split('\n').length > 6;
+  if (ctx.fold && long) html += '<div class="more">…全文</div>';
+  html += `<div class="ft"><span class="regn"></span><span class="ab" data-a="left" title="追加先に入れて、印を外す">←</span><span class="ab" data-a="plus" title="追加先に入れる（印は残す）">+</span><span class="st" title="あとで整理">☆</span><span class="t" title="${esc(ctx.id || '')}（クリックで ID をコピー）">${hm(b.time)}</span></div>`;
   el.innerHTML = html;
+  el.classList.toggle('fold', !!(ctx.fold && long));
+  decorateBubble(el);
 }
+// 印・分類済みの表示だけを直す
+function decorateBubble(el) {
+  const k = key(el._ctx.date, el._b.time);
+  const marked = S.marks.later.has(k);
+  const n = S.marks.classified[k] || 0;
+  const st = $('.st', el);
+  if (st) { st.textContent = marked ? '★' : '☆'; st.classList.toggle('on', marked); }
+  el.classList.toggle('reg', n > 0);
+  const rg = $('.regn', el);
+  if (rg) rg.textContent = S.later && n ? `登録済み ${n}` : '';
+}
+function decorateAll() { $$('#stream .b, #dialogs .b').forEach((el) => { if (el._b) decorateBubble(el); }); }
 
 function sepEl(b, ctx) {
   const d = document.createElement('div');
@@ -274,70 +309,195 @@ function sepEl(b, ctx) {
   return d;
 }
 
-// ---------- ページ ----------
+// ---------- ジャーナルの表示 ----------
 
 async function refreshPages() { S.pages = await call('listPages'); }
+async function refreshMarks() {
+  const m = await call('marks');
+  S.marks = { later: new Set(m.later), classified: m.classified };
+  decorateAll();
+  updateBar();
+}
 
-async function loadPage(date, { scroll = 'bottom', keep = false } = {}) {
-  if (!date) { S.date = null; S.view = null; renderStream(); return; }
-  const st = $('#stream');
-  const atBottom = st.scrollHeight - st.scrollTop - st.clientHeight < 40;
-  const prevTop = st.scrollTop;
+const stream = $('#stream');
+const nearBottom = () => stream.scrollHeight - stream.scrollTop - stream.clientHeight < 40;
+
+// 今見えている一番上の吹き出し（表示を切り替えても、同じ所を見せるため）
+function visibleAnchor() {
+  if (nearBottom()) return null;
+  const top = stream.getBoundingClientRect().top;
+  for (const r of $$('#streamInner .r[data-time]')) {
+    const y = r.getBoundingClientRect().top - top;
+    if (y >= -4) return { date: r.dataset.date, time: r.dataset.time, offset: y };
+  }
+  return null;
+}
+function rowOf(date, time) { return $(`#streamInner .r[data-date="${date}"][data-time="${time}"]`); }
+
+let loading = false;
+async function loadStream({ scroll = 'bottom', keep = false, anchor = null } = {}) {
+  const atBottom = nearBottom();
+  const prevTop = stream.scrollTop; const prevH = stream.scrollHeight;
+  loading = true;
+  try {
+    let sections = [];
+    if (S.thread) sections = await call('threadView', S.thread.date, S.thread.time);
+    else if (S.later) sections = await call('laterView');
+    else if (S.mode === 'all') {
+      for (const d of S.pages.slice(-S.allCount)) { const v = await call('pageView', d); if (v) sections.push(v); }
+    } else if (S.date) { const v = await call('pageView', S.date); if (v) sections.push(v); }
+    S.view = sections;
+    renderStream();
+    if (anchor) {
+      const row = rowOf(anchor.date, anchor.time);
+      if (!row) stream.scrollTop = stream.scrollHeight;
+      else if (anchor.offset !== undefined) stream.scrollTop += row.getBoundingClientRect().top - stream.getBoundingClientRect().top - anchor.offset;
+      else flashBubble(anchor.date, anchor.time);
+    } else if (keep === 'prepend') stream.scrollTop = stream.scrollHeight - prevH + prevTop;
+    else if (keep) stream.scrollTop = atBottom ? stream.scrollHeight : prevTop;
+    else if (scroll === 'bottom') stream.scrollTop = stream.scrollHeight;
+    else if (scroll) flashBubble(S.date, scroll);
+  } finally { loading = false; }
+  updateDateLabel();
+}
+// 日付別で、ある日を開く
+async function loadPage(date, opts = {}) {
   S.date = date;
-  S.view = await call('pageView', date);
-  renderStream();
-  if (keep) { if (atBottom) st.scrollTop = st.scrollHeight; else st.scrollTop = prevTop; }
-  else if (scroll === 'bottom') st.scrollTop = st.scrollHeight;
-  else if (scroll) flashBubble(date, scroll);
+  if (S.mode === 'all') ensureLoaded(date);
+  await loadStream(opts);
+}
+function ensureLoaded(date) {
+  const i = S.pages.indexOf(date);
+  if (i >= 0) S.allCount = Math.max(S.allCount, S.pages.length - i);
 }
 
 function renderStream() {
   const inner = $('#streamInner');
   inner.textContent = '';
-  $('#dateLabel').textContent = S.date || '—';
+  if (S.mode === 'all' && !S.later && !S.thread && S.pages.length > S.allCount) {
+    const more = document.createElement('div');
+    more.className = 'pill'; more.textContent = '上へ進むと前の日'; more.style.opacity = '.6';
+    inner.appendChild(more);
+  }
+  for (const sec of S.view) {
+    const pill = document.createElement('div');
+    pill.className = 'pill'; pill.textContent = sec.date; pill.dataset.date = sec.date;
+    inner.appendChild(pill);
+    for (const b of sec.blocks) {
+      const ctx = { date: sec.date, links: sec.links, id: b.id, fold: S.later || !!S.thread };
+      if (b.type === 'bubble') inner.appendChild(bubbleEl(b, ctx));
+      else if (b.type === 'big' || b.type === 'small') inner.appendChild(sepEl(b, ctx));
+      else if (b.type === 'raw') {
+        const r = document.createElement('div');
+        r.className = 'r';
+        r.innerHTML = `<div class="b" style="background:var(--btn);cursor:default">${b.text.split('\n').map((l) => esc(l)).join('<br>')}</div>`;
+        inner.appendChild(r);
+      }
+    }
+  }
+  if ((S.later || S.thread) && !S.view.length) {
+    const e = document.createElement('div');
+    e.className = 'pill'; e.textContent = S.later ? '印の付いた吹き出しはない' : '見つからない';
+    inner.appendChild(e);
+  }
+  updateBar();
+}
+
+function updateBar() {
+  const special = S.later || !!S.thread;
+  $('#dayNav').hidden = special;
+  $('#prev').hidden = $('#next').hidden = S.mode === 'all';
   const i = S.pages.indexOf(S.date);
   $('#prev').disabled = i <= 0;
   $('#next').disabled = i < 0 || i >= S.pages.length - 1;
-  if (!S.view) return;
-  const pill = document.createElement('div');
-  pill.className = 'pill'; pill.textContent = S.date;
-  inner.appendChild(pill);
-  for (const b of S.view.blocks) {
-    const ctx = { date: S.date, links: S.view.links, id: b.id };
-    if (b.type === 'bubble') inner.appendChild(bubbleEl(b, ctx));
-    else if (b.type === 'big' || b.type === 'small') inner.appendChild(sepEl(b, ctx));
-    else if (b.type === 'raw') {
-      const r = document.createElement('div');
-      r.className = 'r';
-      r.innerHTML = `<div class="b" style="background:var(--btn);cursor:default">${b.text.split('\n').map((l) => esc(l)).join('<br>')}</div>`;
-      inner.appendChild(r);
-    }
+  $('#modeBtn').textContent = S.mode === 'day' ? '日付別' : '全期間';
+  const n = S.marks.later.size;
+  $('#laterBtn').textContent = n ? `あとで整理 ${n}` : 'あとで整理';
+  $('#laterBtn').classList.toggle('on', S.later);
+  $('#clsBtn').classList.toggle('on', S.cls);
+  document.body.classList.toggle('cls', S.cls);
+  const band = $('#band');
+  band.hidden = !special;
+  if (S.thread) {
+    const c = $$('#streamInner .r[data-time]').length;
+    $('#bandText').textContent = `連なり（${c}件・日付をまたいで時系列）`;
+  } else if (S.later) $('#bandText').textContent = `あとで整理（${n}件）`;
+  $('#unmarkAll').hidden = !S.later || !!S.thread || !n;
+  updateDateLabel();
+}
+function updateDateLabel() {
+  let d = S.date;
+  if (S.mode === 'all') {
+    const top = stream.getBoundingClientRect().top;
+    const pills = $$('#streamInner .pill[data-date]');
+    for (const p of pills) { if (p.getBoundingClientRect().top - top <= 30) d = p.dataset.date; }
+    if (!pills.some((p) => p.getBoundingClientRect().top - top <= 30) && pills[0]) d = pills[0].dataset.date;
   }
+  $('#dateLabel').textContent = d || '—';
 }
 
+// 全期間: 上まで来たら前の日を足す
+stream.addEventListener('scroll', () => {
+  updateDateLabel();
+  if (loading || S.mode !== 'all' || S.later || S.thread) return;
+  if (stream.scrollTop < 80 && S.pages.length > S.allCount) {
+    S.allCount += 10;
+    loadStream({ keep: 'prepend' });
+  }
+});
+
 function flashBubble(date, time) {
-  const row = $(`#stream .r[data-date="${date}"][data-time="${time}"]`);
-  if (!row) return;
+  const row = rowOf(date, time);
+  if (!row) return false;
   row.scrollIntoView({ block: 'center' });
   const b = $('.b', row);
   b.classList.add('flash');
   setTimeout(() => b.classList.remove('flash'), 1000);
+  return true;
 }
 
 async function goTo(date, time) {
   await refreshPages();
   if (!S.pages.includes(date)) { toast('見つからない'); return; }
-  if (S.date !== date) await loadPage(date, { scroll: time });
+  if (S.later || S.thread) { S.later = false; S.thread = null; }
+  S.date = date;
+  if (S.mode === 'all') ensureLoaded(date);
+  if (!rowOf(date, time) || S.mode === 'day') await loadStream({ anchor: { date, time } });
   else flashBubble(date, time);
   if (isNarrow()) closePanelOverlay();
+}
+
+async function toggleMode() {
+  const a = visibleAnchor();
+  S.mode = S.mode === 'day' ? 'all' : 'day';
+  if (a) S.date = a.date;
+  if (!S.date) S.date = S.pages[S.pages.length - 1] || null;
+  if (S.mode === 'all' && S.date) ensureLoaded(S.date);
+  S.later = false; S.thread = null;
+  await loadStream({ anchor: a });
+}
+async function setLaterView(on) {
+  S.later = on; S.thread = null;
+  await loadStream({ scroll: 'bottom' });
+}
+let threadBack = null;
+async function openThread(date, time) {
+  if (!S.thread) threadBack = { later: S.later, anchor: { date, time } };
+  S.thread = { date, time };
+  await loadStream({ anchor: { date, time } });
+}
+async function closeThread() {
+  const back = threadBack || { later: false };
+  S.thread = null; S.later = back.later; threadBack = null;
+  await loadStream({ anchor: back.anchor || null });
 }
 
 // ---------- 吹き出しの操作 ----------
 
 function bubbleFromEl(el) { const b = el.closest('.b'); return b && b._b ? b : null; }
 
-$('#stream').addEventListener('click', (e) => onBubbleAreaClick(e));
-function onBubbleAreaClick(e) {
+stream.addEventListener('click', (e) => onBubbleAreaClick(e));
+function onBubbleAreaClick(e, { inSearch } = {}) {
   const t = e.target;
   const hbEl = t.closest('.hb');
   if (hbEl) { const b = $('.b', hbEl.parentElement); addQuote(b._ctx.date, b._b.time); return; }
@@ -345,13 +505,19 @@ function onBubbleAreaClick(e) {
   if (!bEl) return;
   if (bEl.querySelector('.ed')) return; // 編集中
   const date = bEl._ctx.date; const time = bEl._b.time;
-  if (S.multi) { togglePick(date, time, bEl); return; }
+  const ref = [{ date, time }];
+  if (t.closest('.ab')) { addToTarget(ref, t.closest('.ab').dataset.a === 'left'); return; }
+  if (t.closest('.st')) { toggleLater(ref); return; }
+  if (t.closest('.thr')) { const q = t.closest('.q'); if (inSearch) closeDialogs(); openThread(q.dataset.date, q.dataset.time); return; }
+  if (t.closest('.more')) { bEl.classList.remove('fold'); t.closest('.more').remove(); return; }
+  if (S.multi && !inSearch) { togglePick(date, time, bEl); return; }
   if (e.ctrlKey) { e.preventDefault(); addQuote(date, time); return; }
   if (t.closest('.t')) { copyId(bEl); return; }
   const lk = t.closest('.lk, .q');
   if (lk) {
+    if (inSearch) closeDialogs();
     if (lk.dataset.time) goTo(lk.dataset.date, lk.dataset.time);
-    else if (lk.dataset.group) openGroup(lk.dataset.group);
+    else if (lk.dataset.group) toast('グループはインデックスに移した（元のファイルは old-groups/）');
     else if (lk.dataset.url) window.open(lk.dataset.url);
     return;
   }
@@ -371,14 +537,42 @@ async function copyId(bEl) {
 async function addQuote(date, time) {
   if (S.quotes.some((q) => q.date === date && q.time === time)) return;
   const b = await call('getBubble', date, time);
-  const snippet = b ? textSnippet(b.text) : '';
-  S.quotes.push({ date, time, snippet });
+  S.quotes.push({ date, time, snippet: b ? textSnippet(b.text) : '' });
   renderChips();
   $('#input').focus();
 }
-function textSnippet(t) {
-  const s = t.replace(LINK_RE, (_, img, label) => (img ? '' : label)).replace(/\s+/g, ' ').trim();
-  return s.length > 30 ? s.slice(0, 30) + '…' : s;
+
+// あとで整理の印（全部付いていれば外す）
+async function toggleLater(refs) {
+  const on = !refs.every((r) => S.marks.later.has(key(r.date, r.time)));
+  if (await safe(() => call('setLater', refs, on)) === FAIL) return;
+  await refreshMarks();
+  if (S.later && !on && !S.thread) await loadStream({ keep: true });
+}
+
+// インデックスの追加先へ入れる。left: 「あとで整理」の印も外す
+async function addToTarget(refs, left) {
+  const tgt = effectiveTarget();
+  if (!tgt) { toast('左で項目を選ぶか、書き始めてから'); return; }
+  if (tgt === 'new') {
+    for (const r of refs) {
+      if (S.draftRefs.some((x) => x.date === r.date && x.time === r.time)) continue;
+      S.draftRefs.push({ date: r.date, time: r.time, label: await call('idLabel', r.date, r.time) });
+    }
+    renderIxChips();
+  } else if (await safe(() => call('addRefs', tgt, refs)) === FAIL) return;
+  const marked = refs.filter((r) => S.marks.later.has(key(r.date, r.time)));
+  if (left && marked.length) await safe(() => call('setLater', marked, false));
+  if (tgt === 'new') {
+    if (S.autoCommit) await commitIx();
+    else toast(`新しい項目に入れた（Enter で確定）${left && marked.length ? '・印を外した' : ''}`);
+  } else {
+    await refreshIndex();
+    const it = S.ix.items.find((x) => x.id === tgt);
+    toast(`「${it ? itemTitle(it, 16) : ''}」に入れた${left && marked.length ? '・印を外した' : ''}`);
+  }
+  await refreshMarks();
+  if (S.later && left && marked.length && !S.thread) await loadStream({ keep: true });
 }
 
 function startEdit(bEl) {
@@ -388,22 +582,22 @@ function startEdit(bEl) {
   ed.className = 'ed'; ed.contentEditable = 'true'; ed.spellcheck = false;
   fillEditor(ed, b.text, ctx.date);
   bEl.textContent = '';
+  bEl.classList.remove('fold');
   bEl.appendChild(ed);
   let done = false;
   const finish = async (save) => {
     if (done) return; done = true;
     S.editing--;
+    let changed = false;
     if (save) {
       const text = serialize(ed, ctx.date);
       if (text !== b.text) {
-        await safe(() => call('editBubble', ctx.date, b.time, text));
-        b.text = text;
+        if (await safe(() => call('editBubble', ctx.date, b.time, text)) !== FAIL) { b.text = text; changed = true; }
         if (ctx.onSaved) ctx.onSaved();
       }
     }
-    const info = ctx.date === S.date && S.view ? S.view.links : ctx.links;
-    fillBubble(bEl, b, { ...ctx, links: info || {} });
-    if (save && ctx.date === S.date && !ctx.inSearch) await loadPage(S.date, { keep: true });
+    fillBubble(bEl, b, ctx);
+    if (changed && !ctx.inSearch) await loadStream({ keep: true });
     if (!S.editing && S.pendingRefresh) { S.pendingRefresh = false; onFilesChanged([]); }
   };
   setupEditor(ed, { onEnter: () => finish(true), onEsc: () => finish(false) });
@@ -419,16 +613,18 @@ async function deleteBubbles(items) {
   for (const it of items) await safe(() => call('deleteBubble', it.date, it.time));
   S.picked.clear();
   await refreshPages();
-  if (S.date) await loadPage(S.pages.includes(S.date) ? S.date : S.pages[S.pages.length - 1], { keep: true });
+  if (S.date && !S.pages.includes(S.date)) S.date = S.pages[S.pages.length - 1] || null;
+  await loadStream({ keep: true });
+  await refreshMarks();
 }
 
-$('#stream').addEventListener('contextmenu', (e) => {
+stream.addEventListener('contextmenu', (e) => {
   const sep = e.target.closest('.big, .sm');
   if (sep) {
     e.preventDefault();
     showMenu(e, [['削除', async () => {
       await safe(() => call('deleteBlockAt', sep.dataset.date, +sep.dataset.index, sep.dataset.type));
-      await loadPage(S.date, { keep: true });
+      await loadStream({ keep: true });
     }]]);
     return;
   }
@@ -437,9 +633,14 @@ $('#stream').addEventListener('contextmenu', (e) => {
   e.preventDefault();
   const it = { date: bEl._ctx.date, time: bEl._b.time };
   const items = S.multi && S.picked.size ? [...S.picked.values()] : [it];
+  const noTarget = !effectiveTarget();
+  const q = $('.q', bEl);
   showMenu(e, [
-    ['引用', () => items.forEach((x) => addQuote(x.date, x.time))],
-    ['グループに入れる…', () => putInGroup(items)],
+    ['← インデックスに入れて印を外す', () => addToTarget(items, true), noTarget],
+    ['+ インデックスに入れる', () => addToTarget(items, false), noTarget],
+    [items.every((x) => S.marks.later.has(key(x.date, x.time))) ? 'あとで整理の印を外す' : 'あとで整理の印を付ける', () => toggleLater(items)],
+    ['引用（続きを書く）', () => items.forEach((x) => addQuote(x.date, x.time))],
+    ['連なりを表示', () => openThread(q ? q.dataset.date : it.date, q ? q.dataset.time : it.time)],
     ['編集', () => startEdit(bEl), S.multi],
     ['複数選択', () => setMulti(true)],
     ['削除', () => deleteBubbles(items)],
@@ -452,27 +653,25 @@ function setMulti(on) {
   document.body.classList.toggle('multi', on);
   if (!on) { S.picked.clear(); $$('.b.sel').forEach((b) => b.classList.remove('sel')); }
   $('#selband').hidden = !on;
-  updateBand();
+  updateSelBand();
 }
 function togglePick(date, time, bEl) {
-  const k = `${date}#${time}`;
+  const k = key(date, time);
   if (S.picked.has(k)) { S.picked.delete(k); bEl.classList.remove('sel'); } else { S.picked.set(k, { date, time }); bEl.classList.add('sel'); }
-  updateBand();
+  updateSelBand();
 }
-function updateBand() { $('#selCount').textContent = `${S.picked.size}個 選択中`; }
-$('#selQuote').onclick = () => { [...S.picked.values()].forEach((x) => addQuote(x.date, x.time)); setMulti(false); };
-$('#selGroup').onclick = async () => { if (S.picked.size) { await putInGroup([...S.picked.values()]); setMulti(false); } };
-$('#selDelete').onclick = async () => { if (S.picked.size) { await deleteBubbles([...S.picked.values()]); setMulti(false); } };
+function updateSelBand() {
+  $('#selCount').textContent = `${S.picked.size}個 選択中`;
+  const noTarget = !effectiveTarget();
+  $('#selLeft').disabled = $('#selPlus').disabled = noTarget || !S.picked.size;
+}
+const pickedList = () => [...S.picked.values()].sort((a, b) => (key(a.date, a.time) < key(b.date, b.time) ? -1 : 1));
+$('#selLeft').onclick = async () => { if (S.picked.size) { await addToTarget(pickedList(), true); setMulti(false); } };
+$('#selPlus').onclick = async () => { if (S.picked.size) { await addToTarget(pickedList(), false); setMulti(false); } };
+$('#selMark').onclick = async () => { if (S.picked.size) { await toggleLater(pickedList()); setMulti(false); } };
+$('#selQuote').onclick = () => { pickedList().forEach((x) => addQuote(x.date, x.time)); setMulti(false); };
+$('#selDelete').onclick = async () => { if (S.picked.size) { await deleteBubbles(pickedList()); setMulti(false); } };
 $('#selClose').onclick = () => setMulti(false);
-
-async function putInGroup(items) {
-  const r = await pickGroup({ title: 'グループに入れる', keyword: true });
-  if (!r) return;
-  await safe(() => call('addBubbles', r.file, r.keyword, items));
-  markInserted(r.file);
-  toast(`「${r.name}」に入れた`);
-  await refreshPanel();
-}
 
 // ---------- 入力バー ----------
 
@@ -499,6 +698,9 @@ function renderChips() {
 }
 function addAtt(a) { if (a && typeof a === 'object') { S.atts.push(a); renderChips(); } }
 
+// 書いたものが今の表示に出るか
+const showsLatest = (date) => !S.later && !S.thread && (S.mode === 'all' || !S.date || S.date === date || S.date === S.pages[S.pages.length - 1]);
+
 let sending = false;
 async function send() {
   if (sending) return;
@@ -516,12 +718,12 @@ async function send() {
     if (first) lines.push(first);
     for (const a of S.atts) lines.push(a.md);
     body = lines.join('\n');
-    const wasLatest = !S.date || S.date === S.pages[S.pages.length - 1];
+    const shows = showsLatest(dest);
     const r = await call('appendBubble', body);
     input.textContent = '';
     S.quotes = []; S.atts = []; renderChips();
     await refreshPages();
-    if (wasLatest || S.date === r.date) await loadPage(r.date, { scroll: 'bottom' });
+    if (shows) { if (S.mode === 'day') S.date = r.date; await loadStream({ scroll: 'bottom' }); }
     else toast(`${r.date.slice(5)} に追加した`);
   } catch (e) { toast(e.message); } finally { sending = false; }
 }
@@ -531,9 +733,9 @@ async function separator(kind) {
   const r = await safe(() => call('addSeparator', kind));
   if (r === FAIL) return;
   await refreshPages();
-  if (r.created) await loadPage(r.date, { scroll: 'bottom' });
-  else if (S.date === r.date || S.date === latestBefore || !S.date) await loadPage(r.date, { scroll: 'bottom' });
-  else if (r.added) toast(`${r.date.slice(5)} に追加した`);
+  const shows = showsLatest(r.date) || (!S.later && !S.thread && S.date === latestBefore);
+  if (shows && (r.created || r.added || S.date === r.date)) { if (S.mode === 'day') S.date = r.date; await loadStream({ scroll: 'bottom' }); }
+  else if (r.added || r.created) toast(`${r.date.slice(5)} に追加した`);
 }
 
 $('#bigBtn').onclick = () => separator('big');
@@ -556,7 +758,18 @@ document.addEventListener('drop', async (e) => {
 
 $('#prev').onclick = () => { const i = S.pages.indexOf(S.date); if (i > 0) loadPage(S.pages[i - 1]); };
 $('#next').onclick = () => { const i = S.pages.indexOf(S.date); if (i >= 0 && i < S.pages.length - 1) loadPage(S.pages[i + 1]); };
-$('#today').onclick = async () => { await refreshPages(); loadPage(S.pages[S.pages.length - 1]); };
+$('#today').onclick = async () => { await refreshPages(); loadPage(S.pages[S.pages.length - 1] || null); };
+$('#modeBtn').onclick = () => toggleMode();
+$('#laterBtn').onclick = () => setLaterView(!S.later);
+$('#clsBtn').onclick = () => { S.cls = !S.cls; updateBar(); };
+$('#bandClose').onclick = () => (S.thread ? closeThread() : setLaterView(false));
+$('#unmarkAll').onclick = async () => {
+  const n = S.marks.later.size;
+  if (!n || !(await confirmBox(`「あとで整理」の印を ${n}個 全部外す？`))) return;
+  await safe(() => call('clearLater'));
+  await refreshMarks();
+  await loadStream({ scroll: 'bottom' });
+};
 $('#searchBtn').onclick = () => openSearch();
 $('#panelBtn').onclick = () => togglePanel();
 
@@ -565,7 +778,7 @@ $('#dateLabel').onclick = (e) => {
   e.stopPropagation();
   const cal = $('#cal');
   if (!cal.hidden) { cal.hidden = true; return; }
-  const d = S.date || new Date().toISOString().slice(0, 10);
+  const d = $('#dateLabel').textContent.match(/^\d{4}-\d{2}-\d{2}$/) ? $('#dateLabel').textContent : (S.date || new Date().toISOString().slice(0, 10));
   calMonth = [+d.slice(0, 4), +d.slice(5, 7)];
   const r = $('#dateLabel').getBoundingClientRect();
   cal.style.left = `${Math.max(8, r.left - 40)}px`; cal.style.top = `${r.bottom + 8}px`;
@@ -590,7 +803,17 @@ async function renderCal() {
   cal.innerHTML = h + '</div>';
   $('#cPrev').onclick = (e) => { e.stopPropagation(); calMonth = m === 1 ? [y - 1, 12] : [y, m - 1]; renderCal(); };
   $('#cNext').onclick = (e) => { e.stopPropagation(); calMonth = m === 12 ? [y + 1, 1] : [y, m + 1]; renderCal(); };
-  $$('.d.has', cal).forEach((el) => { el.onclick = () => { cal.hidden = true; loadPage(el.dataset.d); }; });
+  $$('.d.has', cal).forEach((el) => {
+    el.onclick = async () => {
+      cal.hidden = true;
+      if (S.mode === 'all') {
+        S.date = el.dataset.d; ensureLoaded(S.date);
+        await loadStream({ keep: true });
+        const pill = $(`#streamInner .pill[data-date="${S.date}"]`);
+        if (pill) pill.scrollIntoView({ block: 'start' });
+      } else loadPage(el.dataset.d);
+    };
+  });
 }
 document.addEventListener('click', (e) => {
   const cal = $('#cal');
@@ -626,6 +849,7 @@ function dialog(html, { wide } = {}) {
   return { back, dlg: $('.dlg', back), close };
 }
 function topDialog() { const l = $$('#dialogs .dlgback'); return l[l.length - 1]; }
+function closeDialogs() { $$('#dialogs .dlgback').forEach((d) => (d._cancel ? d._cancel() : d.remove())); }
 
 function confirmBox(msg) {
   return new Promise((res) => {
@@ -654,48 +878,6 @@ function promptBox(title, value = '') {
   });
 }
 
-// グループを選ぶ（検索つき・新しいグループも）
-function pickGroup({ title, keyword, exclude } = {}) {
-  return new Promise(async (res) => {
-    const groups = (await call('listGroups')).filter((g) => !exclude || !exclude.has(g.file));
-    const { back, dlg, close } = dialog(`<div class="s">${esc(title)}</div><input type="text" class="gq" placeholder="グループを探す">
-      <div class="list"></div>${keyword ? '<input type="text" class="kw" placeholder="キーワード（なくてもいい）">' : ''}`);
-    const q = $('.gq', dlg); const list = $('.list', dlg); const kw = $('.kw', dlg);
-    let act = 0; let opts = [];
-    const done = (v) => { close(); res(v); };
-    back._cancel = () => done(null);
-    const choose = async (o) => {
-      if (!o) return;
-      let file = o.file; let name = o.name;
-      if (o.create) {
-        file = await safe(() => call('createGroup', o.name));
-        if (file === FAIL) return;
-      }
-      done({ file, name, keyword: kw ? kw.value.trim() : '' });
-    };
-    const render = () => {
-      const t = q.value.trim().toLowerCase();
-      opts = groups.filter((g) => !t || g.name.toLowerCase().includes(t)).map((g) => ({ file: g.file, name: g.name }));
-      if (t && !groups.some((g) => g.name === q.value.trim())) opts.push({ create: true, name: q.value.trim() });
-      if (!t) opts.push({ create: true, name: '', hint: true });
-      act = Math.min(act, opts.length - 1);
-      list.innerHTML = opts.map((o, i) => `<div class="opt${i === act ? ' act' : ''}" data-i="${i}">${o.create ? (o.hint ? '<span class="s">＋ 新しいグループ（名前を打つ）</span>' : `＋ 新しいグループ「${esc(o.name)}」`) : esc(o.name)}</div>`).join('');
-      $$('.opt', list).forEach((el) => { el.onclick = () => { const o = opts[+el.dataset.i]; if (o.hint) q.focus(); else choose(o); }; });
-    };
-    q.addEventListener('input', () => { act = 0; render(); });
-    const keys = (e) => {
-      if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === 'ArrowDown') { e.preventDefault(); act = Math.min(act + 1, opts.length - 1); render(); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); act = Math.max(act - 1, 0); render(); }
-      else if (e.key === 'Enter') { e.preventDefault(); const o = opts[act]; if (o && !o.hint) choose(o); }
-    };
-    q.addEventListener('keydown', keys);
-    if (kw) kw.addEventListener('keydown', keys);
-    render();
-    q.focus();
-  });
-}
-
 // 画像を窓いっぱいに
 function openViewer(src) { const v = $('#viewer'); $('img', v).src = src; v.hidden = false; }
 $('#viewer').onclick = () => { $('#viewer').hidden = true; };
@@ -705,8 +887,8 @@ const tipCache = new Map();
 document.addEventListener('mouseover', async (e) => {
   const lk = e.target.closest('.lk[data-time], .q');
   const tip = $('#tip');
-  if (!lk) { tip.hidden = true; return; }
-  const k = `${lk.dataset.date}#${lk.dataset.time}`;
+  if (!lk || e.target.closest('.thr')) { tip.hidden = true; return; }
+  const k = key(lk.dataset.date, lk.dataset.time);
   let txt = tipCache.get(k);
   if (txt === undefined) {
     const b = await call('getBubble', lk.dataset.date, lk.dataset.time);
@@ -720,7 +902,7 @@ document.addEventListener('mouseover', async (e) => {
   tip.style.top = `${r.top - tip.offsetHeight - 4 < 0 ? r.bottom + 4 : r.top - tip.offsetHeight - 4}px`;
 });
 
-// ---------- パネル ----------
+// ---------- パネル（インデックス） ----------
 
 function togglePanel() {
   if (isNarrow()) {
@@ -730,213 +912,197 @@ function togglePanel() {
 }
 function closePanelOverlay() { document.body.classList.remove('panel-open'); }
 $('#scrim').onclick = closePanelOverlay;
-$('#tabRecent').onclick = () => { S.tab = 'recent'; S.group = null; renderPanel(); };
-$('#tabGroups').onclick = () => { S.tab = 'groups'; S.group = null; renderPanel(); };
 
-function saveUi() { call('saveUi', { recent: S.recent, sort: S.sort, insertedAt: S.insertedAt }); }
-function markInserted(file) { S.insertedAt[file] = Date.now(); saveUi(); }
-
-async function refreshPanel() {
-  if (S.group) await renderGroup({ keepScroll: true }); else await renderPanel();
+const ixInput = $('#ixInput');
+const ixList = $('#ixList');
+const ixHasText = () => !!(ixInput.textContent.trim() || ixInput.querySelector('.lk'));
+// 追加先は、いつもひとつ: 選んだ項目か、書いている新しい項目
+function effectiveTarget() {
+  if (S.target && S.ix.items.some((i) => i.id === S.target)) return S.target;
+  return ixHasText() || S.draftRefs.length ? 'new' : null;
+}
+function syncTarget() {
+  const tgt = effectiveTarget();
+  document.body.classList.toggle('has-target', !!tgt);
+  const band = $('#target');
+  band.hidden = !tgt;
+  if (tgt === 'new') $('#targetLabel').textContent = '追加先：書いている新しい項目（Enter で確定）';
+  else if (tgt) {
+    const it = S.ix.items.find((i) => i.id === tgt);
+    $('#targetLabel').textContent = `追加先：「${itemTitle(it)}」`;
+  }
+  $$('#ixInner .ix').forEach((x) => x.classList.toggle('tgt', x.dataset.id === tgt));
+  if (S.multi) updateSelBand();
+}
+function setTarget(id) { S.target = id; syncTarget(); }
+$('#targetClose').onclick = () => clearTarget();
+function clearTarget() {
+  if (S.target) { S.target = null; syncTarget(); return true; }
+  if (S.draftRefs.length) { S.draftRefs = []; renderIxChips(); return true; }
+  return false;
 }
 
-async function renderPanel() {
-  $('#tabRecent').classList.toggle('on', S.tab === 'recent');
-  $('#tabGroups').classList.toggle('on', S.tab === 'groups');
-  if (S.group) return renderGroup();
-  const body = $('#panelBody');
-  const groups = await call('listGroups');
-  S.groupsCache = groups;
-  if (S.tab === 'recent') {
-    const names = new Map(groups.map((g) => [g.file, g.name]));
-    S.recent = S.recent.filter((f) => names.has(f));
-    body.innerHTML = '<div class="tree recent"></div>';
-    const box = $('.tree', body);
-    for (const f of S.recent) {
-      const n = document.createElement('div');
-      n.className = 'node'; n.textContent = names.get(f);
-      n.onclick = () => openGroup(f);
-      box.appendChild(n);
+function filterLabel() {
+  const f = S.filter;
+  if (f.kind === 'all') return 'すべて';
+  if (f.kind === 'none') return 'トピック未設定';
+  return f.path.split('/').join(' › ') + (f.direct ? ' › 未細分化' : '');
+}
+function matchFilter(t) {
+  const f = S.filter;
+  if (f.kind === 'all') return true;
+  if (f.kind === 'none') return !t;
+  return f.direct ? t === f.path : under(t, f.path);
+}
+function setFilter(f) {
+  S.filter = f;
+  S.ixSel.clear();
+  renderIndex({ scroll: 'bottom' });
+}
+
+async function refreshIndex(opts) {
+  S.ix = await call('indexView');
+  renderIndex(opts);
+}
+function renderIndex({ scroll } = {}) {
+  const atBottom = ixList.scrollHeight - ixList.scrollTop - ixList.clientHeight < 30;
+  const prevTop = ixList.scrollTop;
+  const inner = $('#ixInner');
+  inner.textContent = '';
+  for (const it of S.ix.items) {
+    if (!matchFilter(it.topic)) continue;
+    const row = document.createElement('div');
+    row.className = 'ix';
+    row.dataset.id = it.id;
+    if (S.ixSel.has(it.id)) row.classList.add('sel');
+    const tx = document.createElement('div');
+    tx.className = 'tx';
+    tx.innerHTML = it.text.split('\n').map((l) => renderLine(l, { date: null, links: S.ix.links })).join('<br>');
+    row.appendChild(tx);
+    if (it.topic) {
+      const tp = document.createElement('span');
+      tp.className = 'tp';
+      tp.textContent = it.topic.split('/').pop();
+      tp.title = `${it.topic}（クリックで絞り込む）`;
+      row.appendChild(tp);
     }
+    inner.appendChild(row);
+  }
+  if (!inner.children.length) {
+    const e = document.createElement('div');
+    e.className = 's'; e.style.padding = '8px';
+    e.textContent = S.ix.items.length ? 'このトピックの項目はない' : '下に書くと、ここに並ぶ';
+    inner.appendChild(e);
+  }
+  const tb = $('#topicBtn');
+  tb.textContent = filterLabel();
+  tb.classList.toggle('f', S.filter.kind !== 'all');
+  ixInput.dataset.ph = S.filter.kind === 'path' ? `${filterLabel().replace(/ › 未細分化$/, '')} に書く（/ でトピック）` : 'タイトル・要点・疑問（/ でトピック）';
+  if (scroll === 'bottom' || atBottom) ixList.scrollTop = ixList.scrollHeight; else ixList.scrollTop = prevTop;
+  syncTarget();
+}
+function flashItem(id) {
+  const row = $(`#ixInner .ix[data-id="${id}"]`);
+  if (!row) return;
+  row.scrollIntoView({ block: 'center' });
+  row.classList.add('flash');
+  setTimeout(() => row.classList.remove('flash'), 1200);
+}
+
+function renderIxChips() {
+  const box = $('#ixChips');
+  box.textContent = '';
+  S.draftRefs.forEach((r, i) => {
+    const c = document.createElement('span');
+    c.innerHTML = `<span class="lk" data-date="${r.date}" data-time="${r.time}">${esc(r.label)}</span><span class="x" title="外す">×</span>`;
+    $('.x', c).onclick = () => { S.draftRefs.splice(i, 1); renderIxChips(); };
+    $('.lk', c).onclick = () => goTo(r.date, r.time);
+    box.appendChild(c);
+  });
+  syncTarget();
+}
+
+// 項目: クリック＝追加先にする・Ctrl/Shift＝選ぶ・ダブルクリック＝編集
+$('#ixInner').addEventListener('click', (e) => {
+  const row = e.target.closest('.ix');
+  if (!row || row.querySelector('.ed')) return;
+  const id = row.dataset.id;
+  const lk = e.target.closest('.lk[data-time]');
+  if (lk && !e.ctrlKey && !e.shiftKey) { goTo(lk.dataset.date, lk.dataset.time); return; }
+  if (e.target.closest('.tp') && !e.ctrlKey && !e.shiftKey) {
+    const it = S.ix.items.find((x) => x.id === id);
+    setFilter({ kind: 'path', path: it.topic });
     return;
   }
-  const t = await call('tree');
-  const created = new Map(groups.map((g) => [g.file, g.created]));
-  const key = (n) => (S.sort.by === 'inserted' ? (S.insertedAt[n.file] || Date.parse(created.get(n.file)) || 0) : (Date.parse(created.get(n.file)) || 0));
-  t.sort((a, b) => (S.sort.dir === 'desc' ? key(b) - key(a) : key(a) - key(b)));
-  const sortLabel = `${S.sort.by === 'inserted' ? '入れた順' : '作った順'} ${S.sort.dir === 'desc' ? '↓' : '↑'}`;
-  body.innerHTML = `<div class="listtools"><button class="sb" title="並べ方">${S.sort.by === 'inserted' ? '入れた順' : '作った順'}</button><button class="sd" title="昇順／降順">${S.sort.dir === 'desc' ? '↓' : '↑'}</button><span class="sp"></span><button class="add" title="新しいグループ">＋</button></div><div class="tree"></div>`;
-  void sortLabel;
-  $('.sb', body).onclick = () => { S.sort.by = S.sort.by === 'inserted' ? 'created' : 'inserted'; saveUi(); renderPanel(); };
-  $('.sd', body).onclick = () => { S.sort.dir = S.sort.dir === 'desc' ? 'asc' : 'desc'; saveUi(); renderPanel(); };
-  $('.add', body).onclick = async () => {
-    const name = await promptBox('新しいグループの名前');
-    if (name) { await safe(() => call('createGroup', name)); renderPanel(); }
-  };
-  const box = $('.tree', body);
-  const walk = (nodes, depth, parent, pathKey) => {
-    for (const n of nodes) {
-      const k = `${pathKey}/${n.file}`;
-      const el = document.createElement('div');
-      el.className = 'node';
-      el.style.paddingLeft = `${8 + depth * 22}px`;
-      const open = S.expanded.has(k);
-      el.innerHTML = `<span class="tw">${n.children.length ? (open ? '▼' : '▶') : ''}</span><span>${esc(n.name)}</span><span class="cnt">${n.count || ''}</span>`;
-      el.dataset.file = n.file; el.dataset.key = k;
-      $('.tw', el).onclick = (e) => { e.stopPropagation(); if (!n.children.length) return; if (open) S.expanded.delete(k); else S.expanded.add(k); renderPanel(); };
-      el.onclick = () => openGroup(n.file);
-      el.oncontextmenu = (e) => { e.preventDefault(); treeMenu(e, n, parent); };
-      el.draggable = true;
-      el.ondragstart = (e) => { e.dataTransfer.setData('text/ylog-group', n.file); e.dataTransfer.effectAllowed = 'link'; };
-      el.ondragover = (e) => { if (e.dataTransfer.types.includes('text/ylog-group')) { e.preventDefault(); el.classList.add('drop'); } };
-      el.ondragleave = () => el.classList.remove('drop');
-      el.ondrop = async (e) => {
-        el.classList.remove('drop');
-        const child = e.dataTransfer.getData('text/ylog-group');
-        if (!child || child === n.file) return;
-        e.preventDefault(); e.stopPropagation();
-        const r = await safe(() => call('addChild', n.file, child));
-        if (r !== FAIL) { S.expanded.add(k); renderPanel(); }
-      };
-      if (S.flashFile === n.file) el.classList.add('flash');
-      box.appendChild(el);
-      if (open) walk(n.children, depth + 1, n.file, k);
-    }
-  };
-  walk(t, 0, null, '');
-  if (S.flashFile) {
-    const el = $(`.node.flash`, box);
-    if (el) el.scrollIntoView({ block: 'center' });
-    const f = S.flashFile; S.flashFile = null;
-    setTimeout(() => { $$('.node.flash').forEach((x) => { if (x.dataset.file === f) x.classList.remove('flash'); }); }, 1500);
+  const rows = $$('#ixInner .ix').map((x) => x.dataset.id);
+  if (e.shiftKey && S.ixAnchor) {
+    const a = rows.indexOf(S.ixAnchor); const b = rows.indexOf(id);
+    if (a >= 0 && b >= 0) { S.ixSel = new Set(rows.slice(Math.min(a, b), Math.max(a, b) + 1)); }
+  } else if (e.ctrlKey) {
+    if (S.ixSel.has(id)) S.ixSel.delete(id); else S.ixSel.add(id);
+    S.ixAnchor = id;
+  } else {
+    S.ixSel.clear(); S.ixAnchor = id;
+    setTarget(S.target === id ? null : id);
   }
-}
-
-function treeMenu(e, n, parent) {
+  $$('#ixInner .ix').forEach((x) => x.classList.toggle('sel', S.ixSel.has(x.dataset.id)));
+  if (S.ixSel.size && inEditable(document.activeElement)) document.activeElement.blur();   // / でトピックを付けられるように
+});
+$('#ixInner').addEventListener('dblclick', (e) => {
+  const row = e.target.closest('.ix');
+  if (row && !row.querySelector('.ed') && !e.target.closest('.lk, .tp')) editItem(row);
+});
+$('#ixInner').addEventListener('contextmenu', (e) => {
+  const row = e.target.closest('.ix');
+  if (!row) return;
+  e.preventDefault();
+  const id = row.dataset.id;
+  if (!S.ixSel.has(id)) { S.ixSel = new Set([id]); $$('#ixInner .ix').forEach((x) => x.classList.toggle('sel', S.ixSel.has(x.dataset.id))); }
+  const ids = [...S.ixSel];
+  const one = ids.length === 1;
   showMenu(e, [
-    ['下位グループを作る…', async () => {
-      const name = await promptBox(`「${n.name}」の下に作るグループの名前`);
-      if (name && (await safe(() => call('createChildGroup', n.file, name))) !== FAIL) { expandTo(n.file); renderPanel(); }
-    }],
-    ['親を足す…', async () => {
-      const r = await pickGroup({ title: `「${n.name}」の親にするグループ`, exclude: new Set([n.file]) });
-      if (r && (await safe(() => call('addChild', r.file, n.file))) !== FAIL) renderPanel();
-    }],
-    ['この親から外す', async () => { await safe(() => call('removeChild', parent, n.file)); renderPanel(); }, !parent],
-    ['名前を変える', async () => {
-      const name = await promptBox('新しい名前', n.name);
-      if (name && name !== n.name) { await safe(() => call('renameGroup', n.file, name)); renderPanel(); }
-    }],
+    ['追加先にする', () => setTarget(id), !one],
+    ['編集', () => editItem(row), !one],
+    [one ? 'トピックを付ける…' : `トピックを付ける…（${ids.length}件）`, () => openPicker(ids)],
+    ['トピックを外す', async () => { await safe(() => call('setTopic', ids, '')); S.ixSel.clear(); await refreshIndex(); }],
     ['削除', async () => {
-      const c = await call('countReferences', n.file);
-      const ok = await confirmBox(`「${n.name}」を削除する？${c ? `（ほかのグループの ${c} か所の行も消える）` : ''}`);
-      if (ok) { await safe(() => call('deleteGroup', n.file)); S.recent = S.recent.filter((f) => f !== n.file); saveUi(); renderPanel(); }
+      if (!(await confirmBox(one ? 'この項目を削除する？（日記の吹き出しは消えない）' : `${ids.length}件の項目を削除する？（日記の吹き出しは消えない）`))) return;
+      await safe(() => call('deleteItems', ids));
+      if (ids.includes(S.target)) S.target = null;
+      S.ixSel.clear();
+      await refreshIndex(); await refreshMarks();
     }],
   ]);
-}
+});
 
-// ある グループ を木の中で開いた状態にする（最初に見つかった場所）
-async function expandTo(file) {
-  const t = await call('tree');
-  const find = (nodes, pathKey, chain) => {
-    for (const n of nodes) {
-      const k = `${pathKey}/${n.file}`;
-      if (n.file === file) return chain;
-      const r = find(n.children, k, [...chain, k]);
-      if (r) return r;
+function editItem(row) {
+  const it = S.ix.items.find((x) => x.id === row.dataset.id);
+  if (!it) return;
+  S.editing++;
+  const ed = document.createElement('div');
+  ed.className = 'ed'; ed.contentEditable = 'true'; ed.spellcheck = false;
+  fillEditor(ed, it.text, null);
+  row.textContent = ''; row.appendChild(ed);
+  let done = false;
+  const finish = async (save) => {
+    if (done) return; done = true; S.editing--;
+    if (save) {
+      await resolveTypedIds(ed);
+      const text = serialize(ed, 'group').trim();
+      if (text && text !== it.text) await safe(() => call('editItem', it.id, text));
     }
-    return null;
+    await refreshIndex(); await refreshMarks();
+    if (!S.editing && S.pendingRefresh) { S.pendingRefresh = false; onFilesChanged([]); }
   };
-  const chain = find(t, '', []) || [];
-  for (const k of chain) S.expanded.add(k);
+  setupEditor(ed, { onEnter: () => finish(true), onEsc: () => finish(false) });
+  ed.addEventListener('blur', () => setTimeout(() => { if (!ed.contains(document.activeElement)) finish(true); }, 0));
+  ed.focus();
+  const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r);
 }
 
-async function openGroup(file) {
-  S.group = file; S.tab = 'groups'; S.lineSel.clear();
-  S.recent = [file, ...S.recent.filter((f) => f !== file)].slice(0, 30);
-  saveUi();
-  if (isNarrow()) { document.body.classList.add('panel-open'); }
-  else document.body.classList.remove('nopanel');
-  $('#tabRecent').classList.remove('on'); $('#tabGroups').classList.add('on');
-  await renderGroup({ focus: true });
-}
-async function backToList() {
-  const f = S.group;
-  S.group = null; S.lineSel.clear();
-  await expandTo(f);
-  S.flashFile = f;
-  renderPanel();
-}
-
-async function renderGroup({ focus, keepScroll } = {}) {
-  const v = await call('groupView', S.group);
-  if (!v) { S.group = null; return renderPanel(); }
-  S.gview = v;
-  const body = $('#panelBody');
-  const oldList = $('.glist', body);
-  const oldTop = oldList ? oldList.scrollTop : 0;
-  const oldAtBottom = oldList ? oldList.scrollHeight - oldList.scrollTop - oldList.clientHeight < 30 : true;
-  const keepInput = $('.gin', body) && S.group === body.dataset.group ? $('.gin', body) : null;
-  body.dataset.group = S.group;
-  body.innerHTML = `<div class="ghead"><button class="back" title="一覧へ">◀</button><b>${esc(v.name)}</b></div><div class="glist"><div class="inner"></div></div><div class="clipband" hidden></div>`;
-  $('.back', body).onclick = backToList;
-  const inner = $('.glist .inner', body);
-  v.lines.forEach((l, i) => {
-    if (l.kind === 'blank') return;
-    const el = document.createElement('div');
-    el.dataset.i = i;
-    if (l.kind === 'child') {
-      el.className = 'gl child' + (l.exists ? '' : ' missing');
-      el.innerHTML = `${FOLDER}<span>${esc(l.name)}</span>`;
-    } else {
-      el.className = 'gl';
-      const ids = l.refs.map((r) => {
-        const info = v.links[`${r.file}#${r.time}`];
-        return `<span class="lk${info && !info.exists ? ' bad' : ''}" data-date="${r.file.slice(0, 10)}" data-time="${r.time}">${esc(r.label)}</span>`;
-      }).join('');
-      el.innerHTML = `<div class="row"><span class="kw">${esc(l.keyword)}</span>${ids ? `<span class="ids">${ids}</span>` : ''}</div>`;
-    }
-    if (S.lineSel.has(i)) el.classList.add('sel');
-    inner.appendChild(el);
-  });
-  // 入力欄（中身は残す）
-  let gin = keepInput;
-  if (!gin) {
-    gin = document.createElement('div');
-    gin.className = 'ed f gin'; gin.contentEditable = 'true'; gin.spellcheck = false; gin.dataset.ph = 'キーワードと ID（; で探す）';
-    setupEditor(gin, { onEnter: () => addGroupLine(gin), onInput: () => semicolon(gin) });
-  }
-  body.appendChild(gin);
-  renderClipBand();
-  layoutLines();
-  const list = $('.glist', body);
-  if (keepScroll && !oldAtBottom) list.scrollTop = oldTop; else list.scrollTop = list.scrollHeight;
-  if (focus) { gin.focus(); }
-}
-
-// 1行に収まるか測って、収まらなければ2段
-function layoutLines() {
-  for (const el of $$('#panelBody .gl:not(.child)')) {
-    el.classList.remove('two');
-    const kw = $('.kw', el); const ids = $('.ids', el);
-    if (!kw || !ids || !kw.textContent) continue;
-    if (kw.scrollWidth > kw.clientWidth + 1) el.classList.add('two');
-  }
-}
-new ResizeObserver(() => { if (S.group) layoutLines(); }).observe($('#panel'));
-
-function renderClipBand() {
-  const band = $('#panelBody .clipband');
-  if (!band) return;
-  if (!S.lineClip) { band.hidden = true; return; }
-  band.hidden = false;
-  band.innerHTML = `<span>${S.lineClip.lines.length}行 ${S.lineClip.move ? '切り取り中' : 'コピー中'}</span><button title="取り消す">×</button>`;
-  $('button', band).onclick = () => { S.lineClip = null; renderClipBand(); };
-}
-
-async function addGroupLine(gin) {
-  // 打った ID の、秒のないもの: 複数あれば選ぶ
-  const walker = document.createTreeWalker(gin, NodeFilter.SHOW_TEXT);
+// 打った ID（`1/23:11:12` `1/23:11`）をリンクに。秒のないものが複数あれば選ぶ
+async function resolveTypedIds(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   const nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const tn of nodes) {
     const parts = tn.nodeValue.split(/(\s+)/);
@@ -953,15 +1119,7 @@ async function addGroupLine(gin) {
     }
     if (changed) tn.replaceWith(frag);
   }
-  const text = serialize(gin, 'group').replace(/\n/g, ' ').trim();
-  if (!text) return;
-  const r = await safe(() => call('addLine', S.group, text));
-  if (r === FAIL) return;
-  if (/\]\(\d{4}-\d{2}-\d{2}\.md#/.test(text)) markInserted(S.group);
-  gin.textContent = '';
-  await renderGroup({ focus: true });
 }
-
 function pickCandidate(cands) {
   return new Promise(async (res) => {
     const items = [];
@@ -973,8 +1131,38 @@ function pickCandidate(cands) {
   });
 }
 
-// `;` で探す
-function semicolon(gin) {
+// インデックスの入力欄
+setupEditor(ixInput, { onEnter: () => commitIx(), onInput: onIxInput });
+ixInput.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.keyCode === 229) return;
+  if ((e.key === '/' || e.key === '／') && !ixHasText()) { e.preventDefault(); openPicker(S.ixSel.size ? [...S.ixSel] : null); }
+});
+function onIxInput() {
+  if (ixHasText() && S.target) S.target = null;   // 書き始めたら、追加先は新しい項目
+  syncTarget();
+  semicolon(ixInput);
+}
+let committing = false;
+async function commitIx() {
+  if (committing) return;
+  committing = true;
+  try {
+    await resolveTypedIds(ixInput);
+    const text = serialize(ixInput, 'group').trim();
+    if (!text && !S.draftRefs.length) return;
+    const topic = S.filter.kind === 'path' ? S.filter.path : '';
+    const id = await safe(() => call('addItem', { text, topic, refs: S.draftRefs.map((r) => ({ date: r.date, time: r.time })) }));
+    if (id === FAIL) return;
+    ixInput.textContent = '';
+    S.draftRefs = []; S.target = null;
+    renderIxChips();
+    await refreshIndex({ scroll: 'bottom' });
+    await refreshMarks();
+  } finally { committing = false; }
+}
+
+// `;` で吹き出しを探して、ID を入れる
+function semicolon(el) {
   const sel = getSelection();
   if (!sel.rangeCount) return;
   const r = sel.getRangeAt(0);
@@ -986,36 +1174,30 @@ function semicolon(gin) {
   const nr = document.createRange(); nr.setStart(n, r.startOffset - 1); nr.collapse(true);
   sel.removeAllRanges(); sel.addRange(nr);
   const saved = nr.cloneRange();
-  quickFind().then(async (pick) => {
-    gin.focus();
+  quickFind().then((pick) => {
+    el.focus();
     const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(saved);
-    if (!pick) return;
-    if (pick.group) {
-      const ok = await safe(() => call('addChild', S.group, pick.group));
-      if (ok !== FAIL) await renderGroup({ focus: true });
-    } else insertChips(gin, [chipEl({ label: pick.label, date: pick.date, time: pick.time })]);
+    if (pick) insertChips(el, [chipEl({ label: pick.label, date: pick.date, time: pick.time })]);
   });
 }
 function quickFind() {
   return new Promise((res) => {
-    const { back, dlg, close } = dialog('<input type="text" placeholder="探す（グループ・吹き出し）"><div class="list"></div>');
+    const { back, dlg, close } = dialog('<input type="text" placeholder="吹き出しを探す"><div class="list"></div>');
     const q = $('input', dlg); const list = $('.list', dlg);
     let opts = []; let act = 0; let timer = null;
     const done = (v) => { close(); res(v); };
     back._cancel = () => done(null);
     const render = () => {
-      list.innerHTML = opts.map((o, i) => `<div class="opt${i === act ? ' act' : ''}" data-i="${i}">${o.group ? FOLDER + ' ' + esc(o.name) : `<span class="lk">${esc(o.label)}</span><span class="sub">${esc(o.sn)}</span>`}</div>`).join('');
+      list.innerHTML = opts.map((o, i) => `<div class="opt${i === act ? ' act' : ''}" data-i="${i}"><span class="lk">${esc(o.label)}</span><span class="sub">${esc(o.sn)}</span></div>`).join('');
       $$('.opt', list).forEach((el) => { el.onclick = () => done(opts[+el.dataset.i]); });
     };
     const run = async () => {
       const t = q.value.trim();
       if (!t) { opts = []; render(); return; }
-      const r = await call('search', t);
+      const r = await call('search', `in:text ${t}`);
       opts = [];
-      for (const g of r.groups) if (g.file !== S.group) opts.push({ group: g.file, name: g.name });
       for (const blk of r.blocks) for (const b of blk.blocks) if (blk.hits.includes(b.time)) {
-        const label = await call('idLabel', blk.date, b.time);
-        opts.push({ date: blk.date, time: b.time, label, sn: textSnippet(b.text) });
+        opts.push({ date: blk.date, time: b.time, label: b.id || await call('idLabel', blk.date, b.time), sn: textSnippet(b.text) });
         if (opts.length > 40) break;
       }
       act = 0; render();
@@ -1031,99 +1213,139 @@ function quickFind() {
   });
 }
 
-// グループの行: 押す・選ぶ
-$('#panelBody').addEventListener('click', (e) => {
-  if (!S.group) return;
-  const lk = e.target.closest('.lk[data-time]');
-  const el = e.target.closest('.gl');
-  if (!el || el.querySelector('.ed')) return;
-  const i = +el.dataset.i;
-  if (lk && !e.ctrlKey && !e.shiftKey) { goTo(lk.dataset.date, lk.dataset.time); return; }
-  if (el.classList.contains('child') && !e.ctrlKey && !e.shiftKey) { const l = S.gview.lines[i]; if (l.exists) openGroup(l.file); return; }
-  if (e.shiftKey && S.lineAnchor !== null) {
-    const [a, b] = [Math.min(S.lineAnchor, i), Math.max(S.lineAnchor, i)];
-    S.lineSel = new Set(); for (let k = a; k <= b; k++) if (S.gview.lines[k] && S.gview.lines[k].kind !== 'blank') S.lineSel.add(k);
-  } else if (e.ctrlKey) { if (S.lineSel.has(i)) S.lineSel.delete(i); else S.lineSel.add(i); S.lineAnchor = i; }
-  else { const only = S.lineSel.size === 1 && S.lineSel.has(i); S.lineSel = only ? new Set() : new Set([i]); S.lineAnchor = i; }
-  $$('#panelBody .gl').forEach((x) => x.classList.toggle('sel', S.lineSel.has(+x.dataset.i)));
-  if (S.lineSel.size) document.activeElement.blur();
-});
-$('#panelBody').addEventListener('contextmenu', (e) => {
-  if (!S.group) return;
-  const el = e.target.closest('.gl');
-  if (!el) return;
-  e.preventDefault();
-  const i = +el.dataset.i;
-  if (!S.lineSel.has(i)) { S.lineSel = new Set([i]); $$('#panelBody .gl').forEach((x) => x.classList.toggle('sel', S.lineSel.has(+x.dataset.i))); }
-  const idx = [...S.lineSel].sort((a, b) => a - b);
-  showMenu(e, [
-    ['編集', () => editLine(el, i), idx.length > 1],
-    ['移す…', () => moveLinesTo(idx, true)],
-    ['コピー…', () => moveLinesTo(idx, false)],
-    ['外す', async () => { await safe(() => call('removeLines', S.group, idx)); S.lineSel.clear(); renderGroup({ keepScroll: true }); }],
-  ]);
-});
+// ---------- トピックを選ぶ（パネル全体が切り替わる） ----------
 
-function editLine(el, i) {
-  const l = S.gview.lines[i];
-  let md;
-  if (l.kind === 'child') md = `[${l.name}](${l.file})`;
-  else md = [l.keyword, ...l.refs.map((r) => `[${r.label}](${r.file}#${r.time})`)].filter(Boolean).join(' ');
-  S.editing++;
-  const ed = document.createElement('div');
-  ed.className = 'ed'; ed.contentEditable = 'true'; ed.spellcheck = false;
-  fillEditor(ed, md, null);
-  el.textContent = ''; el.appendChild(ed);
-  let done = false;
-  const finish = async (save) => {
-    if (done) return; done = true; S.editing--;
-    if (save) {
-      const text = serialize(ed, 'group').replace(/\n/g, ' ').trim();
-      if (text && text !== md) await safe(() => call('editLine', S.group, i, text));
+const pq = $('#pq');
+$('#topicBtn').onclick = () => openPicker(S.ixSel.size ? [...S.ixSel] : null);
+$('#pClose').onclick = () => closePicker();
+
+async function openPicker(assign) {
+  S.picking = { assign: assign && assign.length ? assign : null, act: 0, rows: [] };
+  S.topics = await call('topics');
+  document.body.classList.add('picking');
+  $('#picker').hidden = false;
+  $('#pTitle').textContent = S.picking.assign ? `トピックを付ける（${S.picking.assign.length}件）` : 'トピック';
+  pq.value = '';
+  renderPicker();
+  pq.focus();
+}
+function closePicker() {
+  if (!S.picking) return;
+  S.picking = null;
+  document.body.classList.remove('picking');
+  $('#picker').hidden = true;
+  ixInput.focus();
+}
+function pickerRows() {
+  const q = normTopic(pq.value);
+  const ql = q.toLowerCase();
+  const rows = [];
+  const items = S.ix.items;
+  if (!q) {
+    if (S.picking.assign) rows.push({ kind: 'unset', name: 'トピックを外す', spec: true });
+    else {
+      rows.push({ kind: 'all', name: 'すべて', count: items.length, spec: true });
+      rows.push({ kind: 'none', name: 'トピック未設定', count: items.filter((i) => !i.topic).length, spec: true });
     }
-    renderGroup({ keepScroll: true });
-  };
-  setupEditor(ed, { onEnter: () => finish(true), onEsc: () => finish(false) });
-  ed.addEventListener('blur', () => setTimeout(() => { if (!ed.contains(document.activeElement)) finish(true); }, 0));
-  ed.focus();
-  const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r);
+    rows.push({ sep: true });
+  }
+  for (const t of S.topics) {
+    if (q && !t.path.toLowerCase().includes(ql)) continue;
+    const parts = t.path.split('/');
+    rows.push({ kind: 'path', path: t.path, name: q ? parts.join(' / ') : parts[parts.length - 1], depth: q ? 0 : parts.length - 1, count: t.count, direct: t.hasChildren ? t.direct : null });
+  }
+  if (q && !S.topics.some((t) => t.path === q)) rows.push({ kind: 'new', path: q, name: `＋ 新しいトピック「${q.split('/').join(' / ')}」` });
+  return rows;
 }
-
-async function moveLinesTo(idx, move) {
-  const r = await pickGroup({ title: move ? '移す先のグループ' : 'コピーする先のグループ' });
-  if (!r) return;
-  const from = S.group;
-  if (await safe(() => call('transferLines', from, idx, r.file, move)) === FAIL) return;
-  markInserted(r.file);
-  S.lineSel.clear();
-  toast(`「${r.name}」へ${move ? '移した' : 'コピーした'}`);
-  renderGroup({ keepScroll: true });
+function renderPicker() {
+  const P = S.picking;
+  P.rows = pickerRows();
+  const sel = P.rows.map((r, i) => (r.sep ? -1 : i)).filter((i) => i >= 0);
+  if (!sel.includes(P.act)) P.act = sel[0] ?? 0;
+  const list = $('#pList');
+  list.textContent = '';
+  const f = S.filter;
+  P.rows.forEach((r, i) => {
+    if (r.sep) { const s = document.createElement('div'); s.className = 'psep'; list.appendChild(s); return; }
+    const el = document.createElement('div');
+    el.className = 'po' + (i === P.act ? ' act' : '') + (r.spec ? ' spec' : '');
+    const cur = !P.assign && ((r.kind === f.kind && r.kind !== 'path') || (r.kind === 'path' && f.kind === 'path' && f.path === r.path && !f.direct));
+    if (cur) el.classList.add('cur');
+    el.style.paddingLeft = `${8 + (r.depth || 0) * 20}px`;
+    el.innerHTML = `<span class="nm">${esc(r.name)}</span>${r.direct !== null && r.direct !== undefined && !P.assign ? `<span class="dr${f.kind === 'path' && f.direct && f.path === r.path ? ' act' : ''}" title="下に分けていない項目だけ">未細分化 ${r.direct}</span>` : ''}${r.count !== undefined ? `<span class="c">${r.count}</span>` : ''}`;
+    el.onclick = (e) => choosePicker(r, !!e.target.closest('.dr'));
+    if (r.kind === 'path') el.oncontextmenu = (e) => { e.preventDefault(); topicMenu(e, r.path); };
+    list.appendChild(el);
+  });
+  const a = $('.po.act', list);
+  if (a) a.scrollIntoView({ block: 'nearest' });
 }
-
-async function clipLines(move) {
-  const idx = [...S.lineSel].sort((a, b) => a - b);
-  const lines = await call('getLines', S.group, idx);
-  S.lineClip = { move, from: S.group, idx, lines };
-  renderClipBand();
+pq.addEventListener('input', () => { if (S.picking) { S.picking.act = 0; renderPicker(); } });
+pq.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.keyCode === 229 || !S.picking) return;
+  const P = S.picking;
+  const sel = P.rows.map((r, i) => (r.sep ? -1 : i)).filter((i) => i >= 0);
+  const k = sel.indexOf(P.act);
+  if (e.key === 'ArrowDown') { e.preventDefault(); P.act = sel[Math.min(k + 1, sel.length - 1)]; renderPicker(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); P.act = sel[Math.max(k - 1, 0)]; renderPicker(); }
+  else if (e.key === 'Enter') { e.preventDefault(); if (P.rows[P.act]) choosePicker(P.rows[P.act], false); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePicker(); }
+});
+async function choosePicker(r, direct) {
+  const P = S.picking;
+  if (!P || !r) return;
+  if (P.assign) {
+    const topic = r.kind === 'unset' ? '' : r.path;
+    if (await safe(() => call('setTopic', P.assign, topic)) === FAIL) return;
+    toast(topic ? `「${topic}」にした` : 'トピックを外した');
+    S.ixSel.clear();
+    closePicker();
+    await refreshIndex();
+    return;
+  }
+  if (r.kind === 'all') S.filter = { kind: 'all' };
+  else if (r.kind === 'none') S.filter = { kind: 'none' };
+  else S.filter = { kind: 'path', path: r.path, direct: r.kind === 'path' && direct };
+  S.ixSel.clear();
+  closePicker();
+  renderIndex({ scroll: 'bottom' });
 }
-async function pasteLines() {
-  const c = S.lineClip;
-  if (!c || !S.group) return;
-  let r;
-  if (c.move) r = await safe(() => call('transferLines', c.from, c.idx, S.group, true));
-  else r = await safe(() => call('pasteLines', S.group, c.lines));
-  if (r === FAIL) return;
-  markInserted(S.group);
-  if (c.move) S.lineClip = null;
-  S.lineSel.clear();
-  renderGroup();
+function topicMenu(e, path) {
+  showMenu(e, [
+    ['名前を変える・移す…', async () => {
+      const to = normTopic(await promptBox('新しい名前（/ で階層。別の親の下へ移すときは、親から書く）', path) || '');
+      if (!to || to === path) return;
+      if (S.topics.some((t) => t.path === to) && !(await confirmBox(`「${to}」はもうある。一緒にする？`))) return;
+      if (await safe(() => call('renameTopic', path, to)) === FAIL) return;
+      if (S.filter.kind === 'path' && under(S.filter.path, path)) S.filter = { ...S.filter, path: to + S.filter.path.slice(path.length) };
+      await afterTopicChange();
+    }],
+    ['この下に作る…', async () => {
+      const name = normTopic(await promptBox(`「${path}」の下に作るトピック`) || '');
+      if (!name) return;
+      pq.value = `${path}/${name}`; S.picking.act = 0; renderPicker(); pq.focus();
+    }],
+    ['削除', async () => {
+      const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+      if (!(await confirmBox(`トピック「${path}」を削除する？ じかに付いている項目は${parent ? `「${parent}」` : '未設定'}へ、下のトピックは一つ上へ移る（項目は消えない）`))) return;
+      if (await safe(() => call('deleteTopic', path)) === FAIL) return;
+      if (S.filter.kind === 'path' && under(S.filter.path, path)) S.filter = { kind: 'all' };
+      await afterTopicChange();
+    }],
+  ]);
+}
+async function afterTopicChange() {
+  S.topics = await call('topics');
+  S.ix = await call('indexView');
+  renderIndex();
+  if (S.picking) renderPicker();
 }
 
 // ---------- 検索 ----------
 
 function openSearch() {
-  if ($('#dialogs .search')) { $('#dialogs .search input').focus(); return; }
-  const { back, dlg, close } = dialog('<input type="text" class="search"><div class="sug"></div><div class="list res"></div>', { wide: true });
+  if ($('#dialogs .search')) { $('#dialogs .search').focus(); return; }
+  const { back, dlg, close } = dialog('<input type="text" class="search" placeholder="探す（in:index in:text topic: date: &quot;…&quot; -除く）"><div class="sug"></div><div class="list res"></div>', { wide: true });
   const q = $('input', dlg); const res = $('.res', dlg); const sug = $('.sug', dlg);
   back._cancel = close;
   let timer = null;
@@ -1134,13 +1356,19 @@ function openSearch() {
     const r = await call('search', t);
     if (q.value !== t) return;
     res.textContent = '';
-    if (r.groups.length) {
-      res.insertAdjacentHTML('beforeend', '<div class="sec">グループ</div>');
-      for (const g of r.groups) {
+    if (r.items.length) {
+      res.insertAdjacentHTML('beforeend', '<div class="sec">インデックス</div>');
+      for (const it of r.items) {
         const d = document.createElement('div');
         d.className = 'gres';
-        d.innerHTML = `<div>${hl(g.name, r.words)}</div>${g.lines.length ? `<div class="sub">${g.lines.map((x) => hl(x, r.words)).join('　')}</div>` : ''}`;
-        d.onclick = () => { close(); openGroup(g.file); };
+        d.innerHTML = `<div>${hl(textSnippet(it.text, 80), r.words)}</div>${it.topic ? `<div class="sub">${hl(it.topic, r.words)}</div>` : ''}`;
+        d.onclick = () => {
+          close();
+          if (!matchFilter(it.topic)) S.filter = { kind: 'all' };
+          renderIndex();
+          if (isNarrow()) document.body.classList.add('panel-open'); else document.body.classList.remove('nopanel');
+          flashItem(it.id);
+        };
         res.appendChild(d);
       }
     }
@@ -1154,41 +1382,29 @@ function openSearch() {
         dh.onclick = () => { close(); goTo(blk.date, blk.hits[0]); };
         box.appendChild(dh);
         for (const b of blk.blocks) {
-          const ctx = { date: blk.date, links: blk.links, words: r.words, id: b.id, inSearch: true, onSaved: () => { if (S.date === blk.date) loadPage(S.date, { keep: true }); } };
+          const ctx = { date: blk.date, links: blk.links, words: r.words, id: b.id, inSearch: true, onSaved: () => loadStream({ keep: true }) };
           if (b.type === 'bubble') box.appendChild(bubbleEl(b, ctx));
           else if (b.type === 'small') box.appendChild(sepEl(b, ctx));
         }
         res.appendChild(box);
       }
     }
-    if (!r.groups.length && !r.blocks.length) res.innerHTML = '<div class="s">見つからない</div>';
+    if (!r.items.length && !r.blocks.length) res.innerHTML = '<div class="s">見つからない</div>';
   };
   const suggest = async () => {
     const m = q.value.match(/(\S*)$/);
     const w = m ? m[1] : '';
     let list = [];
-    if (/^in:/.test(w)) list = ['in:group', 'in:text'];
-    else if (/^group:/.test(w)) list = (await call('listGroups')).map((g) => `group:${g.name}`);
+    if (/^in:/.test(w)) list = ['in:index', 'in:text'];
+    else if (/^topic:/.test(w)) list = (await call('topics')).map((x) => `topic:${x.path}`);
     else if (/^date:/.test(w)) list = [...new Set(S.pages.map((p) => p.slice(0, 7)))].reverse().map((x) => `date:${x}`);
     list = list.filter((x) => x.startsWith(w) && x !== w).slice(0, 20);
     sug.innerHTML = list.map((x) => `<span>${esc(x)}</span>`).join('');
     $$('span', sug).forEach((s) => { s.onclick = () => { q.value = q.value.replace(/(\S*)$/, s.textContent + ' '); q.focus(); run(); }; });
   };
   q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 150); });
-  q.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); close(); } });
-  res.addEventListener('click', (e) => {
-    const t = e.target;
-    const bEl = bubbleFromEl(t);
-    if (!bEl || bEl.querySelector('.ed')) return;
-    if (t.closest('.t')) { copyId(bEl); return; }
-    const lk = t.closest('.lk, .q');
-    if (lk) { if (lk.dataset.time) { close(); goTo(lk.dataset.date, lk.dataset.time); } else if (lk.dataset.group) { close(); openGroup(lk.dataset.group); } return; }
-    if (t.matches('img.att')) { openViewer(fileUrl(t.dataset.file)); return; }
-    const fc = t.closest('.fc'); if (fc) { call('openFile', fc.dataset.file); return; }
-    if (e.ctrlKey) { addQuote(bEl._ctx.date, bEl._b.time); return; }
-    if (String(getSelection()).length) return;
-    startEdit(bEl);
-  });
+  q.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); close(); } });
+  res.addEventListener('click', (e) => onBubbleAreaClick(e, { inSearch: true }));
   q.focus();
 }
 
@@ -1196,19 +1412,28 @@ function openSearch() {
 
 function inEditable(el) { return el && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'); }
 
+// Esc: 小さいものから順に閉じる
+async function onEscape() {
+  if (!$('#viewer').hidden) { $('#viewer').hidden = true; return; }
+  if (!$('#menu').hidden) { $('#menu').hidden = true; return; }
+  const d = topDialog(); if (d) { d._cancel ? d._cancel() : d.remove(); return; }
+  if (!$('#cal').hidden) { $('#cal').hidden = true; return; }
+  if (S.picking) { closePicker(); return; }
+  if (S.multi) { setMulti(false); return; }
+  if (S.ixSel.size) { S.ixSel.clear(); $$('#ixInner .ix.sel').forEach((x) => x.classList.remove('sel')); return; }
+  if (S.thread) { await closeThread(); return; }
+  if (clearTarget()) return;
+  if (S.later) { await setLaterView(false); return; }
+  if (document.body.classList.contains('panel-open')) closePanelOverlay();
+}
+
 document.addEventListener('keydown', async (e) => {
   if (e.isComposing || e.keyCode === 229) return;
   const k = e.key.toLowerCase();
   const ae = document.activeElement;
-  if (e.key === 'Escape') {
-    if (!$('#viewer').hidden) { $('#viewer').hidden = true; return; }
-    if (!$('#menu').hidden) { $('#menu').hidden = true; return; }
-    const d = topDialog(); if (d) { d._cancel ? d._cancel() : d.remove(); return; }
-    if (!$('#cal').hidden) { $('#cal').hidden = true; return; }
-    if (S.multi) { setMulti(false); return; }
-    if (S.lineSel.size) { S.lineSel.clear(); $$('#panelBody .gl.sel').forEach((x) => x.classList.remove('sel')); return; }
-    if (document.body.classList.contains('panel-open')) { closePanelOverlay(); return; }
-    return;
+  if (e.key === 'Escape') { onEscape(); return; }
+  if ((e.key === '/' || e.key === '／') && !e.ctrlKey && !inEditable(ae) && !topDialog()) {
+    e.preventDefault(); openPicker(S.ixSel.size ? [...S.ixSel] : null); return;
   }
   if (!e.ctrlKey || e.altKey || e.metaKey) return;
   if (topDialog() && !['f'].includes(k)) return;
@@ -1218,12 +1443,6 @@ document.addEventListener('keydown', async (e) => {
   else if (k === 'p') { e.preventDefault(); togglePanel(); }
   else if (k === 'f') { e.preventDefault(); openSearch(); }
   else if (k === 'm') { e.preventDefault(); setMulti(!S.multi); }
-  else if (S.group && (k === 'x' || k === 'c') && S.lineSel.size && !inEditable(ae)) { e.preventDefault(); clipLines(k === 'x'); }
-  else if (S.group && k === 'v' && S.lineClip) {
-    const gin = $('#panelBody .gin');
-    const inGin = ae === gin;
-    if (!inEditable(ae) || (inGin && !gin.textContent.trim())) { e.preventDefault(); pasteLines(); }
-  }
 });
 
 // ---------- 外からの変更 ----------
@@ -1233,14 +1452,20 @@ async function onFilesChanged(list) {
   if (S.editing) { S.pendingRefresh = true; return; }
   clearTimeout(changeTimer);
   changeTimer = setTimeout(async () => {
-    await refreshPages();
+    const all = !list.length;
+    const pages = all || list.some((f) => /^\d{4}-\d{2}-\d{2}\.md$/.test(f));
     tipCache.clear();
-    if (S.date && (!list.length || list.includes(`${S.date}.md`) || list.some((f) => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)))) {
-      if (S.pages.includes(S.date)) await loadPage(S.date, { keep: true });
-      else await loadPage(S.pages[S.pages.length - 1]);
-    } else if (!S.date && S.pages.length) await loadPage(S.pages[S.pages.length - 1]);
-    else renderStream();
-    if (list.some((f) => /^\d{8}-\d{6}\.md$/.test(f)) || !list.length) await refreshPanel();
+    if (pages) {
+      await refreshPages();
+      if (S.date && !S.pages.includes(S.date)) S.date = S.pages[S.pages.length - 1] || null;
+      if (!S.date && S.pages.length) S.date = S.pages[S.pages.length - 1];
+      await loadStream({ keep: true });
+    }
+    if (all || list.includes('index.md')) { await refreshIndex(); if (S.picking) { S.topics = await call('topics'); renderPicker(); } }
+    if (all || list.includes('index.md') || list.includes('later.md')) {
+      await refreshMarks();
+      if (!pages && S.later && list.includes('later.md')) await loadStream({ keep: true });
+    }
   }, 100);
 }
 ylog.onChanged((list) => onFilesChanged(list));
@@ -1251,9 +1476,13 @@ ylog.onChanged((list) => onFilesChanged(list));
   S.dir = await call('dir');
   S.dirUrl = (await call('fileUrl', 'x')).replace(/\/x$/, '');
   const st = await call('settings');
-  S.recent = st.recent || []; if (st.sort) S.sort = st.sort; S.insertedAt = st.insertedAt || {};
+  S.autoCommit = !!st.indexAutoCommit;
   await refreshPages();
-  await loadPage(S.pages[S.pages.length - 1] || null);
-  await renderPanel();
+  S.date = S.pages[S.pages.length - 1] || null;
+  const m = await call('marks');
+  S.marks = { later: new Set(m.later), classified: m.classified };
+  await loadStream({ scroll: 'bottom' });
+  await refreshIndex({ scroll: 'bottom' });
   input.focus();
+  if (st.migrated) toast(`グループ ${st.migrated.groups}個を インデックスへ移した（${st.migrated.items}項目・元は old-groups/）`, 5000);
 })();

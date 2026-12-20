@@ -23,6 +23,7 @@ let win = null;
 let store = null;
 let settings = {};
 let watcher = null;
+let migrated = null;
 
 async function chooseDir() {
   if (process.env.YLOG_DIR) return path.resolve(process.env.YLOG_DIR);
@@ -58,9 +59,9 @@ function api(name, fn) {
 function setupIpc() {
   const s = () => store;
   for (const k of ['listPages', 'latestPage', 'pageView', 'appendBubble', 'addSeparator', 'editBubble', 'deleteBubble',
-    'deleteBlockAt', 'getBubble', 'idLabel', 'resolveId', 'linkFor', 'listGroups', 'groupView', 'createGroup', 'renameGroup',
-    'deleteGroup', 'countReferences', 'addChild', 'removeChild', 'createChildGroup', 'canAddChild', 'addLine', 'addBubbles',
-    'editLine', 'removeLines', 'getLines', 'transferLines', 'pasteLines', 'tree', 'search', 'linkInfo', 'today']) {
+    'deleteBlockAt', 'getBubble', 'idLabel', 'resolveId', 'linkFor', 'indexView', 'addItem', 'addRefs', 'editItem',
+    'deleteItems', 'setTopic', 'topics', 'renameTopic', 'deleteTopic', 'topicExists', 'setLater', 'clearLater', 'marks',
+    'laterView', 'threadView', 'search', 'linkInfo', 'today']) {
     api(k, (...a) => s()[k](...a));
   }
   api('saveAttachment', (o) => store.saveAttachment(o));
@@ -72,11 +73,8 @@ function setupIpc() {
   api('openFile', (f) => shell.openPath(path.join(store.dir, path.basename(f))));
   api('fileUrl', (f) => 'file://' + path.join(store.dir, path.basename(f)).split('/').map(encodeURIComponent).join('/'));
   api('dir', () => store.dir);
-  api('settings', () => ({ recent: settings.recent || [], sort: settings.sort || null, insertedAt: settings.insertedAt || {} }));
-  api('saveUi', (o) => {
-    for (const k of ['recent', 'sort', 'insertedAt']) if (o[k] !== undefined) settings[k] = o[k];
-    saveSettings(settings);
-  });
+  // indexAutoCommit: true にすると、← / + を押した時点で新しい項目を確定する（画面には出さない設定）
+  api('settings', () => ({ indexAutoCommit: !!settings.indexAutoCommit, migrated }));
   api('clipboardHasImage', () => !clipboard.readImage().isEmpty());
   api('pasteImage', () => {
     const img = clipboard.readImage();
@@ -91,6 +89,8 @@ async function createWindow() {
   if (!dir) { app.quit(); return; }
   fs.mkdirSync(dir, { recursive: true });
   store = createStore(dir);
+  // 旧グループがあれば、インデックスへ移す（元のファイルは old-groups/ に残る）
+  try { const r = store.migrateGroups(); if (r.groups) migrated = r; } catch (e) { console.error('移行できなかった:', e); }
   watch(dir);
   Menu.setApplicationMenu(null);
   win = new BrowserWindow({

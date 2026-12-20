@@ -199,99 +199,165 @@ test('グループ: 読み書きして元に戻る・行の形', () => {
   assert.deepStrictEqual(g.lines[4].refs, []);
 });
 
-test('グループ: 作る・同じ名前は作れない・行の追加・外す・移す・コピー', () => {
-  const { dir, now, st } = mk('2026-12-20T23:30:00+09:00');
+const INDEX = `---
+type: index
+---
+
+### 20261220-180000 · 思考法/疑問
+言語化と理解は同じか？  
+二行目 [1/23:12:40](2026-12-20.md#231240)
+
+### 20261220-180100
+IDだけの項目でもいい
+`;
+
+test('インデックス: 読み書きして元に戻る・見出しにトピック', () => {
+  const ix = S.parseIndex(INDEX);
+  assert.strictEqual(S.serializeIndex(ix), INDEX);
+  assert.strictEqual(ix.items.length, 2);
+  assert.strictEqual(ix.items[0].id, '20261220-180000');
+  assert.strictEqual(ix.items[0].topic, '思考法/疑問');
+  assert.strictEqual(ix.items[0].text, '言語化と理解は同じか？\n二行目 [1/23:12:40](2026-12-20.md#231240)');
+  assert.strictEqual(ix.items[1].topic, '');
+  assert.strictEqual(S.normTopic(' 思考法 // 疑問 /'), '思考法/疑問');
+  assert.strictEqual(S.normTopic('a · b'), 'a ・ b');
+});
+
+test('インデックス: 新規・追加・時系列は変わらない・ID は作った時刻', () => {
+  const { dir, now, st } = mk('2026-12-20T23:40:00+09:00');
   fs.writeFileSync(path.join(dir, '2026-12-20.md'), SAMPLE);
-  const a = st.createGroup('思考法');
-  assert.strictEqual(a, '20261220-233000.md');
-  assert.throws(() => st.createGroup('思考法'));
-  const b = st.createGroup('料理');
-  assert.strictEqual(b, '20261220-233001.md');
-  assert.ok(read(dir, a).includes('\n# 思考法\n'));
-  st.addLine(a, '好奇心の条件 [1/23:12:40](2026-12-20.md#231240)');
-  st.addLine(a, '距離 1/23:20:05 1/23:59');   // 打った ID: 1つに決まるものだけリンク
-  st.addLine(a, 'メモだけ');
-  st.addBubbles(a, '', [{ date: '2026-12-20', time: '233011' }]);
-  let g = st.readGroup(a);
-  assert.strictEqual(g.lines[1].keyword, '距離 1/23:59');
-  assert.deepStrictEqual(g.lines[1].refs.map((r) => r.time), ['232005']);
-  assert.ok(read(dir, a).includes('- 距離 1/23:59 [1/23:20:05](2026-12-20.md#232005)\n'));
-  assert.ok(read(dir, a).includes('- [1/23:30:11](2026-12-20.md#233011)\n'));
-  st.transferLines(a, [0, 2], b, true);
-  assert.deepStrictEqual(st.readGroup(a).lines.map((l) => l.keyword), ['距離 1/23:59', '']);
-  assert.deepStrictEqual(st.readGroup(b).lines.map((l) => l.keyword), ['好奇心の条件', 'メモだけ']);
-  st.transferLines(b, [0], a, false);
-  assert.strictEqual(st.readGroup(b).lines.length, 2);
-  assert.strictEqual(st.readGroup(a).lines[2].keyword, '好奇心の条件');
-  st.removeLines(a, [0]);
-  assert.strictEqual(st.readGroup(a).lines.length, 2);
-  st.editLine(b, 1, '書き換えたメモ');
-  assert.strictEqual(st.readGroup(b).lines[1].keyword, '書き換えたメモ');
-  assert.ok(st.getBubble('2026-12-20', '231240'));  // 元の吹き出しは消えない
-  now.add(10);
+  const a = st.addItem({ text: '好奇心の条件', refs: [{ date: '2026-12-20', time: '231240' }] });
+  assert.strictEqual(a, '20261220-234000');
+  const b = st.addItem({ text: 'IDなし', topic: '思考法' });
+  assert.strictEqual(b, '20261220-234001');     // 同じ秒は +1 秒
+  now.add(60);
+  const c = st.addItem({ refs: [{ date: '2026-12-20', time: '232005' }] });
+  assert.throws(() => st.addItem({ text: '  ' }));
+  st.addRefs(a, [{ date: '2026-12-20', time: '232005' }, { date: '2026-12-20', time: '231240' }]);
+  let ix = st.readIndex();
+  assert.strictEqual(ix.items[0].text, '好奇心の条件 [1/23:12:40](2026-12-20.md#231240) [1/23:20:05](2026-12-20.md#232005)');
+  assert.strictEqual(ix.items[2].text, '[1/23:20:05](2026-12-20.md#232005)');
+  st.setTopic([a, c], '思考法/好奇心');
+  st.editItem(b, '書き換えた');
+  ix = st.readIndex();
+  assert.deepStrictEqual(ix.items.map((i) => i.id), [a, b, c]);   // 分類しても順は変わらない
+  assert.deepStrictEqual(ix.items.map((i) => i.topic), ['思考法/好奇心', '思考法', '思考法/好奇心']);
+  assert.ok(read(dir, 'index.md').includes(`### ${a} · 思考法/好奇心\n好奇心の条件 [1/23:12:40]`));
+  // 分類済み: 項目から指されている吹き出し
+  assert.deepStrictEqual(st.classified(), { '2026-12-20#231240': 1, '2026-12-20#232005': 2 });
+  st.deleteItems([c]);
+  assert.deepStrictEqual(st.classified(), { '2026-12-20#231240': 1, '2026-12-20#232005': 1 });
+  assert.ok(st.getBubble('2026-12-20', '232005'));   // 吹き出しは消えない
 });
 
-test('下位グループ: 親が2つ・木の組み立て・ぐるぐる回る形を作らせない', () => {
-  const { now, st } = mk('2026-12-20T13:00:00+09:00');
-  const learn = st.createGroup('学習');
-  const think = st.createGroup('思考法');
-  const idea = st.createGroup('思想');
-  const cur = st.createChildGroup(think, '好奇心');
-  st.addChild(learn, think);
-  st.addChild(idea, think);
-  const t = st.tree();
-  assert.deepStrictEqual(t.map((x) => x.name), ['学習', '思想']);
-  assert.deepStrictEqual(t[0].children.map((x) => x.name), ['思考法']);
-  assert.deepStrictEqual(t[1].children[0].children.map((x) => x.name), ['好奇心']);
-  assert.throws(() => st.addChild(cur, learn));
-  assert.throws(() => st.addChild(think, think));
-  assert.throws(() => st.addChild(cur, think));
-  assert.strictEqual(st.canAddChild(learn, cur), true);
-  st.removeChild(idea, think);
-  assert.deepStrictEqual(st.tree().map((x) => x.name), ['学習', '思想']);
-  assert.strictEqual(st.tree()[1].children.length, 0);
-  now.add(1);
+test('トピック: 階層・数・じかに・名前順・名前変更・移動・統合・削除', () => {
+  const { st } = mk('2026-12-20T10:00:00+09:00');
+  const ids = [
+    st.addItem({ text: 'a', topic: '思考法' }),
+    st.addItem({ text: 'b', topic: '思考法/疑問' }),
+    st.addItem({ text: 'c', topic: '思考法/疑問/言語化' }),
+    st.addItem({ text: 'd', topic: '思考法/記憶/復習' }),
+    st.addItem({ text: 'e' }),
+    st.addItem({ text: 'f', topic: 'あいう' }),
+  ];
+  const t = st.topics();
+  assert.deepStrictEqual(t.map((x) => x.path), ['あいう', '思考法', '思考法/記憶', '思考法/記憶/復習', '思考法/疑問', '思考法/疑問/言語化']);
+  const g = (p) => t.find((x) => x.path === p);
+  assert.deepStrictEqual([g('思考法').count, g('思考法').direct, g('思考法').hasChildren], [4, 1, true]);
+  assert.deepStrictEqual([g('思考法/記憶').count, g('思考法/記憶').direct], [1, 0]);
+  // 名前変更（下もついてくる）
+  st.renameTopic('思考法/疑問', '思考法/問い');
+  assert.deepStrictEqual(st.readIndex().items.map((i) => i.topic), ['思考法', '思考法/問い', '思考法/問い/言語化', '思考法/記憶/復習', '', 'あいう']);
+  // 別の親へ移す
+  st.renameTopic('思考法/問い', 'あいう/問い');
+  assert.strictEqual(st.readIndex().items[2].topic, 'あいう/問い/言語化');
+  assert.throws(() => st.renameTopic('あいう', 'あいう/下'));
+  // 統合（同じ名前へ）
+  assert.strictEqual(st.topicExists('思考法/記憶'), true);
+  st.renameTopic('あいう/問い', '思考法/記憶');
+  assert.deepStrictEqual(st.readIndex().items.map((i) => i.topic), ['思考法', '思考法/記憶', '思考法/記憶/言語化', '思考法/記憶/復習', '', 'あいう']);
+  // 削除: その段だけ抜く
+  st.deleteTopic('思考法/記憶');
+  assert.deepStrictEqual(st.readIndex().items.map((i) => i.topic), ['思考法', '思考法', '思考法/言語化', '思考法/復習', '', 'あいう']);
+  st.deleteTopic('あいう');
+  assert.strictEqual(st.readIndex().items[5].topic, '');
+  st.setTopic([ids[0]], '');
+  assert.strictEqual(st.readIndex().items[0].topic, '');
+  assert.deepStrictEqual(st.readIndex().items.map((i) => i.id), ids);
 });
 
-test('下位グループ: 名前を変えると指している行も・削除すると指している行も消える', () => {
-  const { dir, st } = mk('2026-12-20T13:00:00+09:00');
-  const a = st.createGroup('親A');
-  const b = st.createGroup('親B');
-  const c = st.createGroup('子');
-  st.addChild(a, c); st.addChild(b, c);
-  st.renameGroup(c, '新しい子');
-  assert.ok(read(dir, a).includes(`- [新しい子](${c})`));
-  assert.ok(read(dir, c).includes('name: 新しい子') && read(dir, c).includes('# 新しい子'));
-  assert.strictEqual(st.countReferences(c), 2);
-  st.deleteGroup(c);
-  assert.ok(!fs.existsSync(path.join(dir, c)));
-  assert.strictEqual(st.readGroup(a).lines.length, 0);
-  assert.strictEqual(st.readGroup(b).lines.length, 0);
+test('あとで整理: 印・外す・全部外す・登録とは別', () => {
+  const { dir, st } = mk('2026-12-21T10:00:00+09:00');
+  fs.writeFileSync(path.join(dir, '2026-12-20.md'), SAMPLE);
+  const x = { date: '2026-12-20', time: '232005' };
+  const y = { date: '2026-12-20', time: '231112' };
+  st.setLater([x, y], true);
+  st.setLater([x], true);
+  assert.strictEqual(read(dir, 'later.md'), '---\ntype: later\n---\n\n- [1/23:11:12](2026-12-20.md#231112)\n- [1/23:20:05](2026-12-20.md#232005)\n');
+  assert.deepStrictEqual(st.laterView().map((s) => s.blocks.map((b) => b.time)), [['231112', '232005']]);
+  st.addItem({ text: '登録', refs: [x] });
+  assert.deepStrictEqual(st.marks().later, ['2026-12-20#231112', '2026-12-20#232005']);   // 登録しても印は残る
+  st.setLater([x], false);
+  assert.deepStrictEqual(st.marks().later, ['2026-12-20#231112']);
+  st.clearLater();
+  assert.deepStrictEqual(st.readLater(), []);
 });
 
-test('グループ: 入力で子のグループを指す行', () => {
-  const { st } = mk('2026-12-20T13:00:00+09:00');
-  const a = st.createGroup('A'); const b = st.createGroup('B');
-  st.addLine(a, `[B](${b})`);
-  assert.strictEqual(st.readGroup(a).lines[0].kind, 'child');
-  assert.throws(() => st.addLine(b, `[A](${a})`));
+test('連なり: 先頭のリンクだけを続きとみなす・日付をまたぐ・時系列', () => {
+  const { dir, st } = mk('2026-12-21T10:00:00+09:00');
+  fs.writeFileSync(path.join(dir, '2026-12-20.md'), SAMPLE);
+  fs.writeFileSync(path.join(dir, '2026-12-21.md'), `---
+timezone: +09:00
+---
+
+### 090000
+[1/23:15:02](2026-12-20.md#231502) 翌日の続き
+
+### 090100
+途中のリンク [1/23:11:12](2026-12-20.md#231112) は続きではない
+
+### 090200
+[2/09:00:00](#090000) さらに続き
+`);
+  const keys = (v) => v.map((s) => s.blocks.map((b) => `${s.date.slice(8)}#${b.time}`)).flat();
+  assert.deepStrictEqual(keys(st.threadView('2026-12-21', '090200')), ['20#231240', '20#231502', '21#090000', '21#090200']);
+  assert.deepStrictEqual(keys(st.threadView('2026-12-20', '231112')), ['20#231112']);
+  assert.deepStrictEqual(S.replyTargets('2026-12-21', '[a](#090000) [b](2026-12-20.md#231112) 本文 [c](#1)'), [{ date: '2026-12-21', time: '090000' }, { date: '2026-12-20', time: '231112' }]);
 });
 
-test('検索: グループを先に・本文はブロック・フィルター', () => {
+test('移行: グループ → インデックス（名前はトピック・子は 親/子）・元は old-groups へ', () => {
+  const { dir, st } = mk('2026-12-21T10:00:00+09:00');
+  fs.writeFileSync(path.join(dir, '2026-12-20.md'), SAMPLE);
+  fs.writeFileSync(path.join(dir, '20261220-130500.md'), GROUP);
+  fs.writeFileSync(path.join(dir, '20261221-090000.md'), '---\nname: 好奇心\ntype: group\ncreated: 2026-12-21T09:00:00+09:00\n---\n\n# 好奇心\n\n- 距離 [1/23:20:05](2026-12-20.md#232005)\n');
+  fs.writeFileSync(path.join(dir, '20261222-090000.md'), '---\nname: 空\ntype: group\ncreated: 2026-12-22T09:00:00+09:00\n---\n\n# 空\n');
+  const r = st.migrateGroups();
+  assert.deepStrictEqual(r, { groups: 3, items: 5 });
+  const ix = st.readIndex();
+  assert.deepStrictEqual(ix.items.map((i) => i.topic), ['思考法', '思考法', '思考法', '思考法', '思考法/好奇心']);
+  assert.strictEqual(ix.items[0].text, '好奇心の条件 [1/23:12:40](2026-12-20.md#231240) [3/09:10:03](2026-12-26.md#091003)');
+  assert.strictEqual(ix.items[3].text, 'あとで本と比べる');
+  assert.deepStrictEqual(ix.items.map((i) => i.id).slice(0, 2), ['20261220-130500', '20261220-130501']);
+  assert.ok(!fs.existsSync(path.join(dir, '20261220-130500.md')));
+  assert.strictEqual(read(dir, 'old-groups/20261220-130500.md'), GROUP);
+  assert.ok(fs.existsSync(path.join(dir, 'old-groups/20261222-090000.md')));
+  assert.deepStrictEqual(st.migrateGroups(), { groups: 0, items: 0 });   // 2回目は何もしない
+});
+
+test('検索: インデックスを先に・本文はブロック・フィルター', () => {
   const { dir, st } = mk('2026-12-26T10:00:00+09:00');
   fs.writeFileSync(path.join(dir, '2026-12-20.md'), SAMPLE);
   fs.writeFileSync(path.join(dir, '2026-12-26.md'), '---\ntimezone: +09:00\n---\n\n### 091003\n好奇心の続き\n');
-  const g = st.createGroup('好奇心');
-  st.addLine(g, '距離 [1/23:20:05](2026-12-20.md#232005)');
+  st.addItem({ text: '好奇心の距離', topic: '思考法/好奇心', refs: [{ date: '2026-12-20', time: '232005' }] });
   let r = st.search('好奇心');
-  assert.deepStrictEqual(r.groups.map((x) => x.name), ['好奇心']);
+  assert.deepStrictEqual(r.items.map((x) => x.text.slice(0, 6)), ['好奇心の距離']);
   assert.deepStrictEqual(r.blocks.map((b) => b.date), ['2026-12-26', '2026-12-20']);
   assert.strictEqual(r.blocks[1].blocks.length, 5);   // 大区切りまでのブロックごと
   assert.deepStrictEqual(r.blocks[1].hits, ['231112']);
   r = st.search('in:text 好奇心');
-  assert.strictEqual(r.groups.length, 0);
-  r = st.search('in:group 距離');
-  assert.strictEqual(r.groups.length, 1); assert.strictEqual(r.blocks.length, 0);
+  assert.strictEqual(r.items.length, 0);
+  r = st.search('in:index 距離');
+  assert.strictEqual(r.items.length, 1); assert.strictEqual(r.blocks.length, 0);
   r = st.search('好奇心 -続き');
   assert.deepStrictEqual(r.blocks.map((b) => b.date), ['2026-12-20']);
   r = st.search('date:2026-12-26 好奇心');
@@ -300,12 +366,10 @@ test('検索: グループを先に・本文はブロック・フィルター', 
   assert.deepStrictEqual(r.blocks.map((b) => b.date), ['2026-12-20']);
   r = st.search('"遠すぎる＝無関心"');
   assert.deepStrictEqual(r.blocks[0].hits, ['232005']);
-  r = st.search('group:好奇心 遠すぎ');
+  r = st.search('topic:思考法 遠すぎ');
   assert.deepStrictEqual(r.blocks.map((b) => b.hits), [['232005']]);
-  const child = st.createChildGroup(g, '子');
-  st.addLine(child, '話題 [1/23:30:11](2026-12-20.md#233011)');
-  r = st.search('group:好奇心 話題');
-  assert.deepStrictEqual(r.blocks.map((b) => b.hits), [['233011']]);
+  r = st.search('topic:料理 遠すぎ');
+  assert.deepStrictEqual(r.blocks, []);
   assert.deepStrictEqual(st.search('').blocks, []);
 });
 
