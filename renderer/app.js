@@ -271,10 +271,7 @@ function bubbleEl(b, ctx) {
   if (S.picked.has(key(ctx.date, b.time))) el.classList.add('sel');
   el._b = b; el._ctx = ctx;
   fillBubble(el, b, ctx);
-  const adds = document.createElement('span');
-  adds.className = 'adds';
-  adds.innerHTML = `<span class="ab" title="${t('入れて、あとで整理の印を外す（Ctrl+クリック: 印を残す）')}"><span class="i1">←</span><span class="i2">+</span></span>`;
-  row.append(adds, hb, el);
+  row.append(hb, el);
   return row;
 }
 function fillBubble(el, b, ctx) {
@@ -509,16 +506,15 @@ async function closeThread() {
 
 // ---------- 吹き出しの操作 ----------
 
-function glowAdd(abEl, on) {
-  const bb = $('.b', abEl.closest('.r'));
-  if (bb) bb.classList.toggle('glow', on);
-  const tgt = effectiveTarget();
-  if (tgt === 'new') ixInput.classList.toggle('glow', on);
-  else if (tgt) $$('#ixInner .ix').forEach((x) => x.classList.toggle('glow', on && tgt.includes(x.dataset.id)));
+// 左に書いているとき（か ✎ のとき）は、吹き出しに乗せると、入る先も一緒に光る
+function glowTarget(on) {
+  const tgt = on ? effectiveTarget() : null;
+  ixInput.classList.toggle('glow', tgt === 'new');
+  $$('#ixInner .ix').forEach((x) => x.classList.toggle('glow', Array.isArray(tgt) && tgt.includes(x.dataset.id)));
 }
 function flashAdded(bb) { bb.classList.add('added'); setTimeout(() => bb.classList.remove('added'), 900); }
-stream.addEventListener('mouseover', (e) => { const a = e.target.closest('.adds .ab'); if (a) glowAdd(a, true); });
-stream.addEventListener('mouseout', (e) => { const a = e.target.closest('.adds .ab'); if (a) glowAdd(a, false); });
+stream.addEventListener('mouseover', (e) => { if (e.target.closest('.b')) glowTarget(true); });
+stream.addEventListener('mouseout', (e) => { if (e.target.closest('.b')) glowTarget(false); });
 // Ctrl を押しているあいだ ← を + に
 const setCtrl = (on) => document.body.classList.toggle('ctrl', on);
 addEventListener('keydown', (e) => { if (e.key === 'Control' || e.key === 'Meta') setCtrl(true); }, true);
@@ -534,12 +530,6 @@ function onBubbleAreaClick(e, { inSearch } = {}) {
   if (sx && !inSearch) { deleteSep(sx.parentElement); return; }
   const hbEl = tg.closest('.hb');
   if (hbEl) { const b = $('.b', hbEl.parentElement); addQuote(b._ctx.date, b._b.time); return; }
-  const abEl = tg.closest('.ab');
-  if (abEl) {
-    const bb = $('.b', abEl.closest('.r'));
-    if (bb && bb._b) { glowAdd(abEl, false); addToTarget([{ date: bb._ctx.date, time: bb._b.time }], !(e.ctrlKey || e.metaKey)).then(() => flashAdded(bb)); }
-    return;
-  }
   const bEl = bubbleFromEl(tg);
   if (!bEl) return;
   if (bEl.querySelector('.ed')) return; // 編集中
@@ -549,6 +539,13 @@ function onBubbleAreaClick(e, { inSearch } = {}) {
   if (tg.closest('.thr')) { const q = tg.closest('.q'); if (inSearch) closeDialogs(); openThread(q.dataset.date, q.dataset.time); return; }
   if (tg.closest('.more')) { bEl.classList.remove('fold'); tg.closest('.more').remove(); return; }
   if (S.multi && !inSearch) { togglePick(date, time, bEl); return; }
+  // 左に書いているとき（か ✎ のとき）: クリックでそのまま入れる（印を外す）・Ctrl+クリックは印を残す
+  if (!inSearch && effectiveTarget() && !tg.closest('.st, .t')) {
+    e.preventDefault();
+    glowTarget(false);
+    addToTarget(ref, !(e.ctrlKey || e.metaKey)).then(() => flashAdded(bEl));
+    return;
+  }
   if (e.ctrlKey) { e.preventDefault(); addQuote(date, time); return; }
   if (tg.closest('.t')) { copyId(bEl); return; }
   const lk = tg.closest('.lk, .q');
@@ -1632,7 +1629,7 @@ const PRACTICE = [
     done: (c) => more(c, 'small') },
   { el: () => lastBubble(), text: 'あとで見返したい吹き出しに印を付けます。吹き出しにマウスを乗せて、右下の ☆ を押してください。',
     done: (c) => more(c, 'marks') },
-  { el: '#ixInput', text: '左はインデックスです。左下の欄に要点や疑問を一言書くと（Enter は押さずに）、右の吹き出しの左に ← が光って出ます。← を押すと、その吹き出しへのリンクごと項目になります（Ctrl+クリックなら「あとで整理」の印を残す）。あとから足すときは、項目に乗せて出る ✎ を押すと、その項目に ← で入れられます。項目をクリックすると、指している吹き出しへ飛びます。',
+  { el: '#ixInput', text: '左はインデックスです。左下の欄に要点や疑問を一言書いて（Enter は押さずに）、右の吹き出しをクリックしてください。その吹き出しへのリンクごと項目になります（Ctrl+クリックなら「あとで整理」の印を残す）。あとから足すときは、項目に乗せて出る ✎ を押してから吹き出しをクリックします。項目をクリックすると、指している吹き出しへ飛びます。',
     done: (c) => more(c, 'linked') },
   { el: () => $('#ixInner .ix'), text: '項目にトピック（分類）を付けます。項目に乗せて右上のタグの形を押し、名前を打って Enter（新しく作れます）。/ で階層にできます（例: 練習/はじめて）。',
     done: (c) => more(c, 'topics') },

@@ -116,22 +116,17 @@ body.multi .b{cursor:pointer}
 .ab,.st{font-size:13px;color:var(--dim);border:1px solid transparent;border-radius:5px;padding:0 6px;cursor:pointer;visibility:hidden}
 .ab{border-color:var(--line);background:var(--panel);font-size:14px;padding:0 8px}
 .ab:hover,.st:hover{color:var(--fg)}
-/* ← + は吹き出しの左の決まった列（選んだ項目か、左に書いている途中のときだけ） */
-.r{width:100%;max-width:calc(720px + 130px);align-self:flex-end}
-@media (min-width:1500px){.r{max-width:calc(900px + 130px)}}
-.adds{display:flex;visibility:hidden;gap:4px;margin-right:auto;flex:none}
-body.has-target .adds{visibility:visible}
-.adds .ab{visibility:inherit;min-width:44px;text-align:center;padding:2px 12px;font-size:17px;font-weight:bold;border-radius:8px;background:#203450;border-color:var(--link);color:#cfe0ff}
-.adds .ab:hover{background:var(--link);color:#10151c}
+.r{width:100%}
 .i2{display:none}
 body.ctrl .i1{display:none}
 body.ctrl .i2{display:inline}
-.b.glow{outline:2px solid var(--acc);background:#3d6650}
+/* 左に書いているとき（か ✎ のとき）は、乗せた吹き出しが光る＝クリックで入る */
+body.has-target:not(.multi) .b{cursor:pointer}
+body.has-target:not(.multi) .b:hover{outline:2px solid var(--acc);background:#3d6650}
 .ix.glow,.ix.sel.glow,#ixInput.glow{outline:2px solid var(--acc);box-shadow:none}
 .b.added{outline:2px solid var(--link)}
 body.picking .r:hover .st,.st.on{visibility:visible}
 .st.on{color:#e8c25a}
-body.multi .adds{visibility:hidden !important}
 body.multi .st:not(.on){visibility:hidden !important}
 .regn{font-size:12px;color:var(--link);margin-right:4px}
 body.cls .b.reg{background:#3f7056}
