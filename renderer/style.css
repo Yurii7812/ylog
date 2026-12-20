@@ -82,7 +82,8 @@ body.picking #ixHead,body.picking #ixList,body.picking #picker{flex:1;min-height
 #bar button{white-space:nowrap;font-size:15px;padding:4px 10px;min-height:34px}
 #bar button.tb{padding:4px 6px}
 #dateLabel{font-size:19px;cursor:pointer;border-bottom:1px dotted var(--dim);white-space:nowrap}
-#selband{display:flex;gap:8px;align-items:center;padding:4px 20px;border-bottom:1px solid var(--line);background:#1c2a22;font-size:15px}
+#sw{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
+#selband{position:absolute;top:0;left:0;right:0;z-index:6;display:flex;gap:8px;align-items:center;padding:4px 20px;border-bottom:1px solid var(--line);background:#1c2a22ee;font-size:15px}
 #selband[hidden]{display:none}
 #band{display:flex;gap:8px;align-items:center;padding:4px 20px;border-bottom:1px solid var(--line);background:#1c2430;font-size:15px}
 #band[hidden]{display:none}
@@ -96,7 +97,7 @@ body.picking #ixHead,body.picking #ixList,body.picking #picker{flex:1;min-height
   border-radius:6px;color:var(--dim);font-size:15px;background:var(--panel);cursor:pointer;visibility:hidden;flex:none}
 .r:hover .hb{visibility:visible}
 .hb:hover{color:var(--fg);border-color:var(--dim)}
-body.multi .hb{display:none}
+body.multi .hb{visibility:hidden !important}
 .b{cursor:default;background:var(--bubble);border-radius:14px 14px 4px 14px;padding:7px 13px;max-width:720px;font-size:19px;line-height:1.6;
   overflow-wrap:anywhere;min-width:60px}
 @media (min-width:1500px){.b{max-width:900px}}
@@ -112,8 +113,8 @@ body.multi .b{cursor:pointer}
 /* ← + は吹き出しの左の決まった列（選んだ項目か、左に書いている途中のときだけ） */
 .r{width:100%;max-width:calc(720px + 130px);align-self:flex-end}
 @media (min-width:1500px){.r{max-width:calc(900px + 130px)}}
-.adds{display:none;gap:4px;margin-right:auto;flex:none}
-body.has-target .adds{display:flex}
+.adds{display:flex;visibility:hidden;gap:4px;margin-right:auto;flex:none}
+body.has-target .adds{visibility:visible}
 .adds .ab{visibility:visible;min-width:44px;text-align:center;padding:2px 12px;font-size:17px;font-weight:bold;border-radius:8px;background:#203450;border-color:var(--link);color:#cfe0ff}
 .adds .ab:hover{background:var(--link);color:#10151c}
 .i2{display:none}
@@ -122,12 +123,10 @@ body.ctrl .i2{display:inline}
 .b.glow{outline:2px solid var(--acc);background:#3d6650}
 .ix.glow,.ix.sel.glow,#ixInput.glow{outline:2px solid var(--acc);box-shadow:none}
 .b.added{outline:2px solid var(--link)}
-#ixHint{font-size:13px;color:var(--dim);min-height:0}
-#ixHint:empty{display:none}
-body.picking #ixHint{display:none}
-.r:hover .st,.st.on{visibility:visible}
+body.picking .r:hover .st,.st.on{visibility:visible}
 .st.on{color:#e8c25a}
-body.multi .ab,body.multi .st:not(.on){display:none}
+body.multi .adds{visibility:hidden !important}
+body.multi .st:not(.on){visibility:hidden !important}
 .regn{font-size:12px;color:var(--link);margin-right:4px}
 body.cls .b.reg{background:#3f7056}
 body.cls .b:not(.reg){opacity:.75}

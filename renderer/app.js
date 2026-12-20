@@ -958,8 +958,6 @@ function effectiveTarget() {
 function syncTarget() {
   const tgt = effectiveTarget();
   document.body.classList.toggle('has-target', !!tgt);
-  $('#ixHint').textContent = tgt === 'new' ? t('← で、いま書いている項目を作って入れる（Ctrl+クリックで印を残す）')
-    : tgt ? t('← で、選んだ {n}個の項目に入れる（Ctrl+クリックで印を残す）', { n: tgt.length }) : '';
   $$('#ixInner .ix').forEach((x) => x.classList.toggle('sel', S.ixSel.has(x.dataset.id)));
   if (S.multi) updateSelBand();
 }
