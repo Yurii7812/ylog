@@ -24,7 +24,7 @@ const S = {
   ix: { items: [], links: {} }, filter: { kind: 'all' },
   target: null, draftRefs: [], ixSel: new Set(), ixAnchor: null,
   picking: null, topics: [],
-  autoCommit: false, editing: 0, pendingRefresh: false,
+  autoCommit: true, editing: 0, pendingRefresh: false,
 };
 
 // ---------- 小物 ----------
@@ -564,7 +564,7 @@ async function addToTarget(refs, left) {
   const marked = refs.filter((r) => S.marks.later.has(key(r.date, r.time)));
   if (left && marked.length) await safe(() => call('setLater', marked, false));
   if (tgt === 'new') {
-    if (S.autoCommit) await commitIx();
+    if (S.autoCommit) { await commitIx({ select: true }); toast(`項目を作った（続けて ← / + で同じ項目に入る）${left && marked.length ? '・印を外した' : ''}`); }
     else toast(`新しい項目に入れた（Enter で確定）${left && marked.length ? '・印を外した' : ''}`);
   } else {
     await refreshIndex();
@@ -1143,7 +1143,8 @@ function onIxInput() {
   semicolon(ixInput);
 }
 let committing = false;
-async function commitIx() {
+// select: 確定した項目を、そのまま追加先にする（続けて ← / + で入れられる）
+async function commitIx({ select = false } = {}) {
   if (committing) return;
   committing = true;
   try {
@@ -1154,7 +1155,7 @@ async function commitIx() {
     const id = await safe(() => call('addItem', { text, topic, refs: S.draftRefs.map((r) => ({ date: r.date, time: r.time })) }));
     if (id === FAIL) return;
     ixInput.textContent = '';
-    S.draftRefs = []; S.target = null;
+    S.draftRefs = []; S.target = select ? id : null;
     renderIxChips();
     await refreshIndex({ scroll: 'bottom' });
     await refreshMarks();
@@ -1476,7 +1477,7 @@ ylog.onChanged((list) => onFilesChanged(list));
   S.dir = await call('dir');
   S.dirUrl = (await call('fileUrl', 'x')).replace(/\/x$/, '');
   const st = await call('settings');
-  S.autoCommit = !!st.indexAutoCommit;
+  S.autoCommit = st.indexAutoCommit !== false;
   await refreshPages();
   S.date = S.pages[S.pages.length - 1] || null;
   const m = await call('marks');

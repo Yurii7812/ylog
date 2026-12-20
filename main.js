@@ -73,8 +73,8 @@ function setupIpc() {
   api('openFile', (f) => shell.openPath(path.join(store.dir, path.basename(f))));
   api('fileUrl', (f) => 'file://' + path.join(store.dir, path.basename(f)).split('/').map(encodeURIComponent).join('/'));
   api('dir', () => store.dir);
-  // indexAutoCommit: true にすると、← / + を押した時点で新しい項目を確定する（画面には出さない設定）
-  api('settings', () => ({ indexAutoCommit: !!settings.indexAutoCommit, migrated }));
+  // indexAutoCommit: ← / + を押した時点で新しい項目を確定する（既定）。false で Enter を待つ（画面には出さない設定）
+  api('settings', () => ({ indexAutoCommit: settings.indexAutoCommit !== false, migrated }));
   api('clipboardHasImage', () => !clipboard.readImage().isEmpty());
   api('pasteImage', () => {
     const img = clipboard.readImage();
