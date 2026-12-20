@@ -303,10 +303,15 @@ function decorateAll() { $$('#stream .b, #dialogs .b').forEach((el) => { if (el.
 
 function sepEl(b, ctx) {
   const d = document.createElement('div');
-  d.className = b.type === 'big' ? 'big' : 'sm';
-  d.title = b.type === 'big' ? '---' : '-';
+  d.className = `sep ${b.type === 'big' ? 'big' : 'sm'}`;
+  d.title = b.type === 'big' ? '区切り（---）' : '小区切り（-）';
   d.dataset.index = b.index; d.dataset.type = b.type; d.dataset.date = ctx.date;
+  d.innerHTML = '<span class="ln"></span><span class="x" title="この区切りを消す">×</span>';
   return d;
+}
+async function deleteSep(sep) {
+  if (await safe(() => call('deleteBlockAt', sep.dataset.date, +sep.dataset.index, sep.dataset.type)) === FAIL) return;
+  await loadStream({ keep: true });
 }
 
 // ---------- ジャーナルの表示 ----------
@@ -499,6 +504,8 @@ function bubbleFromEl(el) { const b = el.closest('.b'); return b && b._b ? b : n
 stream.addEventListener('click', (e) => onBubbleAreaClick(e));
 function onBubbleAreaClick(e, { inSearch } = {}) {
   const t = e.target;
+  const sx = t.closest('.sep .x');
+  if (sx && !inSearch) { deleteSep(sx.parentElement); return; }
   const hbEl = t.closest('.hb');
   if (hbEl) { const b = $('.b', hbEl.parentElement); addQuote(b._ctx.date, b._b.time); return; }
   const bEl = bubbleFromEl(t);
@@ -619,13 +626,10 @@ async function deleteBubbles(items) {
 }
 
 stream.addEventListener('contextmenu', (e) => {
-  const sep = e.target.closest('.big, .sm');
+  const sep = e.target.closest('.sep');
   if (sep) {
     e.preventDefault();
-    showMenu(e, [['削除', async () => {
-      await safe(() => call('deleteBlockAt', sep.dataset.date, +sep.dataset.index, sep.dataset.type));
-      await loadStream({ keep: true });
-    }]]);
+    showMenu(e, [['この区切りを消す', () => deleteSep(sep)]]);
     return;
   }
   const bEl = bubbleFromEl(e.target);

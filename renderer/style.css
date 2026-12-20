@@ -126,9 +126,18 @@ body.cls .b:not(.reg){opacity:.75}
 .b img.att{display:block;max-width:320px;max-height:320px;border-radius:6px;margin:4px 0;cursor:zoom-in}
 .fc{display:inline-block;border:1px solid #4b6f5a;border-radius:6px;padding:0 8px;font-size:15px;cursor:pointer;margin:2px 0}
 .fc:hover{border-color:var(--fg)}
-.big{border-top:1px solid #4a5058;margin:18px 0 10px;padding:3px 0}
-.sm{border-top:1px dotted #5a6068;width:160px;margin:2px 0 2px auto;padding:2px 0}
-.big,.sm{background-clip:content-box}
+/* 区切り: 大は太い二重線（幅いっぱい）、小は右寄せの破線。乗せると × で消せる */
+.sep{display:flex;align-items:center;gap:8px;padding:5px 0;user-select:none}
+.sep .ln{flex:1}
+.sep.big{margin:16px 0 8px}
+.sep.big .ln{border-top:5px double #7d858f}
+.sep.sm{margin:2px 0}
+.sep.sm .ln{flex:none;width:260px;margin-left:auto;border-top:2px dashed #6f7781}
+.sep .x{flex:none;width:22px;text-align:center;color:var(--dim);cursor:pointer;visibility:hidden;font-size:15px;line-height:1}
+.sep:hover .x{visibility:visible}
+.sep .x:hover{color:var(--fg)}
+.sep:hover .ln{border-color:#a3aab3}
+.res .sep .x{display:none}
 mark{background:#6b5a1e;color:var(--fg);border-radius:2px}
 
 /* 入力 */
