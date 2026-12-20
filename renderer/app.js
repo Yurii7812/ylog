@@ -271,7 +271,7 @@ function bubbleEl(b, ctx) {
   fillBubble(el, b, ctx);
   const adds = document.createElement('span');
   adds.className = 'adds';
-  adds.innerHTML = `<span class="ab" data-a="left" title="${t('選んだ項目に入れて、印を外す')}">←</span><span class="ab" data-a="plus" title="${t('選んだ項目に入れる（印は残す）')}">+</span>`;
+  adds.innerHTML = `<span class="ab" title="${t('入れて、あとで整理の印を外す（Ctrl+クリック: 印を残す）')}"><span class="i1">←</span><span class="i2">+</span></span>`;
   row.append(adds, hb, el);
   return row;
 }
@@ -504,6 +504,22 @@ async function closeThread() {
 
 // ---------- 吹き出しの操作 ----------
 
+function glowAdd(abEl, on) {
+  const bb = $('.b', abEl.closest('.r'));
+  if (bb) bb.classList.toggle('glow', on);
+  const tgt = effectiveTarget();
+  if (tgt === 'new') ixInput.classList.toggle('glow', on);
+  else if (tgt) $$('#ixInner .ix').forEach((x) => x.classList.toggle('glow', on && tgt.includes(x.dataset.id)));
+}
+function flashBubble(bb) { bb.classList.add('added'); setTimeout(() => bb.classList.remove('added'), 900); }
+stream.addEventListener('mouseover', (e) => { const a = e.target.closest('.adds .ab'); if (a) glowAdd(a, true); });
+stream.addEventListener('mouseout', (e) => { const a = e.target.closest('.adds .ab'); if (a) glowAdd(a, false); });
+// Ctrl を押しているあいだ ← を + に
+const setCtrl = (on) => document.body.classList.toggle('ctrl', on);
+addEventListener('keydown', (e) => { if (e.key === 'Control' || e.key === 'Meta') setCtrl(true); }, true);
+addEventListener('keyup', (e) => { if (e.key === 'Control' || e.key === 'Meta') setCtrl(false); }, true);
+addEventListener('blur', () => setCtrl(false));
+addEventListener('mousemove', (e) => { if (document.body.classList.contains('ctrl') !== (e.ctrlKey || e.metaKey)) setCtrl(e.ctrlKey || e.metaKey); });
 function bubbleFromEl(el) { const b = el.closest('.b'); return b && b._b ? b : null; }
 
 stream.addEventListener('click', (e) => onBubbleAreaClick(e));
@@ -516,7 +532,7 @@ function onBubbleAreaClick(e, { inSearch } = {}) {
   const abEl = tg.closest('.ab');
   if (abEl) {
     const bb = $('.b', abEl.closest('.r'));
-    if (bb && bb._b) addToTarget([{ date: bb._ctx.date, time: bb._b.time }], abEl.dataset.a === 'left');
+    if (bb && bb._b) { glowAdd(abEl, false); addToTarget([{ date: bb._ctx.date, time: bb._b.time }], !(e.ctrlKey || e.metaKey)).then(() => flashBubble(bb)); }
     return;
   }
   const bEl = bubbleFromEl(tg);
@@ -679,11 +695,10 @@ function togglePick(date, time, bEl) {
 function updateSelBand() {
   $('#selCount').textContent = t('{n}個 選択中', { n: S.picked.size });
   const noTarget = !effectiveTarget();
-  $('#selLeft').disabled = $('#selPlus').disabled = noTarget || !S.picked.size;
+  $('#selLeft').disabled = noTarget || !S.picked.size;
 }
 const pickedList = () => [...S.picked.values()].sort((a, b) => (key(a.date, a.time) < key(b.date, b.time) ? -1 : 1));
-$('#selLeft').onclick = async () => { if (S.picked.size) { await addToTarget(pickedList(), true); setMulti(false); } };
-$('#selPlus').onclick = async () => { if (S.picked.size) { await addToTarget(pickedList(), false); setMulti(false); } };
+$('#selLeft').onclick = async (e) => { if (S.picked.size) { await addToTarget(pickedList(), !(e.ctrlKey || e.metaKey)); setMulti(false); } };
 $('#selMark').onclick = async () => { if (S.picked.size) { await toggleLater(pickedList()); setMulti(false); } };
 $('#selQuote').onclick = () => { pickedList().forEach((x) => addQuote(x.date, x.time)); setMulti(false); };
 $('#selDelete').onclick = async () => { if (S.picked.size) { await deleteBubbles(pickedList()); setMulti(false); } };
@@ -941,7 +956,10 @@ function effectiveTarget() {
   return ids.length ? ids : null;
 }
 function syncTarget() {
-  document.body.classList.toggle('has-target', !!effectiveTarget());
+  const tgt = effectiveTarget();
+  document.body.classList.toggle('has-target', !!tgt);
+  $('#ixHint').textContent = tgt === 'new' ? t('← で、いま書いている項目を作って入れる（Ctrl+クリックで印を残す）')
+    : tgt ? t('← で、選んだ {n}個の項目に入れる（Ctrl+クリックで印を残す）', { n: tgt.length }) : '';
   $$('#ixInner .ix').forEach((x) => x.classList.toggle('sel', S.ixSel.has(x.dataset.id)));
   if (S.multi) updateSelBand();
 }
@@ -1575,7 +1593,7 @@ const PRACTICE = [
     done: (c) => more(c, 'small') },
   { el: () => lastBubble(), text: 'あとで見返したい吹き出しに印を付けます。吹き出しにマウスを乗せて、右下の ☆ を押してください。',
     done: (c) => more(c, 'marks') },
-  { el: '#ixInput', text: '左はインデックスです。左下の欄に要点や疑問を一言書くと（Enter は押さずに）、右の吹き出しの左に ← と + が出ます。← を押すと、その吹き出しへのリンクごと項目になります。左の項目をクリックで選んでも（そのまま複数選べる）、同じように ← + で入れられます。',
+  { el: '#ixInput', text: '左はインデックスです。左下の欄に要点や疑問を一言書くと（Enter は押さずに）、右の吹き出しの左に ← が光って出ます。← を押すと、その吹き出しへのリンクごと項目になります（Ctrl+クリックなら「あとで整理」の印を残す）。左の項目をクリックで選んでも（そのまま複数選べる）、同じように ← で入れられます。',
     done: (c) => more(c, 'linked') },
   { el: () => $('#ixInner .ix'), text: '項目にトピック（分類）を付けます。項目に乗せて右上のタグの形を押し、名前を打って Enter（新しく作れます）。/ で階層にできます（例: 練習/はじめて）。',
     done: (c) => more(c, 'topics') },

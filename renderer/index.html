@@ -17,6 +17,7 @@
     <div id="ixList"><div class="inner" id="ixInner"></div></div>
     <div id="ixChips"></div>
     <div id="ixInput" class="ed f" contenteditable="true" data-ph="タイトル・要点・疑問（/ でトピック）" spellcheck="false"></div>
+    <div id="ixHint"></div>
     <div id="picker" hidden>
       <div class="phead"><b id="pTitle">トピック</b><span class="sp"></span><button class="tb" id="pClose" title="Esc">×</button></div>
       <input type="text" id="pq" placeholder="探す・新しく作る（↑↓ Enter）" spellcheck="false">
@@ -54,8 +55,7 @@
     </div>
     <div id="selband" hidden>
       <span id="selCount"></span>
-      <button class="tb" id="selLeft" title="追加先に入れて、印を外す">← 入れる</button>
-      <button class="tb" id="selPlus" title="追加先に入れる（印は残す）">+ 入れる</button>
+      <button class="tb" id="selLeft" title="入れて、あとで整理の印を外す（Ctrl+クリック: 印を残す）"><span class="i1">←</span><span class="i2">+</span> 入れる</button>
       <button class="tb" id="selMark">☆ 印</button>
       <button class="tb" id="selQuote">引用</button>
       <button class="tb" id="selDelete">削除</button>
