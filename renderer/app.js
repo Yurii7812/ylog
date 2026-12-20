@@ -13,6 +13,7 @@ const GROUP_RE = /^\d{8}-\d{6}\.md$/;
 const isImg = (f) => /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(f);
 const hm = (t) => `${t.slice(0, 2)}:${t.slice(2, 4)}`;
 const key = (date, time) => `${date}#${time}`;
+const PEN_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
 // タグの形（トピックを付けるボタン）
 const TAG_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>';
 
@@ -24,6 +25,7 @@ const S = {
   multi: false, picked: new Map(), // key → {date,time}
   marks: { later: new Set(), classified: {} },
   ix: { items: [], links: {} }, filter: { kind: 'all' },
+  addTo: null, topicView: false, jump: {},
   draftRefs: [], ixSel: new Set(), ixAnchor: null,
   picking: null, topics: [],
   autoCommit: true, editing: 0, pendingRefresh: false,
@@ -353,6 +355,7 @@ async function loadStream({ scroll = 'bottom', keep = false, anchor = null } = {
     let sections = [];
     if (S.thread) sections = await call('threadView', S.thread.date, S.thread.time);
     else if (S.later) sections = await call('laterView');
+    else if (S.topicView) sections = await call('refsView', S.ix.items.filter((i) => matchFilter(i.topic)).flatMap(itemRefs));
     else if (S.mode === 'all') {
       for (const d of S.pages.slice(-S.allCount)) { const v = await call('pageView', d); if (v) sections.push(v); }
     } else if (S.date) { const v = await call('pageView', S.date); if (v) sections.push(v); }
@@ -414,7 +417,7 @@ function renderStream() {
 }
 
 function updateBar() {
-  const special = S.later || !!S.thread;
+  const special = S.later || !!S.thread || S.topicView;
   $('#dayNav').hidden = special;
   $('#prev').hidden = $('#next').hidden = S.mode === 'all';
   const i = S.pages.indexOf(S.date);
@@ -432,6 +435,7 @@ function updateBar() {
     const c = $$('#streamInner .r[data-time]').length;
     $('#bandText').textContent = t('連なり（{c}件・日付をまたいで時系列）', { c });
   } else if (S.later) $('#bandText').textContent = t('あとで整理（{n}件）', { n });
+  else if (S.topicView) $('#bandText').textContent = t('「{x}」の吹き出しだけ（{c}件）', { x: filterLabel(), c: $$('#streamInner .b').length });
   $('#unmarkAll').hidden = !S.later || !!S.thread || !n;
   updateDateLabel();
 }
@@ -469,7 +473,8 @@ function flashBubble(date, time) {
 async function goTo(date, time) {
   await refreshPages();
   if (!S.pages.includes(date)) { toast(t('見つからない')); return; }
-  if (S.later || S.thread) { S.later = false; S.thread = null; }
+  if (S.topicView && rowOf(date, time)) { flashBubble(date, time); return; }
+  if (S.later || S.thread || S.topicView) { S.later = false; S.thread = null; S.topicView = false; }
   S.date = date;
   if (S.mode === 'all') ensureLoaded(date);
   if (!rowOf(date, time) || S.mode === 'day') await loadStream({ anchor: { date, time } });
@@ -487,7 +492,7 @@ async function toggleMode() {
   await loadStream({ anchor: a });
 }
 async function setLaterView(on) {
-  S.later = on; S.thread = null;
+  S.later = on; S.thread = null; if (on) S.topicView = false;
   await loadStream({ scroll: 'bottom' });
 }
 let threadBack = null;
@@ -511,7 +516,7 @@ function glowAdd(abEl, on) {
   if (tgt === 'new') ixInput.classList.toggle('glow', on);
   else if (tgt) $$('#ixInner .ix').forEach((x) => x.classList.toggle('glow', on && tgt.includes(x.dataset.id)));
 }
-function flashBubble(bb) { bb.classList.add('added'); setTimeout(() => bb.classList.remove('added'), 900); }
+function flashAdded(bb) { bb.classList.add('added'); setTimeout(() => bb.classList.remove('added'), 900); }
 stream.addEventListener('mouseover', (e) => { const a = e.target.closest('.adds .ab'); if (a) glowAdd(a, true); });
 stream.addEventListener('mouseout', (e) => { const a = e.target.closest('.adds .ab'); if (a) glowAdd(a, false); });
 // Ctrl を押しているあいだ ← を + に
@@ -532,7 +537,7 @@ function onBubbleAreaClick(e, { inSearch } = {}) {
   const abEl = tg.closest('.ab');
   if (abEl) {
     const bb = $('.b', abEl.closest('.r'));
-    if (bb && bb._b) { glowAdd(abEl, false); addToTarget([{ date: bb._ctx.date, time: bb._b.time }], !(e.ctrlKey || e.metaKey)).then(() => flashBubble(bb)); }
+    if (bb && bb._b) { glowAdd(abEl, false); addToTarget([{ date: bb._ctx.date, time: bb._b.time }], !(e.ctrlKey || e.metaKey)).then(() => flashAdded(bb)); }
     return;
   }
   const bEl = bubbleFromEl(tg);
@@ -793,7 +798,7 @@ $('#today').onclick = async () => { await refreshPages(); loadPage(S.pages[S.pag
 $('#modeBtn').onclick = () => toggleMode();
 $('#laterBtn').onclick = () => setLaterView(!S.later);
 $('#clsBtn').onclick = () => { S.cls = !S.cls; updateBar(); };
-$('#bandClose').onclick = () => (S.thread ? closeThread() : setLaterView(false));
+$('#bandClose').onclick = () => (S.thread ? closeThread() : S.topicView ? setTopicView(false) : setLaterView(false));
 $('#unmarkAll').onclick = async () => {
   const n = S.marks.later.size;
   if (!n || !(await confirmBox(t('「あとで整理」の印を {n}個 全部外す？', { n })))) return;
@@ -952,17 +957,21 @@ function selIds() { return [...S.ixSel].filter((id) => S.ix.items.some((i) => i.
 // 入れる先: 左に書いている途中なら新しい項目、そうでなければ選んだ項目（複数なら全部）
 function effectiveTarget() {
   if (ixHasText() || S.draftRefs.length) return 'new';
-  const ids = selIds();
-  return ids.length ? ids : null;
+  return S.addTo && S.ix.items.some((i) => i.id === S.addTo) ? [S.addTo] : null;
 }
 function syncTarget() {
   const tgt = effectiveTarget();
   document.body.classList.toggle('has-target', !!tgt);
-  $$('#ixInner .ix').forEach((x) => x.classList.toggle('sel', S.ixSel.has(x.dataset.id)));
+  $$('#ixInner .ix').forEach((x) => {
+    x.classList.toggle('sel', S.ixSel.has(x.dataset.id));
+    x.classList.toggle('adding', x.dataset.id === S.addTo && tgt !== 'new');
+  });
   if (S.multi) updateSelBand();
 }
+function setAddTo(id) { S.addTo = id; syncTarget(); }
 function setSel(ids) { S.ixSel = new Set(ids); syncTarget(); }
 function clearTarget() {
+  if (S.addTo) { setAddTo(null); return true; }
   if (S.ixSel.size) { setSel([]); return true; }
   if (S.draftRefs.length) { S.draftRefs = []; renderIxChips(); return true; }
   return false;
@@ -984,7 +993,22 @@ function setFilter(f) {
   S.filter = f;
   S.ixSel.clear();
   renderIndex({ scroll: 'bottom' });
+  syncTopicView();
 }
+// 右の日記も、いまのトピックの項目が指す吹き出しだけにする
+function syncTopicView() {
+  const on = S.filter.kind !== 'all';
+  $('#tvBtn').hidden = !on;
+  $('#tvBtn').classList.toggle('on', S.topicView);
+  if (!on && S.topicView) setTopicView(false);
+  else if (S.topicView) loadStream({ scroll: 'bottom' });
+}
+async function setTopicView(on) {
+  S.topicView = on; S.later = false; S.thread = null;
+  $('#tvBtn').classList.toggle('on', on);
+  await loadStream({ scroll: 'bottom' });
+}
+$('#tvBtn').onclick = () => setTopicView(!S.topicView);
 
 async function refreshIndex(opts) {
   S.ix = await call('indexView');
@@ -1008,7 +1032,7 @@ function renderIndex({ scroll } = {}) {
     let html = it.topic ? `<div class="tp" title="${esc(it.topic)}${t('（クリックで絞り込む）')}">${esc(topicShown(it.topic))}</div>` : '';
     if (head.length) html += `<div class="tt">${head.map((l) => esc(l)).join('<br>')}</div>`;
     if (ids.length) html += '<div class="ids">' + ids.map((m) => renderLine(m, { date: null, links: S.ix.links })).join('') + '</div>';
-    html += `<span class="tpe" title="${t('トピックを付ける・変える（/ でも）')}">${TAG_ICON}</span>`;
+    html += `<span class="ibtn"><span class="ie" title="${t('この項目に吹き出しを入れる（もう一度押すか Esc でやめる）')}">${PEN_ICON}</span><span class="tpe" title="${t('トピックを付ける・変える（/ でも）')}">${TAG_ICON}</span></span>`;
     row.innerHTML = html;
     inner.appendChild(row);
   }
@@ -1052,13 +1076,15 @@ function renderIxChips() {
   syncTarget();
 }
 
-// 項目: クリック＝選ぶ・外す（そのまま複数）・Shift＝範囲・ダブルクリック＝それだけを選ぶ・編集は右クリック
+// 項目: クリック＝リンク先へ飛ぶ（押すたびに次）・Ctrl＝選ぶ（複数）・Shift＝範囲・✎＝この項目に入れる・文の編集は右クリック
+function itemRefs(it) { return [...it.text.matchAll(/\]\((\d{4}-\d{2}-\d{2})\.md#(\d{6})\)/g)].map((m) => ({ date: m[1], time: m[2] })); }
 $('#ixInner').addEventListener('click', (e) => {
   const row = e.target.closest('.ix');
   if (!row || row.querySelector('.ed')) return;
   const id = row.dataset.id;
   const lk = e.target.closest('.lk[data-time]');
   if (lk && !e.ctrlKey && !e.shiftKey) { goTo(lk.dataset.date, lk.dataset.time); return; }
+  if (e.target.closest('.ie')) { setAddTo(S.addTo === id ? null : id); return; }
   if (e.target.closest('.tpe')) {
     openPicker(S.ixSel.has(id) ? [...S.ixSel] : [id]);
     return;
@@ -1072,16 +1098,28 @@ $('#ixInner').addEventListener('click', (e) => {
   if (e.shiftKey && S.ixAnchor) {
     const a = rows.indexOf(S.ixAnchor); const b = rows.indexOf(id);
     if (a >= 0 && b >= 0) { S.ixSel = new Set(rows.slice(Math.min(a, b), Math.max(a, b) + 1)); }
-  } else {
+  } else if (e.ctrlKey || e.metaKey) {
     if (S.ixSel.has(id)) S.ixSel.delete(id); else S.ixSel.add(id);
     S.ixAnchor = id;
+  } else {
+    if (S.ixSel.size) setSel([]);
+    S.ixAnchor = id;
+    const it = S.ix.items.find((x) => x.id === id);
+    const refs = it ? itemRefs(it) : [];
+    if (refs.length) {
+      const n = (S.jump.id === id ? S.jump.n + 1 : 0) % refs.length;
+      S.jump = { id, n };
+      $$('.lk[data-time]', row).forEach((x, k) => x.classList.toggle('cur', k === n && refs.length > 1));
+      goTo(refs[n].date, refs[n].time);
+    }
+    return;
   }
   syncTarget();
   if (S.ixSel.size && inEditable(document.activeElement)) document.activeElement.blur();   // / でトピックを付けられるように
 });
 $('#ixInner').addEventListener('dblclick', (e) => {
   const row = e.target.closest('.ix');
-  if (row && !row.querySelector('.ed') && !e.target.closest('.lk, .tp, .tpe')) { S.ixAnchor = row.dataset.id; setSel([row.dataset.id]); }
+  if (row) e.preventDefault();
 });
 $('#ixInner').addEventListener('contextmenu', (e) => {
   const row = e.target.closest('.ix');
@@ -1183,7 +1221,7 @@ async function commitIx({ select = false } = {}) {
     const id = await safe(() => call('addItem', { text, topic, refs: S.draftRefs.map((r) => ({ date: r.date, time: r.time })) }));
     if (id === FAIL) return;
     ixInput.textContent = '';
-    S.draftRefs = []; S.ixSel = new Set(select ? [id] : []);
+    S.draftRefs = []; S.addTo = select ? id : null;
     renderIxChips();
     await refreshIndex({ scroll: 'bottom' });
     await refreshMarks();
@@ -1251,7 +1289,8 @@ $('#pClose').onclick = () => closePicker();
 // / で付ける先: 選んだ項目（Ctrl/Shift）か、追加先の項目。どちらもなければ絞り込み
 function pickTargets() {
   const ids = selIds();
-  return ids.length ? ids : null;
+  if (ids.length) return ids;
+  return S.addTo && S.ix.items.some((i) => i.id === S.addTo) ? [S.addTo] : null;
 }
 async function openPicker(assign) {
   S.picking = { assign: assign && assign.length ? assign : null, act: 0, rows: [] };
@@ -1454,7 +1493,9 @@ async function onEscape() {
   if (!$('#cal').hidden) { $('#cal').hidden = true; return; }
   if (S.picking) { closePicker(); return; }
   if (S.multi) { setMulti(false); return; }
+  if (S.addTo) { setAddTo(null); return; }
   if (S.ixSel.size) { setSel([]); return; }
+  if (S.topicView) { await setTopicView(false); return; }
   if (S.filter.kind !== 'all') { setFilter({ kind: 'all' }); return; }
   if (S.thread) { await closeThread(); return; }
   if (clearTarget()) return;
@@ -1591,7 +1632,7 @@ const PRACTICE = [
     done: (c) => more(c, 'small') },
   { el: () => lastBubble(), text: 'あとで見返したい吹き出しに印を付けます。吹き出しにマウスを乗せて、右下の ☆ を押してください。',
     done: (c) => more(c, 'marks') },
-  { el: '#ixInput', text: '左はインデックスです。左下の欄に要点や疑問を一言書くと（Enter は押さずに）、右の吹き出しの左に ← が光って出ます。← を押すと、その吹き出しへのリンクごと項目になります（Ctrl+クリックなら「あとで整理」の印を残す）。左の項目をクリックで選んでも（そのまま複数選べる）、同じように ← で入れられます。',
+  { el: '#ixInput', text: '左はインデックスです。左下の欄に要点や疑問を一言書くと（Enter は押さずに）、右の吹き出しの左に ← が光って出ます。← を押すと、その吹き出しへのリンクごと項目になります（Ctrl+クリックなら「あとで整理」の印を残す）。あとから足すときは、項目に乗せて出る ✎ を押すと、その項目に ← で入れられます。項目をクリックすると、指している吹き出しへ飛びます。',
     done: (c) => more(c, 'linked') },
   { el: () => $('#ixInner .ix'), text: '項目にトピック（分類）を付けます。項目に乗せて右上のタグの形を押し、名前を打って Enter（新しく作れます）。/ で階層にできます（例: 練習/はじめて）。',
     done: (c) => more(c, 'topics') },

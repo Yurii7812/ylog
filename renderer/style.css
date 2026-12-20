@@ -34,7 +34,9 @@ body.resizing{cursor:col-resize;user-select:none}
 body.nopanel #resizer{display:none}
 @media (max-width:759px){#resizer{display:none}}
 #ixHead,.phead{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding-bottom:10px}
-#ixHead b,.phead b{font-size:19px}
+#ixHead b,.phead b{font-size:19px;white-space:nowrap}
+#ixHead button{white-space:nowrap;flex:none}
+#ixHead #topicBtn{flex:0 1 auto;max-width:55%;overflow:hidden;text-overflow:ellipsis}
 #topicBtn{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;min-height:32px}
 #topicBtn.f{border-color:var(--link);color:var(--link)}
 #ixList{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
@@ -45,11 +47,15 @@ body.nopanel #resizer{display:none}
 .ix .ids{display:flex;flex-wrap:wrap;gap:0 10px;font-size:14px;line-height:1.5}
 .ix .tp{display:inline-block;max-width:100%;font-size:12px;color:var(--dim);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.5}
 .ix .tp:hover{color:var(--fg);text-decoration:underline}
-.ix .tpe{position:absolute;top:6px;right:6px;display:flex;align-items:center;justify-content:center;width:24px;height:24px;
-  color:var(--dim);border-radius:5px;cursor:pointer;visibility:hidden}
-.ix .tpe:hover{background:#363c44}
-.ix:hover .tpe{visibility:visible}
-.ix .tpe:hover{color:var(--fg)}
+.ix .ibtn{position:absolute;top:5px;right:5px;display:flex;gap:2px;visibility:hidden}
+.ix:hover .ibtn,.ix.adding .ibtn{visibility:visible}
+.ix .ie,.ix .tpe{display:flex;align-items:center;justify-content:center;width:26px;height:26px;color:var(--dim);border-radius:5px;cursor:pointer}
+.ix .ie:hover,.ix .tpe:hover{background:#363c44;color:var(--fg)}
+.ix.adding{background:#203450;outline:2px solid var(--link)}
+.ix.adding .ie{color:#cfe0ff;background:#2d4a73}
+.ix .lk.cur{text-decoration:underline}
+.ix{cursor:pointer}
+#tvBtn.on{background:#2d4a73;border-color:var(--link)}
 .ix.sel{background:var(--sel);outline:1px solid var(--link)}
 .ix.flash{outline:1px solid var(--fg)}
 .ix .ed{flex:1;user-select:text;background:var(--input);border-radius:6px;padding:2px 6px}

@@ -578,6 +578,7 @@ function createStore(dir, opts = {}) {
     return out;
   }
   function laterView() { return sectionsFor(readLater()); }
+  function refsView(refs) { return sectionsFor(refs || []); }
 
   // ---- 連なり（吹き出しの先頭のリンク＝続き） ----
   function pageData(date) { return readCached(`${date}.md`, (t) => parsePage(t)); }
@@ -725,7 +726,7 @@ function createStore(dir, opts = {}) {
     editBubble, deleteBubble, deleteBlockAt, getBubble, idLabel, resolveId, linkFor, saveAttachment,
     listGroups, migrateGroups,
     readIndex, indexView, addItem, addRefs, editItem, deleteItems, setTopic, topics, renameTopic, deleteTopic, topicExists,
-    classified, readLater, setLater, clearLater, marks, laterView, threadOf, threadView,
+    classified, readLater, setLater, clearLater, marks, laterView, refsView, threadOf, threadView,
     search, parseQuery, snippet, bubbleText, linkInfo, isOwnFile, today: () => ymd(now()),
   };
 }

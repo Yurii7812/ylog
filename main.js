@@ -99,7 +99,7 @@ function setupIpc() {
   for (const k of ['listPages', 'latestPage', 'pageView', 'appendBubble', 'addSeparator', 'editBubble', 'deleteBubble',
     'deleteBlockAt', 'getBubble', 'idLabel', 'resolveId', 'linkFor', 'indexView', 'addItem', 'addRefs', 'editItem',
     'deleteItems', 'setTopic', 'topics', 'renameTopic', 'deleteTopic', 'topicExists', 'setLater', 'clearLater', 'marks',
-    'laterView', 'threadView', 'search', 'linkInfo', 'today']) {
+    'laterView', 'refsView', 'threadView', 'search', 'linkInfo', 'today']) {
     api(k, (...a) => s()[k](...a));
   }
   api('saveAttachment', (o) => store.saveAttachment(o));
