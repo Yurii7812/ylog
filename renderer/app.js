@@ -979,15 +979,13 @@ function renderIndex({ scroll } = {}) {
     row.className = 'ix';
     row.dataset.id = it.id;
     if (S.ixSel.has(it.id)) row.classList.add('sel');
-    // 1段目: 見出し（リンクを除いた文・幅いっぱい）。2段目: 左に ID（リンク）、右にトピック
+    // 上から: トピック（小さく）・見出し（リンクを除いた文）・ID（リンク）
     const ids = [];
     const head = it.text.replace(LINK_RE, (m, img) => { if (!img) ids.push(m); return ''; })
       .split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
-    let html = head.length ? `<div class="tt">${head.map((l) => esc(l)).join('<br>')}</div>` : '';
-    if (ids.length || it.topic) {
-      html += '<div class="sub"><span class="ids">' + ids.map((m) => renderLine(m, { date: null, links: S.ix.links })).join('') + '</span>'
-        + (it.topic ? `<span class="tp" title="${esc(it.topic)}（クリックで絞り込む）">${esc(topicShown(it.topic))}</span>` : '') + '</div>';
-    }
+    let html = it.topic ? `<div class="tp" title="${esc(it.topic)}（クリックで絞り込む）">${esc(topicShown(it.topic))}</div>` : '';
+    if (head.length) html += `<div class="tt">${head.map((l) => esc(l)).join('<br>')}</div>`;
+    if (ids.length) html += '<div class="ids">' + ids.map((m) => renderLine(m, { date: null, links: S.ix.links })).join('') + '</div>';
     html += '<span class="tpe" title="トピックを付ける・変える（/ でも）">トピック…</span>';
     row.innerHTML = html;
     inner.appendChild(row);
@@ -1491,6 +1489,29 @@ async function onFilesChanged(list) {
 }
 ylog.onChanged((list) => onFilesChanged(list));
 
+// ---------- パネルの幅（境目をドラッグ） ----------
+
+const panel = $('#panel');
+function setPanelWidth(w) {
+  const max = Math.max(280, Math.floor(window.innerWidth * 0.7));
+  w = Math.min(max, Math.max(260, Math.round(w)));
+  panel.style.width = `${w}px`;
+  return w;
+}
+$('#resizer').addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  const x0 = e.clientX; const w0 = panel.getBoundingClientRect().width;
+  document.body.classList.add('resizing');
+  const move = (ev) => setPanelWidth(w0 + ev.clientX - x0);
+  const up = () => {
+    document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up);
+    document.body.classList.remove('resizing');
+    call('saveUi', { panelWidth: Math.round(panel.getBoundingClientRect().width) });
+  };
+  document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
+});
+$('#resizer').addEventListener('dblclick', () => { panel.style.width = ''; call('saveUi', { panelWidth: null }); });
+
 // ---------- 起動 ----------
 
 (async function init() {
@@ -1498,6 +1519,7 @@ ylog.onChanged((list) => onFilesChanged(list));
   S.dirUrl = (await call('fileUrl', 'x')).replace(/\/x$/, '');
   const st = await call('settings');
   S.autoCommit = st.indexAutoCommit !== false;
+  if (st.panelWidth) setPanelWidth(st.panelWidth);
   await refreshPages();
   S.date = S.pages[S.pages.length - 1] || null;
   const m = await call('marks');

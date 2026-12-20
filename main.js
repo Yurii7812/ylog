@@ -74,7 +74,11 @@ function setupIpc() {
   api('fileUrl', (f) => 'file://' + path.join(store.dir, path.basename(f)).split('/').map(encodeURIComponent).join('/'));
   api('dir', () => store.dir);
   // indexAutoCommit: ← / + を押した時点で新しい項目を確定する（既定）。false で Enter を待つ（画面には出さない設定）
-  api('settings', () => ({ indexAutoCommit: settings.indexAutoCommit !== false, migrated }));
+  api('settings', () => ({ indexAutoCommit: settings.indexAutoCommit !== false, panelWidth: settings.panelWidth || null, migrated }));
+  api('saveUi', (o) => {
+    if ('panelWidth' in o) { if (o.panelWidth) settings.panelWidth = o.panelWidth; else delete settings.panelWidth; }
+    saveSettings(settings);
+  });
   api('clipboardHasImage', () => !clipboard.readImage().isEmpty());
   api('pasteImage', () => {
     const img = clipboard.readImage();
