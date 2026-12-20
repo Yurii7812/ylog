@@ -120,7 +120,7 @@ body.multi .b{cursor:pointer}
 .r{width:100%;max-width:calc(720px + 130px);align-self:flex-end}
 @media (min-width:1500px){.r{max-width:calc(900px + 130px)}}
 .adds{display:flex;visibility:hidden;gap:4px;margin-right:auto;flex:none}
-body.has-target .adds{visibility:visible}
+body.has-target .r:hover .adds{visibility:visible}
 .adds .ab{visibility:visible;min-width:44px;text-align:center;padding:2px 12px;font-size:17px;font-weight:bold;border-radius:8px;background:#203450;border-color:var(--link);color:#cfe0ff}
 .adds .ab:hover{background:var(--link);color:#10151c}
 .i2{display:none}
