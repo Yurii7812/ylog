@@ -51,12 +51,12 @@ body.nopanel #resizer{display:none}
 .ix:hover .ibtn,.ix.adding .ibtn{visibility:visible}
 .ix .ie,.ix .tpe{display:flex;align-items:center;justify-content:center;width:26px;height:26px;color:var(--dim);border-radius:5px;cursor:pointer}
 .ix .ie:hover,.ix .tpe:hover{background:#363c44;color:var(--fg)}
-.ix.adding{background:#203450;outline:2px solid var(--link)}
-.ix.adding .ie{color:#cfe0ff;background:#2d4a73}
+.ix.adding{box-shadow:inset 3px 0 0 var(--link)}
+.ix.adding .ie{color:var(--link)}
 .ix .lk.cur{text-decoration:underline}
 .ix{cursor:pointer}
 #tvBtn.on{background:#2d4a73;border-color:var(--link)}
-.ix.sel{background:var(--sel);outline:1px solid var(--link)}
+.ix.sel{background:#2a3038}
 .ix.flash{outline:1px solid var(--fg)}
 .ix .ed{flex:1;user-select:text;background:var(--input);border-radius:6px;padding:2px 6px}
 #ixChips{display:flex;gap:4px 10px;flex-wrap:wrap;font-size:14px}
@@ -121,7 +121,7 @@ body.multi .b{cursor:pointer}
 @media (min-width:1500px){.r{max-width:calc(900px + 130px)}}
 .adds{display:flex;visibility:hidden;gap:4px;margin-right:auto;flex:none}
 body.has-target .r:hover .adds{visibility:visible}
-.adds .ab{visibility:visible;min-width:44px;text-align:center;padding:2px 12px;font-size:17px;font-weight:bold;border-radius:8px;background:#203450;border-color:var(--link);color:#cfe0ff}
+.adds .ab{visibility:inherit;min-width:44px;text-align:center;padding:2px 12px;font-size:17px;font-weight:bold;border-radius:8px;background:#203450;border-color:var(--link);color:#cfe0ff}
 .adds .ab:hover{background:var(--link);color:#10151c}
 .i2{display:none}
 body.ctrl .i1{display:none}
