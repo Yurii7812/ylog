@@ -1530,7 +1530,15 @@ document.addEventListener('keydown', async (e) => {
   if (topDialog() && !['f'].includes(k)) return;
   if (k === 'k') { e.preventDefault(); separator('big'); }
   else if (k === 'l') { e.preventDefault(); separator('small'); }
-  else if (k === 'i') { e.preventDefault(); input.focus(); }
+  else if (k === 'i') {
+    // 右の入力欄 ⇄ 左の入力欄（左が閉じていれば開く）
+    e.preventDefault();
+    if (S.picking) closePicker();
+    if (ae === ixInput) { input.focus(); if (isNarrow()) closePanelOverlay(); return; }
+    if (isNarrow()) document.body.classList.add('panel-open'); else document.body.classList.remove('nopanel');
+    ixInput.focus();
+    const r = document.createRange(); r.selectNodeContents(ixInput); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r);
+  }
   else if (k === 'p') { e.preventDefault(); togglePanel(); }
   else if (k === 'f') { e.preventDefault(); openSearch(); }
   else if (k === 'm') { e.preventDefault(); setMulti(!S.multi); }

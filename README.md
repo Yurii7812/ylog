@@ -42,7 +42,7 @@ npm start
 |---|---|
 | Enter / Shift+Enter | 送る / 改行 |
 | Ctrl+K / Ctrl+L | 大区切り `---` / 小区切り `-` |
-| Ctrl+I | 入力欄へ |
+| Ctrl+I | 右の入力欄 ⇄ 左（インデックス）の入力欄 |
 | Ctrl+P | パネルの開閉 |
 | Ctrl+F | 検索 |
 | Ctrl+M | 複数選択 |
