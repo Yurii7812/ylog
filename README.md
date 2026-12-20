@@ -16,7 +16,9 @@ curl -fsSL https://raw.githubusercontent.com/Yurii7812/ylog/main/install.sh | sh
 - macOS: `/Applications/ylog.app` に入る（Apple Silicon / Intel を自動で選ぶ）。
 - Linux: `~/.local/share/ylog/ylog.AppImage` に入り、メニューと `ylog` コマンドから開ける。同じ行をもう一度流すと新しい版に上がる。
 
-初めて開くと、言語（日本語 / English）を選び、日記を置くフォルダを選び、使い方の案内が出る。案内は上の「?」でいつでも見られる。言語は案内の中で変えられる。
+初めて開くと、言語（日本語 / English）と日記を置くフォルダを選ぶ。そのあと「練習する」を選ぶと、練習用の一時フォルダで、本物の画面を触りながら使い方を覚えられる（本物の日記には書かない・終わると消える）。練習は「?」か ⚙ の設定からいつでも始められる。
+
+⚙ の設定: 日記のフォルダを変える・前に使ったフォルダを開き直す・フォルダを開く・言語。
 
 ## 開発 / Development
 

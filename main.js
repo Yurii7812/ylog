@@ -2,6 +2,7 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu, shell, clipboard } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const { createStore } = require('./src/store');
 
 // Wayland で日本語入力（fcitx5 など）を使うため
@@ -30,6 +31,37 @@ let store = null;
 let settings = {};
 let watcher = null;
 let migrated = null;
+let practice = null; // 練習中なら、練習用の一時フォルダ
+
+// 日記のフォルダを開く（store・見張り・移行）。save=true なら設定に残し、最近の一覧に入れる
+function openVault(dir, { save = true } = {}) {
+  fs.mkdirSync(dir, { recursive: true });
+  store = createStore(dir);
+  migrated = null;
+  try { const r = store.migrateGroups(); if (r.groups) migrated = r; } catch (e) { console.error('移行できなかった:', e); }
+  watch(dir);
+  if (save) {
+    settings.dir = dir;
+    settings.recentDirs = [dir, ...(settings.recentDirs || []).filter((d) => d !== dir)].slice(0, 8);
+    saveSettings(settings);
+  }
+}
+function reloadWin() { if (win && !win.isDestroyed()) win.webContents.reload(); }
+
+const PRACTICE_PREFIX = 'ylog-practice-';
+function endPractice() {
+  if (!practice) return;
+  try { fs.rmSync(practice, { recursive: true, force: true }); } catch {}
+  practice = null;
+}
+// 前に閉じ忘れた練習用フォルダを消す
+function cleanOldPractice() {
+  try {
+    for (const n of fs.readdirSync(os.tmpdir())) {
+      if (n.startsWith(PRACTICE_PREFIX)) fs.rmSync(path.join(os.tmpdir(), n), { recursive: true, force: true });
+    }
+  } catch {}
+}
 
 async function chooseDir() {
   if (process.env.YLOG_DIR) return path.resolve(process.env.YLOG_DIR);
@@ -79,8 +111,41 @@ function setupIpc() {
   api('openFile', (f) => shell.openPath(path.join(store.dir, path.basename(f))));
   api('fileUrl', (f) => 'file://' + path.join(store.dir, path.basename(f)).split('/').map(encodeURIComponent).join('/'));
   api('dir', () => store.dir);
+  // 設定の画面
+  api('vaultInfo', () => ({
+    dir: practice ? settings.dir : store.dir,
+    recent: (settings.recentDirs || []).filter((d) => d !== store.dir && fs.existsSync(d)),
+    fixed: !!process.env.YLOG_DIR, practice: !!practice,
+  }));
+  api('pickVault', async () => {
+    const r = await dialog.showOpenDialog(win, { title: lang() === 'ja' ? '日記を置くフォルダを選ぶ' : 'Choose a folder for your journal', properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return false;
+    endPractice();
+    openVault(r.filePaths[0]);
+    reloadWin();
+    return true;
+  });
+  api('openVault', (dir) => {
+    if (!fs.existsSync(dir)) throw new Error('フォルダがない');
+    endPractice();
+    openVault(dir);
+    reloadWin();
+  });
+  api('revealVault', () => shell.openPath(practice ? settings.dir : store.dir));
+  // 練習: 一時フォルダで触りながら覚える。終わったら消して、元の日記へ戻る
+  api('startPractice', () => {
+    endPractice();
+    practice = fs.mkdtempSync(path.join(os.tmpdir(), PRACTICE_PREFIX));
+    openVault(practice, { save: false });
+    reloadWin();
+  });
+  api('endPractice', () => {
+    endPractice();
+    openVault(process.env.YLOG_DIR ? path.resolve(process.env.YLOG_DIR) : settings.dir, { save: false });
+    reloadWin();
+  });
   // indexAutoCommit: ← / + を押した時点で新しい項目を確定する（既定）。false で Enter を待つ（画面には出さない設定）
-  api('settings', () => ({ indexAutoCommit: settings.indexAutoCommit !== false, panelWidth: settings.panelWidth || null, tutorialSeen: !!settings.tutorialSeen, migrated }));
+  api('settings', () => ({ indexAutoCommit: settings.indexAutoCommit !== false, panelWidth: settings.panelWidth || null, tutorialSeen: !!settings.tutorialSeen, practice: !!practice, migrated }));
   api('saveUi', (o) => {
     if ('panelWidth' in o) { if (o.panelWidth) settings.panelWidth = o.panelWidth; else delete settings.panelWidth; }
     if ('tutorialSeen' in o) settings.tutorialSeen = !!o.tutorialSeen;
@@ -116,11 +181,9 @@ async function createWindow() {
   if (!process.env.YLOG_SHOT) await chooseLang();
   const dir = await chooseDir();
   if (!dir) { app.quit(); return; }
-  fs.mkdirSync(dir, { recursive: true });
-  store = createStore(dir);
+  cleanOldPractice();
   // 旧グループがあれば、インデックスへ移す（元のファイルは old-groups/ に残る）
-  try { const r = store.migrateGroups(); if (r.groups) migrated = r; } catch (e) { console.error('移行できなかった:', e); }
-  watch(dir);
+  openVault(dir, { save: !process.env.YLOG_DIR });
   Menu.setApplicationMenu(null);
   win = new BrowserWindow({
     icon: path.join(__dirname, 'build', 'icon.png'),
@@ -151,3 +214,4 @@ async function createWindow() {
 
 app.whenReady().then(() => { setupIpc(); createWindow(); });
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => endPractice());

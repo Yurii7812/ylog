@@ -1514,38 +1514,128 @@ $('#resizer').addEventListener('mousedown', (e) => {
 });
 $('#resizer').addEventListener('dblclick', () => { panel.style.width = ''; call('saveUi', { panelWidth: null }); });
 
-// ---------- 使い方（チュートリアル） ----------
+// ---------- 設定 ----------
 
-function openTutorial() {
-  if ($('#dialogs .tut')) return;
-  const pages = TUTORIAL[LANG] || TUTORIAL.ja;
-  let i = 0;
-  const { back, dlg, close } = dialog(`<div class="tut">
-    <div class="tnum s"></div><h2></h2><p></p>
-    <div class="btns"><label class="s">${t('言語')} <select class="lang"><option value="ja">日本語</option><option value="en">English</option></select></label>
-    <span class="sp"></span><button class="prev">${t('前へ')}</button><button class="next on">${t('次へ')}</button></div></div>`);
-  const done = () => { close(); call('saveUi', { tutorialSeen: true }); input.focus(); };
-  back._cancel = done;
+async function openSettings() {
+  if ($('#dialogs .setg')) return;
+  const v = await call('vaultInfo');
+  const { back, dlg, close } = dialog(`<div class="setg">
+    <h2>${t('設定')}</h2>
+    <div class="row"><div class="lbl">${t('日記のフォルダ')}</div>
+      <div class="path">${esc(v.dir || '')}</div>
+      <div class="btns l"><button class="pick">${t('別のフォルダに変える…')}</button><button class="reveal">${t('フォルダを開く')}</button></div>
+      ${v.fixed ? `<div class="s">${t('いまは環境変数 YLOG_DIR のフォルダを使っている')}</div>` : ''}
+    </div>
+    ${v.recent.length ? `<div class="row"><div class="lbl">${t('前に使ったフォルダ')}</div><div class="list recent">${v.recent.map((d, i) => `<div class="opt" data-i="${i}">${esc(d)}</div>`).join('')}</div></div>` : ''}
+    <div class="row"><div class="lbl">${t('言語')}</div>
+      <select class="lang"><option value="ja">日本語</option><option value="en">English</option></select></div>
+    <div class="row"><div class="lbl">${t('使い方')}</div>
+      <div class="btns l"><button class="prac">${t('練習する（触りながら覚える）')}</button></div>
+      <div class="s">${t('練習用の一時フォルダで動かす。本物の日記には書かない。終わると消える。')}</div></div>
+    <div class="btns"><button class="cls on">${t('閉じる')}</button></div></div>`);
+  back._cancel = () => { close(); input.focus(); };
+  $('.cls', dlg).onclick = back._cancel;
+  $('.pick', dlg).onclick = () => call('pickVault');
+  $('.reveal', dlg).onclick = () => call('revealVault');
+  $$('.recent .opt', dlg).forEach((el) => { el.onclick = () => safe(() => call('openVault', v.recent[+el.dataset.i])); });
   const sel = $('.lang', dlg);
   sel.value = LANG;
-  sel.onchange = () => { call('saveUi', { tutorialSeen: false }); call('setLang', sel.value); };
-  const show = () => {
-    $('.tnum', dlg).textContent = `${i + 1} / ${pages.length}`;
-    $('h2', dlg).textContent = pages[i][0];
-    $('p', dlg).textContent = pages[i][1];
-    $('.prev', dlg).disabled = i === 0;
-    $('.next', dlg).textContent = i === pages.length - 1 ? t('閉じる') : t('次へ');
-  };
-  $('.prev', dlg).onclick = () => { if (i > 0) { i--; show(); } };
-  $('.next', dlg).onclick = () => { if (i < pages.length - 1) { i++; show(); } else done(); };
-  dlg.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); $('.next', dlg).click(); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); $('.prev', dlg).click(); }
-  });
-  show();
-  $('.next', dlg).focus();
+  sel.onchange = () => call('setLang', sel.value);
+  $('.prac', dlg).onclick = () => { close(); call('startPractice'); };
+  $('.cls', dlg).focus();
 }
-$('#helpBtn').onclick = () => openTutorial();
+$('#setBtn').onclick = () => openSettings();
+
+// ---------- 使い方: 初めて開いたとき ----------
+
+function offerPractice() {
+  if ($('#dialogs .offer')) return;
+  const { back, dlg, close } = dialog(`<div class="setg offer"><h2>${t('ylog へようこそ')}</h2>
+    <p>${t('練習用のフォルダで、実際に触りながら使い方を覚えられます（5分くらい）。本物の日記には書きません。あとから ⚙ の設定でも始められます。')}</p>
+    <div class="btns"><button class="no">${t('あとで')}</button><button class="yes on">${t('練習する')}</button></div></div>`);
+  const done = () => { close(); call('saveUi', { tutorialSeen: true }); input.focus(); };
+  back._cancel = done;
+  $('.no', dlg).onclick = done;
+  $('.yes', dlg).onclick = () => { close(); call('saveUi', { tutorialSeen: true }); call('startPractice'); };
+  $('.yes', dlg).focus();
+}
+
+// ---------- 練習（触りながら覚える） ----------
+// 段ごとに、光らせる所・説明・「できた」の判定。判定が真になると次へ進む。
+
+const PRACTICE = [
+  { el: '#input', text: '下の欄に、いま思っていることを何か書いて Enter で送ってください（改行は Shift+Enter）。',
+    done: () => $$('#streamInner .b').length >= 1 },
+  { el: '#input', text: 'もう一つ書いてみましょう。書いたものは、いつも一番下に足されます。',
+    done: (c) => $$('#streamInner .b').length >= c.n0 + 1, init: (c) => { c.n0 = $$('#streamInner .b').length; } },
+  { el: '#bigBtn', text: '話が変わったら区切りを入れます。Ctrl+K を押してください（上の「大区切り」でも）。',
+    done: () => !!$('#streamInner .sep.big') },
+  { el: '#smallBtn', text: '少しだけ話が変わったときは小区切り。Ctrl+L を押してください。線に乗せると出る × で消せます。',
+    done: () => !!$('#streamInner .sep.sm') },
+  { el: () => lastBubble(), text: 'あとで見返したい吹き出しに印を付けます。吹き出しにマウスを乗せて、右下の ☆ を押してください。',
+    done: () => S.marks.later.size >= 1 },
+  { el: '#ixInput', text: '左はインデックスです。左下の欄に要点や疑問を一言書いて（Enter は押さずに）、右の吹き出しに乗せて出る ← を押してください。その吹き出しへのリンクごと、項目になります。',
+    done: () => S.ix.items.some((i) => /\]\(/.test(i.text)) },
+  { el: () => $('#ixInner .ix'), text: '項目にトピック（分類）を付けます。項目に乗せて右上のタグの形を押し、名前を打って Enter（新しく作れます）。/ で階層にできます（例: 練習/はじめて）。',
+    done: () => S.ix.items.some((i) => i.topic) },
+  { el: '#topicBtn', text: '左上のボタンで、トピックごとに絞り込めます。押してトピックを選び、そのあと「すべて」に戻してください。',
+    done: (c) => { if (S.filter.kind === 'path') c.seen = true; return c.seen && S.filter.kind === 'all'; } },
+  { el: () => lastBubble(), text: '吹き出しの続きを書けます。吹き出しを Ctrl+クリック（または左に出る ↩）して、下の欄に続きを書いて送ってください。',
+    done: () => !!$('#streamInner .b .q') },
+  { el: () => $('#streamInner .b .q'), text: '続きの吹き出しの引用に乗せて「連なり」を押すと、つながった吹き出しだけが並びます。押してみてください。',
+    done: () => !!S.thread },
+  { el: '#bandClose', text: 'Esc（または ×）で元に戻ります。',
+    done: () => !S.thread },
+  { el: '#laterBtn', text: '「あとで整理」を押すと、☆ の印を付けた吹き出しだけが出ます。押して、見たら Esc で戻ってください。',
+    done: (c) => { if (S.later) c.seen = true; return c.seen && !S.later; } },
+  { el: '#searchBtn', text: 'Ctrl+F で検索します。押して何か探し、Esc で閉じてください。',
+    done: (c) => { if ($('#dialogs input.search')) c.seen = true; return c.seen && !$('#dialogs input.search'); } },
+  { el: '#setBtn', text: 'おしまいです。日記のフォルダや言語は、右上の ⚙ で変えられます。「終わる」で練習用のフォルダを消して、本物の日記に戻ります。',
+    last: true },
+];
+
+function lastBubble() { const l = $$('#streamInner .b'); return l[l.length - 1] || null; }
+
+function startCoach() {
+  const card = document.createElement('div');
+  card.id = 'coach';
+  const ring = document.createElement('div');
+  ring.id = 'coachRing';
+  document.body.append(ring, card);
+  let i = 0; let ctx = {};
+  const finish = () => call('endPractice');
+  const next = () => { if (i < PRACTICE.length - 1) { i++; show(); } };
+  const show = () => {
+    const st = PRACTICE[i];
+    ctx = {}; if (st.init) st.init(ctx);
+    card.innerHTML = `<div class="hd"><b>${t('練習')}</b><span class="s">${i + 1} / ${PRACTICE.length}</span><span class="sp"></span>
+      <button class="tb skip">${t('飛ばす')}</button><button class="tb end">${t('練習をやめる')}</button></div>
+      <p>${esc(t(st.text))}</p>${st.last ? `<div class="btns"><button class="on fin">${t('終わる')}</button></div>` : ''}`;
+    $('.skip', card).onclick = next;
+    $('.end', card).onclick = finish;
+    if (st.last) { $('.skip', card).hidden = true; $('.fin', card).onclick = finish; }
+    card.classList.remove('ok');
+  };
+  let passing = false;
+  const tick = () => {
+    const st = PRACTICE[i];
+    const el = typeof st.el === 'function' ? st.el() : $(st.el);
+    if (el && el.offsetParent !== null) {
+      const r = el.getBoundingClientRect();
+      Object.assign(ring.style, { display: 'block', left: `${r.left - 4}px`, top: `${r.top - 4}px`, width: `${r.width + 8}px`, height: `${r.height + 8}px` });
+      // カードは、光らせた所にかぶらない側へ（上にかぶるなら下へ）
+      card.classList.toggle('low', r.top < 100 + card.offsetHeight + 10 && r.bottom > 100 && r.right > window.innerWidth - 400);
+    } else ring.style.display = 'none';
+    if (!passing && st.done && (() => { try { return st.done(ctx); } catch { return false; } })()) {
+      passing = true; card.classList.add('ok');
+      setTimeout(() => { passing = false; next(); }, 700);
+    }
+  };
+  show();
+  setInterval(tick, 250);
+}
+
+$('#helpBtn').onclick = () => { if (!S.practice) offerPractice(); };
 
 // ---------- 起動 ----------
 
@@ -1564,6 +1654,8 @@ $('#helpBtn').onclick = () => openTutorial();
   await loadStream({ scroll: 'bottom' });
   await refreshIndex({ scroll: 'bottom' });
   input.focus();
-  if (!st.tutorialSeen) openTutorial();
+  S.practice = !!st.practice;
+  if (S.practice) { document.body.classList.add('practice'); startCoach(); }
+  else if (!st.tutorialSeen) offerPractice();
   if (st.migrated) toast(t('グループ {g}個を インデックスへ移した（{n}項目・元は old-groups/）', { g: st.migrated.groups, n: st.migrated.items }), 5000);
 })();

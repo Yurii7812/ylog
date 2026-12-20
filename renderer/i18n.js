@@ -125,11 +125,41 @@ const EN = {
   '引用': 'Quote',
   'ここに書く': 'Write here',
   '使い方': 'How to use',
-  // チュートリアル
-  '前へ': 'Back',
-  '次へ': 'Next',
   '閉じる': 'Close',
   '言語': 'Language',
+  // 設定
+  '設定': 'Settings',
+  '日記のフォルダ': 'Journal folder',
+  '別のフォルダに変える…': 'Use another folder…',
+  'フォルダを開く': 'Show folder',
+  'いまは環境変数 YLOG_DIR のフォルダを使っている': 'The folder from the YLOG_DIR environment variable is in use',
+  '前に使ったフォルダ': 'Recent folders',
+  '練習する（触りながら覚える）': 'Practice (learn by doing)',
+  '練習用の一時フォルダで動かす。本物の日記には書かない。終わると消える。': 'Runs in a temporary practice folder. Nothing is written to your journal, and the folder is removed when you finish.',
+  'フォルダがない': 'The folder is gone',
+  // 練習
+  'ylog へようこそ': 'Welcome to ylog',
+  '練習用のフォルダで、実際に触りながら使い方を覚えられます（5分くらい）。本物の日記には書きません。あとから ⚙ の設定でも始められます。': 'Learn by actually using it, in a practice folder (about 5 minutes). Nothing is written to your journal. You can also start it later from ⚙ Settings.',
+  'あとで': 'Later',
+  '練習する': 'Practice',
+  '練習': 'Practice',
+  '飛ばす': 'Skip',
+  '練習をやめる': 'Quit practice',
+  '終わる': 'Finish',
+  '下の欄に、いま思っていることを何か書いて Enter で送ってください（改行は Shift+Enter）。': 'Type whatever is on your mind in the box at the bottom and press Enter to send it (Shift+Enter for a new line).',
+  'もう一つ書いてみましょう。書いたものは、いつも一番下に足されます。': 'Write one more. New notes always go at the bottom.',
+  '話が変わったら区切りを入れます。Ctrl+K を押してください（上の「大区切り」でも）。': 'When the subject changes, add a break. Press Ctrl+K (or “Break” at the top).',
+  '少しだけ話が変わったときは小区切り。Ctrl+L を押してください。線に乗せると出る × で消せます。': 'For a small shift, add a small break: press Ctrl+L. Hover a line and click × to remove it.',
+  'あとで見返したい吹き出しに印を付けます。吹き出しにマウスを乗せて、右下の ☆ を押してください。': 'Mark a note you want to come back to: hover it and click the ☆ at its bottom right.',
+  '左はインデックスです。左下の欄に要点や疑問を一言書いて（Enter は押さずに）、右の吹き出しに乗せて出る ← を押してください。その吹き出しへのリンクごと、項目になります。': 'The left side is the index. Type a key point or question in the box at the bottom left (don’t press Enter), then hover a note on the right and click ←. It becomes an entry with a link to that note.',
+  '項目にトピック（分類）を付けます。項目に乗せて右上のタグの形を押し、名前を打って Enter（新しく作れます）。/ で階層にできます（例: 練習/はじめて）。': 'Give the entry a topic: hover it, click the tag at its top right, type a name and press Enter (new topics are created). Use / for levels (e.g. Practice/First).',
+  '左上のボタンで、トピックごとに絞り込めます。押してトピックを選び、そのあと「すべて」に戻してください。': 'The button at the top left filters by topic. Click it, pick a topic, then go back to “All”.',
+  '吹き出しの続きを書けます。吹き出しを Ctrl+クリック（または左に出る ↩）して、下の欄に続きを書いて送ってください。': 'You can continue a note: Ctrl+click it (or click the ↩ on its left), then write the continuation below and send it.',
+  '続きの吹き出しの引用に乗せて「連なり」を押すと、つながった吹き出しだけが並びます。押してみてください。': 'Hover the quote in the continuation and click “Chain” to see only the connected notes. Try it.',
+  'Esc（または ×）で元に戻ります。': 'Press Esc (or ×) to go back.',
+  '「あとで整理」を押すと、☆ の印を付けた吹き出しだけが出ます。押して、見たら Esc で戻ってください。': '“Sort later” shows only the notes marked with ☆. Click it, look, then press Esc to go back.',
+  'Ctrl+F で検索します。押して何か探し、Esc で閉じてください。': 'Ctrl+F searches. Open it, look for something, then press Esc to close it.',
+  'おしまいです。日記のフォルダや言語は、右上の ⚙ で変えられます。「終わる」で練習用のフォルダを消して、本物の日記に戻ります。': 'That’s all. Change the journal folder or language with ⚙ at the top right. “Finish” removes the practice folder and returns to your journal.',
 };
 
 function t(ja, vars) {
@@ -154,25 +184,3 @@ function translateStatic(root = document.body) {
     }
   }
 }
-
-// チュートリアル（初めて開いたとき・「?」ボタン）
-const TUTORIAL = {
-  ja: [
-    ['ylog へようこそ', '右はジャーナル（日記）です。下の欄に書いて Enter で送ります（改行は Shift+Enter）。書いたものは、いつも一番下に足されます。保存は日付ごとのふつうの Markdown ファイルです。'],
-    ['区切り', '話が変わったら Ctrl+K で区切り（太い二重線）、少しだけ変わったら Ctrl+L で小区切り（破線）。線に乗せると × で消せます。'],
-    ['続きを書く・連なり', '吹き出しの左の ↩（または Ctrl+クリック）で、その続きを書けます。続きの吹き出しの引用部分に乗せて「連なり」を押すと、つながった吹き出しだけが日付をまたいで並びます。Esc で戻ります。'],
-    ['あとで整理', '大事そうな吹き出しは、乗せると出る ☆ で印を付けておきます。上の「あとで整理」で、印の付いたものだけを読み返せます。'],
-    ['インデックス（左）', '左の欄に要点や疑問を書き、右の吹き出しの ← か + を押すと、その吹き出しへのリンクごと項目になります。← は「あとで整理」の印も外し、+ は印を残します。左の項目をクリックすると、そこに続けて入れられます。'],
-    ['トピック', 'トピックは項目の分類です。項目に乗せて出るタグのボタン、または入力欄が空のときに / で選びます。/ で階層にできます（例: 思考法/疑問）。左上のボタンで、トピックごとに絞り込めます。'],
-    ['見方と探し方', '上の「日付別／全期間」で表示を切り替え、「分類済み」でインデックスに入っている吹き出しを明るくします。Ctrl+F で検索、Ctrl+P で左を開閉、Ctrl+M で複数選択。この案内は「?」でいつでも見られます。'],
-  ],
-  en: [
-    ['Welcome to ylog', 'The right side is your journal. Type in the box at the bottom and press Enter to send it (Shift+Enter for a new line). New notes always go at the bottom. Each day is saved as a plain Markdown file.'],
-    ['Breaks', 'When the subject changes, press Ctrl+K for a break (a thick double line); for a small shift, Ctrl+L for a small break (a dashed line). Hover a line and click × to remove it.'],
-    ['Continue a note, see the chain', 'Click ↩ to the left of a note (or Ctrl+click it) to write its continuation. Hover the quote in a continuation and click “Chain” to see only the connected notes, across days, in time order. Esc goes back.'],
-    ['Sort later', 'When a note looks important, mark it with the ☆ that appears on hover. “Sort later” at the top shows only the marked notes, so you can read them again.'],
-    ['The index (left)', 'Write a key point or question in the left box, then click ← or + on a note on the right: the note’s link goes into a new entry. ← also clears the “sort later” mark; + keeps it. Click an entry on the left to keep adding notes to it.'],
-    ['Topics', 'Topics classify index entries. Use the tag button that appears when you hover an entry, or press / when the box is empty. Use / for levels (e.g. Thinking/Questions). The button at the top left filters by topic.'],
-    ['Viewing and finding', '“By date / All time” at the top switches the view; “Indexed” highlights notes that are in the index. Ctrl+F searches, Ctrl+P opens or closes the left side, Ctrl+M selects several notes. Click “?” to see this guide again.'],
-  ],
-};
