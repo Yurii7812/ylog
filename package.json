@@ -1,6 +1,6 @@
 {
   "name": "ylog",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Chat-style journaling app / チャット形式のジャーナリング",
   "main": "main.js",
   "private": true,

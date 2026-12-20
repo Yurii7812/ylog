@@ -42,7 +42,7 @@ const EN = {
   'グループはインデックスに移した（元のファイルは old-groups/）': 'Groups were moved into the index (the old files are in old-groups/)',
   'コピーした': 'Copied',
   '左で項目を選ぶか、書き始めてから': 'Pick an index entry on the left, or start writing one first',
-  '項目を作った（続けて ← / + で同じ項目に入る）': 'Entry created (← / + keep adding to it)',
+  '項目を作った': 'Entry created',
   '新しい項目に入れた（Enter で確定）': 'Added to the new entry (Enter to save)',
   '・印を外した': ' · mark cleared',
   '「{x}」に入れた': 'Added to “{x}”',

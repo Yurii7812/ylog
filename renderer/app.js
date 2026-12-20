@@ -604,7 +604,7 @@ async function addToTarget(refs, left) {
   const marked = refs.filter((r) => S.marks.later.has(key(r.date, r.time)));
   if (left && marked.length) await safe(() => call('setLater', marked, false));
   if (tgt === 'new') {
-    if (S.autoCommit) { await commitIx({ select: true }); toast(t('項目を作った（続けて ← / + で同じ項目に入る）') + (left && marked.length ? t('・印を外した') : '')); }
+    if (S.autoCommit) { await commitIx({ select: true }); toast(t('項目を作った') + (left && marked.length ? t('・印を外した') : '')); }
     else toast(t('新しい項目に入れた（Enter で確定）') + (left && marked.length ? t('・印を外した') : ''));
   } else {
     await refreshIndex();
@@ -1221,7 +1221,7 @@ async function commitIx({ select = false } = {}) {
     const id = await safe(() => call('addItem', { text, topic, refs: S.draftRefs.map((r) => ({ date: r.date, time: r.time })) }));
     if (id === FAIL) return;
     ixInput.textContent = '';
-    S.draftRefs = []; S.addTo = select ? id : null;
+    S.draftRefs = []; S.addTo = null;
     renderIxChips();
     await refreshIndex({ scroll: 'bottom' });
     await refreshMarks();
