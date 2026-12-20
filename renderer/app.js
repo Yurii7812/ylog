@@ -25,7 +25,7 @@ const S = {
   multi: false, picked: new Map(), // key → {date,time}
   marks: { later: new Set(), classified: {} },
   ix: { items: [], links: {} }, filter: { kind: 'all' },
-  addTo: null, topicView: false, jump: {},
+  addTo: null, addEd: null, topicView: false, jump: {},
   draftRefs: [], ixSel: new Set(), ixAnchor: null,
   picking: null, topics: [],
   autoCommit: true, editing: 0, pendingRefresh: false,
@@ -514,6 +514,7 @@ function glowTarget(on) {
 }
 function flashAdded(bb) { bb.classList.add('added'); setTimeout(() => bb.classList.remove('added'), 900); }
 stream.addEventListener('mouseover', (e) => { if (e.target.closest('.b')) glowTarget(true); });
+stream.addEventListener('mousedown', (e) => { if (S.addEd && e.target.closest('.b')) e.preventDefault(); });
 stream.addEventListener('mouseout', (e) => { if (e.target.closest('.b')) glowTarget(false); });
 // Ctrl を押しているあいだ ← を + に
 const setCtrl = (on) => document.body.classList.toggle('ctrl', on);
@@ -595,6 +596,16 @@ async function addToTarget(refs, left) {
       S.draftRefs.push({ date: r.date, time: r.time, label: await call('idLabel', r.date, r.time) });
     }
     renderIxChips();
+  } else if (S.addEd && tgt.length === 1 && tgt[0] === S.addEd.id) {
+    const { ed } = S.addEd;
+    for (const r of refs) {
+      const label = await call('idLabel', r.date, r.time);
+      const last = ed.lastChild;
+      if (last && !(last.nodeType === 3 && /\s$/.test(last.nodeValue))) ed.appendChild(document.createTextNode(' '));
+      ed.appendChild(chipEl({ label, date: r.date, time: r.time }));
+    }
+    ed.focus();
+    const rg = document.createRange(); rg.selectNodeContents(ed); rg.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(rg);
   } else {
     for (const id of tgt) if (await safe(() => call('addRefs', id, refs)) === FAIL) return;
   }
@@ -603,6 +614,8 @@ async function addToTarget(refs, left) {
   if (tgt === 'new') {
     if (S.autoCommit) { await commitIx({ select: true }); toast(t('項目を作った') + (left && marked.length ? t('・印を外した') : '')); }
     else toast(t('新しい項目に入れた（Enter で確定）') + (left && marked.length ? t('・印を外した') : ''));
+  } else if (S.addEd) {
+    toast(t('入れた（Enter で保存）') + (left && marked.length ? t('・印を外した') : ''));
   } else {
     await refreshIndex();
     const it = S.ix.items.find((x) => x.id === tgt[0]);
@@ -968,6 +981,7 @@ function syncTarget() {
 function setAddTo(id) { S.addTo = id; syncTarget(); }
 function setSel(ids) { S.ixSel = new Set(ids); syncTarget(); }
 function clearTarget() {
+  if (S.addEd) { S.addEd.ed.blur(); return true; }
   if (S.addTo) { setAddTo(null); return true; }
   if (S.ixSel.size) { setSel([]); return true; }
   if (S.draftRefs.length) { S.draftRefs = []; renderIxChips(); return true; }
@@ -1029,7 +1043,7 @@ function renderIndex({ scroll } = {}) {
     let html = it.topic ? `<div class="tp" title="${esc(it.topic)}${t('（クリックで絞り込む）')}">${esc(topicShown(it.topic))}</div>` : '';
     if (head.length) html += `<div class="tt">${head.map((l) => esc(l)).join('<br>')}</div>`;
     if (ids.length) html += '<div class="ids">' + ids.map((m) => renderLine(m, { date: null, links: S.ix.links })).join('') + '</div>';
-    html += `<span class="ibtn"><span class="ie" title="${t('この項目に吹き出しを入れる（もう一度押すか Esc でやめる）')}">${PEN_ICON}</span><span class="tpe" title="${t('トピックを付ける・変える（/ でも）')}">${TAG_ICON}</span></span>`;
+    html += `<span class="ibtn"><span class="ie" title="${t('編集（文を直す・吹き出しをクリックで足す）')}">${PEN_ICON}</span><span class="tpe" title="${t('トピックを付ける・変える（/ でも）')}">${TAG_ICON}</span></span>`;
     row.innerHTML = html;
     inner.appendChild(row);
   }
@@ -1081,7 +1095,7 @@ $('#ixInner').addEventListener('click', (e) => {
   const id = row.dataset.id;
   const lk = e.target.closest('.lk[data-time]');
   if (lk && !e.ctrlKey && !e.shiftKey) { goTo(lk.dataset.date, lk.dataset.time); return; }
-  if (e.target.closest('.ie')) { setAddTo(S.addTo === id ? null : id); return; }
+  if (e.target.closest('.ie')) { editItem(row); return; }
   if (e.target.closest('.tpe')) {
     openPicker(S.ixSel.has(id) ? [...S.ixSel] : [id]);
     return;
@@ -1147,9 +1161,12 @@ function editItem(row) {
   ed.className = 'ed'; ed.contentEditable = 'true'; ed.spellcheck = false;
   fillEditor(ed, it.text, null);
   row.textContent = ''; row.appendChild(ed);
+  S.addEd = { id: it.id, ed };
+  setAddTo(it.id);
   let done = false;
   const finish = async (save) => {
     if (done) return; done = true; S.editing--;
+    S.addEd = null; setAddTo(null);
     if (save) {
       await resolveTypedIds(ed);
       const text = serialize(ed, 'group').trim();
@@ -1158,7 +1175,7 @@ function editItem(row) {
     await refreshIndex(); await refreshMarks();
     if (!S.editing && S.pendingRefresh) { S.pendingRefresh = false; onFilesChanged([]); }
   };
-  setupEditor(ed, { onEnter: () => finish(true), onEsc: () => finish(false) });
+  setupEditor(ed, { onEnter: () => finish(true), onEsc: () => finish(true) });
   ed.addEventListener('blur', () => setTimeout(() => { if (!ed.contains(document.activeElement)) finish(true); }, 0));
   ed.focus();
   const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r);
@@ -1490,6 +1507,7 @@ async function onEscape() {
   if (!$('#cal').hidden) { $('#cal').hidden = true; return; }
   if (S.picking) { closePicker(); return; }
   if (S.multi) { setMulti(false); return; }
+  if (S.addEd) { S.addEd.ed.blur(); return; }
   if (S.addTo) { setAddTo(null); return; }
   if (S.ixSel.size) { setSel([]); return; }
   if (S.topicView) { await setTopicView(false); return; }
@@ -1629,7 +1647,7 @@ const PRACTICE = [
     done: (c) => more(c, 'small') },
   { el: () => lastBubble(), text: 'あとで見返したい吹き出しに印を付けます。吹き出しにマウスを乗せて、右下の ☆ を押してください。',
     done: (c) => more(c, 'marks') },
-  { el: '#ixInput', text: '左はインデックスです。左下の欄に要点や疑問を一言書いて（Enter は押さずに）、右の吹き出しをクリックしてください。その吹き出しへのリンクごと項目になります（Ctrl+クリックなら「あとで整理」の印を残す）。あとから足すときは、項目に乗せて出る ✎ を押してから吹き出しをクリックします。項目をクリックすると、指している吹き出しへ飛びます。',
+  { el: '#ixInput', text: '左はインデックスです。左下の欄に要点や疑問を一言書いて（Enter は押さずに）、右の吹き出しをクリックしてください。その吹き出しへのリンクごと項目になります（Ctrl+クリックなら「あとで整理」の印を残す）。あとから直したり足したりするときは、項目に乗せて出る ✎ を押します（文を直せて、吹き出しをクリックすると足せる。Enter で保存）。項目をクリックすると、指している吹き出しへ飛びます。',
     done: (c) => more(c, 'linked') },
   { el: () => $('#ixInner .ix'), text: '項目にトピック（分類）を付けます。項目に乗せて右上のタグの形を押し、名前を打って Enter（新しく作れます）。/ で階層にできます（例: 練習/はじめて）。',
     done: (c) => more(c, 'topics') },
