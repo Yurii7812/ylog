@@ -13,6 +13,8 @@ const GROUP_RE = /^\d{8}-\d{6}\.md$/;
 const isImg = (f) => /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(f);
 const hm = (t) => `${t.slice(0, 2)}:${t.slice(2, 4)}`;
 const key = (date, time) => `${date}#${time}`;
+// タグの形（トピックを付けるボタン）
+const TAG_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>';
 
 const S = {
   dir: '', dirUrl: '', pages: [], date: null,
@@ -986,7 +988,7 @@ function renderIndex({ scroll } = {}) {
     let html = it.topic ? `<div class="tp" title="${esc(it.topic)}（クリックで絞り込む）">${esc(topicShown(it.topic))}</div>` : '';
     if (head.length) html += `<div class="tt">${head.map((l) => esc(l)).join('<br>')}</div>`;
     if (ids.length) html += '<div class="ids">' + ids.map((m) => renderLine(m, { date: null, links: S.ix.links })).join('') + '</div>';
-    html += '<span class="tpe" title="トピックを付ける・変える（/ でも）">トピック…</span>';
+    html += `<span class="tpe" title="トピックを付ける・変える（/ でも）">${TAG_ICON}</span>`;
     row.innerHTML = html;
     inner.appendChild(row);
   }

@@ -45,8 +45,9 @@ body.nopanel #resizer{display:none}
 .ix .ids{display:flex;flex-wrap:wrap;gap:0 10px;font-size:14px;line-height:1.5}
 .ix .tp{display:inline-block;max-width:100%;font-size:12px;color:var(--dim);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.5}
 .ix .tp:hover{color:var(--fg);text-decoration:underline}
-.ix .tpe{position:absolute;top:6px;right:6px;font-size:12px;color:var(--dim);background:#2c3138;border:1px solid var(--line);border-radius:6px;
-  padding:0 8px;cursor:pointer;visibility:hidden;white-space:nowrap;line-height:1.7}
+.ix .tpe{position:absolute;top:6px;right:6px;display:flex;align-items:center;justify-content:center;width:24px;height:24px;
+  color:var(--dim);border-radius:5px;cursor:pointer;visibility:hidden}
+.ix .tpe:hover{background:#363c44}
 .ix:hover .tpe{visibility:visible}
 .ix .tpe:hover{color:var(--fg)}
 .ix.sel{background:#2c3138}
