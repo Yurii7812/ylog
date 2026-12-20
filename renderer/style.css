@@ -34,13 +34,18 @@ body.nopanel #panel{display:none}
 #topicBtn.f{border-color:var(--link);color:var(--link)}
 #ixList{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
 #ixList > .inner{margin-top:auto}
-.ix{display:flex;gap:10px;align-items:baseline;padding:7px 8px;border-bottom:1px solid var(--line);border-radius:4px;
-  line-height:1.5;cursor:default;user-select:none}
+.ix{position:relative;padding:7px 8px;border-bottom:1px solid var(--line);border-radius:4px;line-height:1.5;cursor:default;user-select:none}
 .ix:hover{background:#262a30}
-.ix .tx{flex:1;min-width:0;overflow-wrap:anywhere}
-.ix .tx .lk{font-size:15px}
-.ix .tp{flex:none;max-width:40%;font-size:13px;color:var(--dim);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ix .tp:hover{color:var(--fg)}
+.ix .tt{overflow-wrap:anywhere}
+.ix .sub{display:flex;gap:8px;align-items:center;margin-top:1px}
+.ix .ids{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:0 10px;font-size:14px;line-height:1.5}
+.ix .tp{flex:none;max-width:60%;margin-left:auto;font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:10px;padding:0 8px;
+  cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.6}
+.ix .tp:hover{color:var(--fg);border-color:var(--dim)}
+.ix .tpe{position:absolute;top:6px;right:6px;font-size:12px;color:var(--dim);background:#2c3138;border:1px solid var(--line);border-radius:6px;
+  padding:0 8px;cursor:pointer;visibility:hidden;white-space:nowrap;line-height:1.7}
+.ix:hover .tpe{visibility:visible}
+.ix .tpe:hover{color:var(--fg)}
 .ix.sel{background:#2c3138}
 .ix.tgt{background:var(--sel);outline:1px solid var(--link)}
 .ix.flash{outline:1px solid var(--fg)}
@@ -126,13 +131,13 @@ body.cls .b:not(.reg){opacity:.75}
 .b img.att{display:block;max-width:320px;max-height:320px;border-radius:6px;margin:4px 0;cursor:zoom-in}
 .fc{display:inline-block;border:1px solid #4b6f5a;border-radius:6px;padding:0 8px;font-size:15px;cursor:pointer;margin:2px 0}
 .fc:hover{border-color:var(--fg)}
-/* 区切り: 大は太い二重線（幅いっぱい）、小は右寄せの破線。乗せると × で消せる */
+/* 区切り: 大は太い二重線、小は破線（どちらも幅いっぱい）。乗せると × で消せる */
 .sep{display:flex;align-items:center;gap:8px;padding:5px 0;user-select:none}
 .sep .ln{flex:1}
 .sep.big{margin:16px 0 8px}
 .sep.big .ln{border-top:5px double #7d858f}
 .sep.sm{margin:2px 0}
-.sep.sm .ln{flex:none;width:260px;margin-left:auto;border-top:2px dashed #6f7781}
+.sep.sm .ln{border-top:2px dashed #6f7781}
 .sep .x{flex:none;width:22px;text-align:center;color:var(--dim);cursor:pointer;visibility:hidden;font-size:15px;line-height:1}
 .sep:hover .x{visibility:visible}
 .sep .x:hover{color:var(--fg)}

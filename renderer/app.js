@@ -979,17 +979,17 @@ function renderIndex({ scroll } = {}) {
     row.className = 'ix';
     row.dataset.id = it.id;
     if (S.ixSel.has(it.id)) row.classList.add('sel');
-    const tx = document.createElement('div');
-    tx.className = 'tx';
-    tx.innerHTML = it.text.split('\n').map((l) => renderLine(l, { date: null, links: S.ix.links })).join('<br>');
-    row.appendChild(tx);
-    if (it.topic) {
-      const tp = document.createElement('span');
-      tp.className = 'tp';
-      tp.textContent = it.topic.split('/').pop();
-      tp.title = `${it.topic}（クリックで絞り込む）`;
-      row.appendChild(tp);
+    // 1段目: 見出し（リンクを除いた文・幅いっぱい）。2段目: 左に ID（リンク）、右にトピック
+    const ids = [];
+    const head = it.text.replace(LINK_RE, (m, img) => { if (!img) ids.push(m); return ''; })
+      .split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    let html = head.length ? `<div class="tt">${head.map((l) => esc(l)).join('<br>')}</div>` : '';
+    if (ids.length || it.topic) {
+      html += '<div class="sub"><span class="ids">' + ids.map((m) => renderLine(m, { date: null, links: S.ix.links })).join('') + '</span>'
+        + (it.topic ? `<span class="tp" title="${esc(it.topic)}（クリックで絞り込む）">${esc(topicShown(it.topic))}</span>` : '') + '</div>';
     }
+    html += '<span class="tpe" title="トピックを付ける・変える（/ でも）">トピック…</span>';
+    row.innerHTML = html;
     inner.appendChild(row);
   }
   if (!inner.children.length) {
@@ -1004,6 +1004,12 @@ function renderIndex({ scroll } = {}) {
   ixInput.dataset.ph = S.filter.kind === 'path' ? `${filterLabel().replace(/ › 未細分化$/, '')} に書く（/ でトピック）` : 'タイトル・要点・疑問（/ でトピック）';
   if (scroll === 'bottom' || atBottom) ixList.scrollTop = ixList.scrollHeight; else ixList.scrollTop = prevTop;
   syncTarget();
+}
+// 項目に出すトピック名: 今の絞り込みの下なら、その下の部分だけ
+function topicShown(t) {
+  const f = S.filter;
+  if (f.kind === 'path' && t.startsWith(f.path + '/')) return t.slice(f.path.length + 1).split('/').join(' › ');
+  return t.split('/').join(' › ');
 }
 function flashItem(id) {
   const row = $(`#ixInner .ix[data-id="${id}"]`);
@@ -1033,6 +1039,10 @@ $('#ixInner').addEventListener('click', (e) => {
   const id = row.dataset.id;
   const lk = e.target.closest('.lk[data-time]');
   if (lk && !e.ctrlKey && !e.shiftKey) { goTo(lk.dataset.date, lk.dataset.time); return; }
+  if (e.target.closest('.tpe')) {
+    openPicker(S.ixSel.has(id) ? [...S.ixSel] : [id]);
+    return;
+  }
   if (e.target.closest('.tp') && !e.ctrlKey && !e.shiftKey) {
     const it = S.ix.items.find((x) => x.id === id);
     setFilter({ kind: 'path', path: it.topic });
@@ -1054,7 +1064,7 @@ $('#ixInner').addEventListener('click', (e) => {
 });
 $('#ixInner').addEventListener('dblclick', (e) => {
   const row = e.target.closest('.ix');
-  if (row && !row.querySelector('.ed') && !e.target.closest('.lk, .tp')) editItem(row);
+  if (row && !row.querySelector('.ed') && !e.target.closest('.lk, .tp, .tpe')) editItem(row);
 });
 $('#ixInner').addEventListener('contextmenu', (e) => {
   const row = e.target.closest('.ix');
@@ -1139,7 +1149,7 @@ function pickCandidate(cands) {
 setupEditor(ixInput, { onEnter: () => commitIx(), onInput: onIxInput });
 ixInput.addEventListener('keydown', (e) => {
   if (e.isComposing || e.keyCode === 229) return;
-  if ((e.key === '/' || e.key === '／') && !ixHasText()) { e.preventDefault(); openPicker(S.ixSel.size ? [...S.ixSel] : null); }
+  if ((e.key === '/' || e.key === '／') && !ixHasText()) { e.preventDefault(); openPicker(pickTargets()); }
 });
 function onIxInput() {
   if (ixHasText() && S.target) S.target = null;   // 書き始めたら、追加先は新しい項目
@@ -1221,9 +1231,15 @@ function quickFind() {
 // ---------- トピックを選ぶ（パネル全体が切り替わる） ----------
 
 const pq = $('#pq');
-$('#topicBtn').onclick = () => openPicker(S.ixSel.size ? [...S.ixSel] : null);
+$('#topicBtn').onclick = () => openPicker(null);   // 左上のボタンは、いつも絞り込み
 $('#pClose').onclick = () => closePicker();
 
+// / で付ける先: 選んだ項目（Ctrl/Shift）か、追加先の項目。どちらもなければ絞り込み
+function pickTargets() {
+  if (S.ixSel.size) return [...S.ixSel];
+  if (S.target && S.ix.items.some((i) => i.id === S.target)) return [S.target];
+  return null;
+}
 async function openPicker(assign) {
   S.picking = { assign: assign && assign.length ? assign : null, act: 0, rows: [] };
   S.topics = await call('topics');
@@ -1438,7 +1454,7 @@ document.addEventListener('keydown', async (e) => {
   const ae = document.activeElement;
   if (e.key === 'Escape') { onEscape(); return; }
   if ((e.key === '/' || e.key === '／') && !e.ctrlKey && !inEditable(ae) && !topDialog()) {
-    e.preventDefault(); openPicker(S.ixSel.size ? [...S.ixSel] : null); return;
+    e.preventDefault(); openPicker(pickTargets()); return;
   }
   if (!e.ctrlKey || e.altKey || e.metaKey) return;
   if (topDialog() && !['f'].includes(k)) return;
