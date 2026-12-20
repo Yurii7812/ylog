@@ -40,7 +40,7 @@ function toast(msg, ms = 1600) {
 }
 const FAIL = Symbol('fail');
 async function safe(fn) {
-  try { return await fn(); } catch (e) { toast(e.message); return FAIL; }
+  try { return await fn(); } catch (e) { toast(t(e.message)); return FAIL; }
 }
 const fileUrl = (f) => `${S.dirUrl}/${encodeURIComponent(f)}`;
 const isNarrow = () => window.innerWidth < 760;
@@ -263,7 +263,7 @@ function bubbleEl(b, ctx) {
   row.className = 'r';
   row.dataset.date = ctx.date; row.dataset.time = b.time;
   const hb = document.createElement('span');
-  hb.className = 'hb'; hb.textContent = '↩'; hb.title = '続きを書く（Ctrl+クリック）';
+  hb.className = 'hb'; hb.textContent = '↩'; hb.title = t('続きを書く（Ctrl+クリック）');
   const el = document.createElement('div');
   el.className = 'b';
   if (S.picked.has(key(ctx.date, b.time))) el.classList.add('sel');
@@ -279,13 +279,13 @@ function fillBubble(el, b, ctx) {
     const info = ctx.links[q.target];
     const bt = q.target.match(/^(?:(\d{4}-\d{2}-\d{2})\.md)?#(\d{6})$/);
     const date = bt[1] || ctx.date;
-    const sn = info ? (info.exists ? info.snippet : '（見つからない）') : q.label;
-    html += `<div class="q" data-date="${date}" data-time="${bt[2]}"><span>${esc(sn || q.label)}</span><span class="thr" title="この続きのつながりだけを出す">連なり</span></div>`;
+    const sn = info ? (info.exists ? info.snippet : t('（見つからない）')) : q.label;
+    html += `<div class="q" data-date="${date}" data-time="${bt[2]}"><span>${esc(sn || q.label)}</span><span class="thr" title="${t('この続きのつながりだけを出す')}">${t('連なり')}</span></div>`;
   }
   html += '<div class="tx">' + rest.split('\n').map((l) => renderLine(l, ctx)).join('<br>') + '</div>';
   const long = rest.length > 300 || rest.split('\n').length > 6;
-  if (ctx.fold && long) html += '<div class="more">…全文</div>';
-  html += `<div class="ft"><span class="regn"></span><span class="ab" data-a="left" title="追加先に入れて、印を外す">←</span><span class="ab" data-a="plus" title="追加先に入れる（印は残す）">+</span><span class="st" title="あとで整理">☆</span><span class="t" title="${esc(ctx.id || '')}（クリックで ID をコピー）">${hm(b.time)}</span></div>`;
+  if (ctx.fold && long) html += `<div class="more">${t('…全文')}</div>`;
+  html += `<div class="ft"><span class="regn"></span><span class="ab" data-a="left" title="${t('追加先に入れて、印を外す')}">←</span><span class="ab" data-a="plus" title="${t('追加先に入れる（印は残す）')}">+</span><span class="st" title="${t('あとで整理')}">☆</span><span class="t" title="${esc(ctx.id || '')}${t('（クリックで ID をコピー）')}">${hm(b.time)}</span></div>`;
   el.innerHTML = html;
   el.classList.toggle('fold', !!(ctx.fold && long));
   decorateBubble(el);
@@ -299,16 +299,16 @@ function decorateBubble(el) {
   if (st) { st.textContent = marked ? '★' : '☆'; st.classList.toggle('on', marked); }
   el.classList.toggle('reg', n > 0);
   const rg = $('.regn', el);
-  if (rg) rg.textContent = S.later && n ? `登録済み ${n}` : '';
+  if (rg) rg.textContent = S.later && n ? t('登録済み {n}', { n }) : '';
 }
 function decorateAll() { $$('#stream .b, #dialogs .b').forEach((el) => { if (el._b) decorateBubble(el); }); }
 
 function sepEl(b, ctx) {
   const d = document.createElement('div');
   d.className = `sep ${b.type === 'big' ? 'big' : 'sm'}`;
-  d.title = b.type === 'big' ? '区切り（---）' : '小区切り（-）';
+  d.title = b.type === 'big' ? t('区切り（---）') : t('小区切り（-）');
   d.dataset.index = b.index; d.dataset.type = b.type; d.dataset.date = ctx.date;
-  d.innerHTML = '<span class="ln"></span><span class="x" title="この区切りを消す">×</span>';
+  d.innerHTML = `<span class="ln"></span><span class="x" title="${t('この区切りを消す')}">×</span>`;
   return d;
 }
 async function deleteSep(sep) {
@@ -383,7 +383,7 @@ function renderStream() {
   inner.textContent = '';
   if (S.mode === 'all' && !S.later && !S.thread && S.pages.length > S.allCount) {
     const more = document.createElement('div');
-    more.className = 'pill'; more.textContent = '上へ進むと前の日'; more.style.opacity = '.6';
+    more.className = 'pill'; more.textContent = t('上へ進むと前の日'); more.style.opacity = '.6';
     inner.appendChild(more);
   }
   for (const sec of S.view) {
@@ -404,7 +404,7 @@ function renderStream() {
   }
   if ((S.later || S.thread) && !S.view.length) {
     const e = document.createElement('div');
-    e.className = 'pill'; e.textContent = S.later ? '印の付いた吹き出しはない' : '見つからない';
+    e.className = 'pill'; e.textContent = S.later ? t('印の付いた吹き出しはない') : t('見つからない');
     inner.appendChild(e);
   }
   updateBar();
@@ -417,9 +417,9 @@ function updateBar() {
   const i = S.pages.indexOf(S.date);
   $('#prev').disabled = i <= 0;
   $('#next').disabled = i < 0 || i >= S.pages.length - 1;
-  $('#modeBtn').textContent = S.mode === 'day' ? '日付別' : '全期間';
+  $('#modeBtn').textContent = S.mode === 'day' ? t('日付別') : t('全期間');
   const n = S.marks.later.size;
-  $('#laterBtn').textContent = n ? `あとで整理 ${n}` : 'あとで整理';
+  $('#laterBtn').textContent = n ? t('あとで整理 {n}', { n }) : t('あとで整理');
   $('#laterBtn').classList.toggle('on', S.later);
   $('#clsBtn').classList.toggle('on', S.cls);
   document.body.classList.toggle('cls', S.cls);
@@ -427,8 +427,8 @@ function updateBar() {
   band.hidden = !special;
   if (S.thread) {
     const c = $$('#streamInner .r[data-time]').length;
-    $('#bandText').textContent = `連なり（${c}件・日付をまたいで時系列）`;
-  } else if (S.later) $('#bandText').textContent = `あとで整理（${n}件）`;
+    $('#bandText').textContent = t('連なり（{c}件・日付をまたいで時系列）', { c });
+  } else if (S.later) $('#bandText').textContent = t('あとで整理（{n}件）', { n });
   $('#unmarkAll').hidden = !S.later || !!S.thread || !n;
   updateDateLabel();
 }
@@ -465,7 +465,7 @@ function flashBubble(date, time) {
 
 async function goTo(date, time) {
   await refreshPages();
-  if (!S.pages.includes(date)) { toast('見つからない'); return; }
+  if (!S.pages.includes(date)) { toast(t('見つからない')); return; }
   if (S.later || S.thread) { S.later = false; S.thread = null; }
   S.date = date;
   if (S.mode === 'all') ensureLoaded(date);
@@ -505,33 +505,33 @@ function bubbleFromEl(el) { const b = el.closest('.b'); return b && b._b ? b : n
 
 stream.addEventListener('click', (e) => onBubbleAreaClick(e));
 function onBubbleAreaClick(e, { inSearch } = {}) {
-  const t = e.target;
-  const sx = t.closest('.sep .x');
+  const tg = e.target;
+  const sx = tg.closest('.sep .x');
   if (sx && !inSearch) { deleteSep(sx.parentElement); return; }
-  const hbEl = t.closest('.hb');
+  const hbEl = tg.closest('.hb');
   if (hbEl) { const b = $('.b', hbEl.parentElement); addQuote(b._ctx.date, b._b.time); return; }
-  const bEl = bubbleFromEl(t);
+  const bEl = bubbleFromEl(tg);
   if (!bEl) return;
   if (bEl.querySelector('.ed')) return; // 編集中
   const date = bEl._ctx.date; const time = bEl._b.time;
   const ref = [{ date, time }];
-  if (t.closest('.ab')) { addToTarget(ref, t.closest('.ab').dataset.a === 'left'); return; }
-  if (t.closest('.st')) { toggleLater(ref); return; }
-  if (t.closest('.thr')) { const q = t.closest('.q'); if (inSearch) closeDialogs(); openThread(q.dataset.date, q.dataset.time); return; }
-  if (t.closest('.more')) { bEl.classList.remove('fold'); t.closest('.more').remove(); return; }
+  if (tg.closest('.ab')) { addToTarget(ref, tg.closest('.ab').dataset.a === 'left'); return; }
+  if (tg.closest('.st')) { toggleLater(ref); return; }
+  if (tg.closest('.thr')) { const q = tg.closest('.q'); if (inSearch) closeDialogs(); openThread(q.dataset.date, q.dataset.time); return; }
+  if (tg.closest('.more')) { bEl.classList.remove('fold'); tg.closest('.more').remove(); return; }
   if (S.multi && !inSearch) { togglePick(date, time, bEl); return; }
   if (e.ctrlKey) { e.preventDefault(); addQuote(date, time); return; }
-  if (t.closest('.t')) { copyId(bEl); return; }
-  const lk = t.closest('.lk, .q');
+  if (tg.closest('.t')) { copyId(bEl); return; }
+  const lk = tg.closest('.lk, .q');
   if (lk) {
     if (inSearch) closeDialogs();
     if (lk.dataset.time) goTo(lk.dataset.date, lk.dataset.time);
-    else if (lk.dataset.group) toast('グループはインデックスに移した（元のファイルは old-groups/）');
+    else if (lk.dataset.group) toast(t('グループはインデックスに移した（元のファイルは old-groups/）'));
     else if (lk.dataset.url) window.open(lk.dataset.url);
     return;
   }
-  if (t.matches('img.att')) { openViewer(fileUrl(t.dataset.file)); return; }
-  const fc = t.closest('.fc');
+  if (tg.matches('img.att')) { openViewer(fileUrl(tg.dataset.file)); return; }
+  const fc = tg.closest('.fc');
   if (fc) { call('openFile', fc.dataset.file); return; }
   if (String(getSelection()).length) return;
   startEdit(bEl);
@@ -540,7 +540,7 @@ function onBubbleAreaClick(e, { inSearch } = {}) {
 async function copyId(bEl) {
   const id = await call('idLabel', bEl._ctx.date, bEl._b.time);
   await navigator.clipboard.writeText(id);
-  toast('コピーした');
+  toast(t('コピーした'));
 }
 
 async function addQuote(date, time) {
@@ -562,7 +562,7 @@ async function toggleLater(refs) {
 // インデックスの追加先へ入れる。left: 「あとで整理」の印も外す
 async function addToTarget(refs, left) {
   const tgt = effectiveTarget();
-  if (!tgt) { toast('左で項目を選ぶか、書き始めてから'); return; }
+  if (!tgt) { toast(t('左で項目を選ぶか、書き始めてから')); return; }
   if (tgt === 'new') {
     for (const r of refs) {
       if (S.draftRefs.some((x) => x.date === r.date && x.time === r.time)) continue;
@@ -573,12 +573,12 @@ async function addToTarget(refs, left) {
   const marked = refs.filter((r) => S.marks.later.has(key(r.date, r.time)));
   if (left && marked.length) await safe(() => call('setLater', marked, false));
   if (tgt === 'new') {
-    if (S.autoCommit) { await commitIx({ select: true }); toast(`項目を作った（続けて ← / + で同じ項目に入る）${left && marked.length ? '・印を外した' : ''}`); }
-    else toast(`新しい項目に入れた（Enter で確定）${left && marked.length ? '・印を外した' : ''}`);
+    if (S.autoCommit) { await commitIx({ select: true }); toast(t('項目を作った（続けて ← / + で同じ項目に入る）') + (left && marked.length ? t('・印を外した') : '')); }
+    else toast(t('新しい項目に入れた（Enter で確定）') + (left && marked.length ? t('・印を外した') : ''));
   } else {
     await refreshIndex();
     const it = S.ix.items.find((x) => x.id === tgt);
-    toast(`「${it ? itemTitle(it, 16) : ''}」に入れた${left && marked.length ? '・印を外した' : ''}`);
+    toast(t('「{x}」に入れた', { x: it ? itemTitle(it, 16) : '' }) + (left && marked.length ? t('・印を外した') : ''));
   }
   await refreshMarks();
   if (S.later && left && marked.length && !S.thread) await loadStream({ keep: true });
@@ -617,7 +617,7 @@ function startEdit(bEl) {
 }
 
 async function deleteBubbles(items) {
-  const ok = await confirmBox(items.length > 1 ? `${items.length}個の吹き出しを削除する？` : 'この吹き出しを削除する？');
+  const ok = await confirmBox(items.length > 1 ? t('{n}個の吹き出しを削除する？', { n: items.length }) : t('この吹き出しを削除する？'));
   if (!ok) return;
   for (const it of items) await safe(() => call('deleteBubble', it.date, it.time));
   S.picked.clear();
@@ -631,7 +631,7 @@ stream.addEventListener('contextmenu', (e) => {
   const sep = e.target.closest('.sep');
   if (sep) {
     e.preventDefault();
-    showMenu(e, [['この区切りを消す', () => deleteSep(sep)]]);
+    showMenu(e, [[t('この区切りを消す'), () => deleteSep(sep)]]);
     return;
   }
   const bEl = bubbleFromEl(e.target);
@@ -642,14 +642,14 @@ stream.addEventListener('contextmenu', (e) => {
   const noTarget = !effectiveTarget();
   const q = $('.q', bEl);
   showMenu(e, [
-    ['← インデックスに入れて印を外す', () => addToTarget(items, true), noTarget],
-    ['+ インデックスに入れる', () => addToTarget(items, false), noTarget],
-    [items.every((x) => S.marks.later.has(key(x.date, x.time))) ? 'あとで整理の印を外す' : 'あとで整理の印を付ける', () => toggleLater(items)],
-    ['引用（続きを書く）', () => items.forEach((x) => addQuote(x.date, x.time))],
-    ['連なりを表示', () => openThread(q ? q.dataset.date : it.date, q ? q.dataset.time : it.time)],
-    ['編集', () => startEdit(bEl), S.multi],
-    ['複数選択', () => setMulti(true)],
-    ['削除', () => deleteBubbles(items)],
+    [t('← インデックスに入れて印を外す'), () => addToTarget(items, true), noTarget],
+    [t('+ インデックスに入れる'), () => addToTarget(items, false), noTarget],
+    [items.every((x) => S.marks.later.has(key(x.date, x.time))) ? t('あとで整理の印を外す') : t('あとで整理の印を付ける'), () => toggleLater(items)],
+    [t('引用（続きを書く）'), () => items.forEach((x) => addQuote(x.date, x.time))],
+    [t('連なりを表示'), () => openThread(q ? q.dataset.date : it.date, q ? q.dataset.time : it.time)],
+    [t('編集'), () => startEdit(bEl), S.multi],
+    [t('複数選択'), () => setMulti(true)],
+    [t('削除'), () => deleteBubbles(items)],
   ]);
 });
 
@@ -667,7 +667,7 @@ function togglePick(date, time, bEl) {
   updateSelBand();
 }
 function updateSelBand() {
-  $('#selCount').textContent = `${S.picked.size}個 選択中`;
+  $('#selCount').textContent = t('{n}個 選択中', { n: S.picked.size });
   const noTarget = !effectiveTarget();
   $('#selLeft').disabled = $('#selPlus').disabled = noTarget || !S.picked.size;
 }
@@ -690,14 +690,14 @@ function renderChips() {
   S.quotes.forEach((q, i) => {
     const c = document.createElement('span');
     c.className = 'chip';
-    c.innerHTML = `<span>↩ ${esc(q.snippet)}</span><span class="x" title="外す">×</span>`;
+    c.innerHTML = `<span>↩ ${esc(q.snippet)}</span><span class="x" title="${t('外す')}">×</span>`;
     $('.x', c).onclick = () => { S.quotes.splice(i, 1); renderChips(); };
     box.appendChild(c);
   });
   S.atts.forEach((a, i) => {
     const c = document.createElement('span');
     c.className = 'chip';
-    c.innerHTML = (a.image ? `<img src="${esc(fileUrl(a.file))}" alt="">` : '') + `<span>${esc(a.name)}</span><span class="x" title="外す">×</span>`;
+    c.innerHTML = (a.image ? `<img src="${esc(fileUrl(a.file))}" alt="">` : '') + `<span>${esc(a.name)}</span><span class="x" title="${t('外す')}">×</span>`;
     $('.x', c).onclick = () => { S.atts.splice(i, 1); renderChips(); };
     box.appendChild(c);
   });
@@ -730,7 +730,7 @@ async function send() {
     S.quotes = []; S.atts = []; renderChips();
     await refreshPages();
     if (shows) { if (S.mode === 'day') S.date = r.date; await loadStream({ scroll: 'bottom' }); }
-    else toast(`${r.date.slice(5)} に追加した`);
+    else toast(t('{d} に追加した', { d: r.date.slice(5) }));
   } catch (e) { toast(e.message); } finally { sending = false; }
 }
 
@@ -741,7 +741,7 @@ async function separator(kind) {
   await refreshPages();
   const shows = showsLatest(r.date) || (!S.later && !S.thread && S.date === latestBefore);
   if (shows && (r.created || r.added || S.date === r.date)) { if (S.mode === 'day') S.date = r.date; await loadStream({ scroll: 'bottom' }); }
-  else if (r.added || r.created) toast(`${r.date.slice(5)} に追加した`);
+  else if (r.added || r.created) toast(t('{d} に追加した', { d: r.date.slice(5) }));
 }
 
 $('#bigBtn').onclick = () => separator('big');
@@ -771,7 +771,7 @@ $('#clsBtn').onclick = () => { S.cls = !S.cls; updateBar(); };
 $('#bandClose').onclick = () => (S.thread ? closeThread() : setLaterView(false));
 $('#unmarkAll').onclick = async () => {
   const n = S.marks.later.size;
-  if (!n || !(await confirmBox(`「あとで整理」の印を ${n}個 全部外す？`))) return;
+  if (!n || !(await confirmBox(t('「あとで整理」の印を {n}個 全部外す？', { n })))) return;
   await safe(() => call('clearLater'));
   await refreshMarks();
   await loadStream({ scroll: 'bottom' });
@@ -797,8 +797,8 @@ async function renderCal() {
   const first = new Date(y, m - 1, 1);
   const days = new Date(y, m, 0).getDate();
   const lead = (first.getDay() + 6) % 7;
-  let h = `<div class="mh"><span id="cPrev">‹</span><b>${y}年${m}月</b><span id="cNext">›</span></div><div class="grid">`;
-  for (const w of '月火水木金土日') h += `<div class="wd">${w}</div>`;
+  let h = `<div class="mh"><span id="cPrev">‹</span><b>${t('{y}年{m}月', { y, m })}</b><span id="cNext">›</span></div><div class="grid">`;
+  for (const w of t('月火水木金土日')) h += `<div class="wd">${w}</div>`;
   for (let i = 0; i < lead; i++) h += '<div></div>';
   for (let d = 1; d <= days; d++) {
     const ds = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -859,7 +859,7 @@ function closeDialogs() { $$('#dialogs .dlgback').forEach((d) => (d._cancel ? d.
 
 function confirmBox(msg) {
   return new Promise((res) => {
-    const { back, dlg, close } = dialog(`<div>${esc(msg)}</div><div class="btns"><button class="no">やめる</button><button class="yes on">はい</button></div>`);
+    const { back, dlg, close } = dialog(`<div>${esc(msg)}</div><div class="btns"><button class="no">${t('やめる')}</button><button class="yes on">${t('はい')}</button></div>`);
     const done = (v) => { close(); res(v); };
     back._cancel = () => done(false);
     $('.no', dlg).onclick = () => done(false);
@@ -870,7 +870,7 @@ function confirmBox(msg) {
 }
 function promptBox(title, value = '') {
   return new Promise((res) => {
-    const { back, dlg, close } = dialog(`<div class="s">${esc(title)}</div><input type="text"><div class="btns"><button class="no">やめる</button><button class="yes on">決める</button></div>`);
+    const { back, dlg, close } = dialog(`<div class="s">${esc(title)}</div><input type="text"><div class="btns"><button class="no">${t('やめる')}</button><button class="yes on">${t('決める')}</button></div>`);
     const inp = $('input', dlg); inp.value = value;
     const done = (v) => { close(); res(v); };
     back._cancel = () => done(null);
@@ -898,7 +898,7 @@ document.addEventListener('mouseover', async (e) => {
   let txt = tipCache.get(k);
   if (txt === undefined) {
     const b = await call('getBubble', lk.dataset.date, lk.dataset.time);
-    txt = b ? `${lk.dataset.date}　${textSnippet(b.text)}` : '見つからない';
+    txt = b ? `${lk.dataset.date}　${textSnippet(b.text)}` : t('見つからない');
     tipCache.set(k, txt);
   }
   if (!lk.matches(':hover')) return;
@@ -932,10 +932,10 @@ function syncTarget() {
   document.body.classList.toggle('has-target', !!tgt);
   const band = $('#target');
   band.hidden = !tgt;
-  if (tgt === 'new') $('#targetLabel').textContent = '追加先：書いている新しい項目（Enter で確定）';
+  if (tgt === 'new') $('#targetLabel').textContent = t('追加先：書いている新しい項目（Enter で確定）');
   else if (tgt) {
     const it = S.ix.items.find((i) => i.id === tgt);
-    $('#targetLabel').textContent = `追加先：「${itemTitle(it)}」`;
+    $('#targetLabel').textContent = t('追加先：「{x}」', { x: itemTitle(it) });
   }
   $$('#ixInner .ix').forEach((x) => x.classList.toggle('tgt', x.dataset.id === tgt));
   if (S.multi) updateSelBand();
@@ -950,9 +950,9 @@ function clearTarget() {
 
 function filterLabel() {
   const f = S.filter;
-  if (f.kind === 'all') return 'すべて';
-  if (f.kind === 'none') return 'トピック未設定';
-  return f.path.split('/').join(' › ') + (f.direct ? ' › 未細分化' : '');
+  if (f.kind === 'all') return t('すべて');
+  if (f.kind === 'none') return t('トピック未設定');
+  return f.path.split('/').join(' › ') + (f.direct ? ` › ${t('未細分化')}` : '');
 }
 function matchFilter(t) {
   const f = S.filter;
@@ -985,23 +985,23 @@ function renderIndex({ scroll } = {}) {
     const ids = [];
     const head = it.text.replace(LINK_RE, (m, img) => { if (!img) ids.push(m); return ''; })
       .split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
-    let html = it.topic ? `<div class="tp" title="${esc(it.topic)}（クリックで絞り込む）">${esc(topicShown(it.topic))}</div>` : '';
+    let html = it.topic ? `<div class="tp" title="${esc(it.topic)}${t('（クリックで絞り込む）')}">${esc(topicShown(it.topic))}</div>` : '';
     if (head.length) html += `<div class="tt">${head.map((l) => esc(l)).join('<br>')}</div>`;
     if (ids.length) html += '<div class="ids">' + ids.map((m) => renderLine(m, { date: null, links: S.ix.links })).join('') + '</div>';
-    html += `<span class="tpe" title="トピックを付ける・変える（/ でも）">${TAG_ICON}</span>`;
+    html += `<span class="tpe" title="${t('トピックを付ける・変える（/ でも）')}">${TAG_ICON}</span>`;
     row.innerHTML = html;
     inner.appendChild(row);
   }
   if (!inner.children.length) {
     const e = document.createElement('div');
     e.className = 's'; e.style.padding = '8px';
-    e.textContent = S.ix.items.length ? 'このトピックの項目はない' : '下に書くと、ここに並ぶ';
+    e.textContent = S.ix.items.length ? t('このトピックの項目はない') : t('下に書くと、ここに並ぶ');
     inner.appendChild(e);
   }
   const tb = $('#topicBtn');
   tb.textContent = filterLabel();
   tb.classList.toggle('f', S.filter.kind !== 'all');
-  ixInput.dataset.ph = S.filter.kind === 'path' ? `${filterLabel().replace(/ › 未細分化$/, '')} に書く（/ でトピック）` : 'タイトル・要点・疑問（/ でトピック）';
+  ixInput.dataset.ph = S.filter.kind === 'path' ? t('{x} に書く（/ でトピック）', { x: S.filter.path.split('/').join(' › ') }) : t('タイトル・要点・疑問（/ でトピック）');
   if (scroll === 'bottom' || atBottom) ixList.scrollTop = ixList.scrollHeight; else ixList.scrollTop = prevTop;
   syncTarget();
 }
@@ -1024,7 +1024,7 @@ function renderIxChips() {
   box.textContent = '';
   S.draftRefs.forEach((r, i) => {
     const c = document.createElement('span');
-    c.innerHTML = `<span class="lk" data-date="${r.date}" data-time="${r.time}">${esc(r.label)}</span><span class="x" title="外す">×</span>`;
+    c.innerHTML = `<span class="lk" data-date="${r.date}" data-time="${r.time}">${esc(r.label)}</span><span class="x" title="${t('外す')}">×</span>`;
     $('.x', c).onclick = () => { S.draftRefs.splice(i, 1); renderIxChips(); };
     $('.lk', c).onclick = () => goTo(r.date, r.time);
     box.appendChild(c);
@@ -1075,12 +1075,12 @@ $('#ixInner').addEventListener('contextmenu', (e) => {
   const ids = [...S.ixSel];
   const one = ids.length === 1;
   showMenu(e, [
-    ['追加先にする', () => setTarget(id), !one],
-    ['編集', () => editItem(row), !one],
-    [one ? 'トピックを付ける…' : `トピックを付ける…（${ids.length}件）`, () => openPicker(ids)],
-    ['トピックを外す', async () => { await safe(() => call('setTopic', ids, '')); S.ixSel.clear(); await refreshIndex(); }],
-    ['削除', async () => {
-      if (!(await confirmBox(one ? 'この項目を削除する？（日記の吹き出しは消えない）' : `${ids.length}件の項目を削除する？（日記の吹き出しは消えない）`))) return;
+    [t('追加先にする'), () => setTarget(id), !one],
+    [t('編集'), () => editItem(row), !one],
+    [one ? t('トピックを付ける…') : t('トピックを付ける…（{n}件）', { n: ids.length }), () => openPicker(ids)],
+    [t('トピックを外す'), async () => { await safe(() => call('setTopic', ids, '')); S.ixSel.clear(); await refreshIndex(); }],
+    [t('削除'), async () => {
+      if (!(await confirmBox(one ? t('この項目を削除する？（日記の吹き出しは消えない）') : t('{n}件の項目を削除する？（日記の吹き出しは消えない）', { n: ids.length })))) return;
       await safe(() => call('deleteItems', ids));
       if (ids.includes(S.target)) S.target = null;
       S.ixSel.clear();
@@ -1138,7 +1138,7 @@ function pickCandidate(cands) {
   return new Promise(async (res) => {
     const items = [];
     for (const c of cands) { const b = await call('getBubble', c.date, c.time); items.push({ ...c, sn: b ? textSnippet(b.text) : '' }); }
-    const { back, dlg, close } = dialog(`<div class="s">どれ？</div><div class="list">${items.map((c, i) => `<div class="opt" data-i="${i}">${esc(c.label)}<span class="sub">${esc(c.sn)}</span></div>`).join('')}</div>`);
+    const { back, dlg, close } = dialog(`<div class="s">${t('どれ？')}</div><div class="list">${items.map((c, i) => `<div class="opt" data-i="${i}">${esc(c.label)}<span class="sub">${esc(c.sn)}</span></div>`).join('')}</div>`);
     const done = (v) => { close(); res(v); };
     back._cancel = () => done(null);
     $$('.opt', dlg).forEach((el) => { el.onclick = () => done(items[+el.dataset.i]); });
@@ -1197,7 +1197,7 @@ function semicolon(el) {
 }
 function quickFind() {
   return new Promise((res) => {
-    const { back, dlg, close } = dialog('<input type="text" placeholder="吹き出しを探す"><div class="list"></div>');
+    const { back, dlg, close } = dialog(`<input type="text" placeholder="${t('吹き出しを探す')}"><div class="list"></div>`);
     const q = $('input', dlg); const list = $('.list', dlg);
     let opts = []; let act = 0; let timer = null;
     const done = (v) => { close(); res(v); };
@@ -1245,7 +1245,7 @@ async function openPicker(assign) {
   S.topics = await call('topics');
   document.body.classList.add('picking');
   $('#picker').hidden = false;
-  $('#pTitle').textContent = S.picking.assign ? `トピックを付ける（${S.picking.assign.length}件）` : 'トピック';
+  $('#pTitle').textContent = S.picking.assign ? t('トピックを付ける（{n}件）', { n: S.picking.assign.length }) : t('トピック');
   pq.value = '';
   renderPicker();
   pq.focus();
@@ -1263,10 +1263,10 @@ function pickerRows() {
   const rows = [];
   const items = S.ix.items;
   if (!q) {
-    if (S.picking.assign) rows.push({ kind: 'unset', name: 'トピックを外す', spec: true });
+    if (S.picking.assign) rows.push({ kind: 'unset', name: t('トピックを外す'), spec: true });
     else {
-      rows.push({ kind: 'all', name: 'すべて', count: items.length, spec: true });
-      rows.push({ kind: 'none', name: 'トピック未設定', count: items.filter((i) => !i.topic).length, spec: true });
+      rows.push({ kind: 'all', name: t('すべて'), count: items.length, spec: true });
+      rows.push({ kind: 'none', name: t('トピック未設定'), count: items.filter((i) => !i.topic).length, spec: true });
     }
     rows.push({ sep: true });
   }
@@ -1275,7 +1275,7 @@ function pickerRows() {
     const parts = t.path.split('/');
     rows.push({ kind: 'path', path: t.path, name: q ? parts.join(' / ') : parts[parts.length - 1], depth: q ? 0 : parts.length - 1, count: t.count, direct: t.hasChildren ? t.direct : null });
   }
-  if (q && !S.topics.some((t) => t.path === q)) rows.push({ kind: 'new', path: q, name: `＋ 新しいトピック「${q.split('/').join(' / ')}」` });
+  if (q && !S.topics.some((t) => t.path === q)) rows.push({ kind: 'new', path: q, name: t('＋ 新しいトピック「{x}」', { x: q.split('/').join(' / ') }) });
   return rows;
 }
 function renderPicker() {
@@ -1293,7 +1293,7 @@ function renderPicker() {
     const cur = !P.assign && ((r.kind === f.kind && r.kind !== 'path') || (r.kind === 'path' && f.kind === 'path' && f.path === r.path && !f.direct));
     if (cur) el.classList.add('cur');
     el.style.paddingLeft = `${8 + (r.depth || 0) * 20}px`;
-    el.innerHTML = `<span class="nm">${esc(r.name)}</span>${r.direct !== null && r.direct !== undefined && !P.assign ? `<span class="dr${f.kind === 'path' && f.direct && f.path === r.path ? ' act' : ''}" title="下に分けていない項目だけ">未細分化 ${r.direct}</span>` : ''}${r.count !== undefined ? `<span class="c">${r.count}</span>` : ''}`;
+    el.innerHTML = `<span class="nm">${esc(r.name)}</span>${r.direct !== null && r.direct !== undefined && !P.assign ? `<span class="dr${f.kind === 'path' && f.direct && f.path === r.path ? ' act' : ''}" title="${t('下に分けていない項目だけ')}">${t('未細分化')} ${r.direct}</span>` : ''}${r.count !== undefined ? `<span class="c">${r.count}</span>` : ''}`;
     el.onclick = (e) => choosePicker(r, !!e.target.closest('.dr'));
     if (r.kind === 'path') el.oncontextmenu = (e) => { e.preventDefault(); topicMenu(e, r.path); };
     list.appendChild(el);
@@ -1318,7 +1318,7 @@ async function choosePicker(r, direct) {
   if (P.assign) {
     const topic = r.kind === 'unset' ? '' : r.path;
     if (await safe(() => call('setTopic', P.assign, topic)) === FAIL) return;
-    toast(topic ? `「${topic}」にした` : 'トピックを外した');
+    toast(topic ? t('「{x}」にした', { x: topic }) : t('トピックを外した'));
     S.ixSel.clear();
     closePicker();
     await refreshIndex();
@@ -1333,22 +1333,22 @@ async function choosePicker(r, direct) {
 }
 function topicMenu(e, path) {
   showMenu(e, [
-    ['名前を変える・移す…', async () => {
-      const to = normTopic(await promptBox('新しい名前（/ で階層。別の親の下へ移すときは、親から書く）', path) || '');
+    [t('名前を変える・移す…'), async () => {
+      const to = normTopic(await promptBox(t('新しい名前（/ で階層。別の親の下へ移すときは、親から書く）'), path) || '');
       if (!to || to === path) return;
-      if (S.topics.some((t) => t.path === to) && !(await confirmBox(`「${to}」はもうある。一緒にする？`))) return;
+      if (S.topics.some((t) => t.path === to) && !(await confirmBox(t('「{x}」はもうある。一緒にする？', { x: to })))) return;
       if (await safe(() => call('renameTopic', path, to)) === FAIL) return;
       if (S.filter.kind === 'path' && under(S.filter.path, path)) S.filter = { ...S.filter, path: to + S.filter.path.slice(path.length) };
       await afterTopicChange();
     }],
-    ['この下に作る…', async () => {
-      const name = normTopic(await promptBox(`「${path}」の下に作るトピック`) || '');
+    [t('この下に作る…'), async () => {
+      const name = normTopic(await promptBox(t('「{x}」の下に作るトピック', { x: path })) || '');
       if (!name) return;
       pq.value = `${path}/${name}`; S.picking.act = 0; renderPicker(); pq.focus();
     }],
-    ['削除', async () => {
+    [t('削除'), async () => {
       const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-      if (!(await confirmBox(`トピック「${path}」を削除する？ じかに付いている項目は${parent ? `「${parent}」` : '未設定'}へ、下のトピックは一つ上へ移る（項目は消えない）`))) return;
+      if (!(await confirmBox(t('トピック「{x}」を削除する？ じかに付いている項目は{p}へ、下のトピックは一つ上へ移る（項目は消えない）', { x: path, p: parent ? `「${parent}」` : t('未設定') })))) return;
       if (await safe(() => call('deleteTopic', path)) === FAIL) return;
       if (S.filter.kind === 'path' && under(S.filter.path, path)) S.filter = { kind: 'all' };
       await afterTopicChange();
@@ -1366,19 +1366,19 @@ async function afterTopicChange() {
 
 function openSearch() {
   if ($('#dialogs .search')) { $('#dialogs .search').focus(); return; }
-  const { back, dlg, close } = dialog('<input type="text" class="search" placeholder="探す（in:index in:text topic: date: &quot;…&quot; -除く）"><div class="sug"></div><div class="list res"></div>', { wide: true });
+  const { back, dlg, close } = dialog(`<input type="text" class="search" placeholder="${esc(t('探す（in:index in:text topic: date: "…" -除く）'))}"><div class="sug"></div><div class="list res"></div>`, { wide: true });
   const q = $('input', dlg); const res = $('.res', dlg); const sug = $('.sug', dlg);
   back._cancel = close;
   let timer = null;
   const run = async () => {
-    const t = q.value;
+    const qv = q.value;
     suggest();
-    if (!t.trim()) { res.textContent = ''; return; }
-    const r = await call('search', t);
-    if (q.value !== t) return;
+    if (!qv.trim()) { res.textContent = ''; return; }
+    const r = await call('search', qv);
+    if (q.value !== qv) return;
     res.textContent = '';
     if (r.items.length) {
-      res.insertAdjacentHTML('beforeend', '<div class="sec">インデックス</div>');
+      res.insertAdjacentHTML('beforeend', `<div class="sec">${t('インデックス')}</div>`);
       for (const it of r.items) {
         const d = document.createElement('div');
         d.className = 'gres';
@@ -1394,7 +1394,7 @@ function openSearch() {
       }
     }
     if (r.blocks.length) {
-      res.insertAdjacentHTML('beforeend', '<div class="sec">本文</div>');
+      res.insertAdjacentHTML('beforeend', `<div class="sec">${t('本文')}</div>`);
       for (const blk of r.blocks) {
         const box = document.createElement('div');
         box.className = 'blk';
@@ -1410,7 +1410,7 @@ function openSearch() {
         res.appendChild(box);
       }
     }
-    if (!r.items.length && !r.blocks.length) res.innerHTML = '<div class="s">見つからない</div>';
+    if (!r.items.length && !r.blocks.length) res.innerHTML = `<div class="s">${t('見つからない')}</div>`;
   };
   const suggest = async () => {
     const m = q.value.match(/(\S*)$/);
@@ -1514,9 +1514,44 @@ $('#resizer').addEventListener('mousedown', (e) => {
 });
 $('#resizer').addEventListener('dblclick', () => { panel.style.width = ''; call('saveUi', { panelWidth: null }); });
 
+// ---------- 使い方（チュートリアル） ----------
+
+function openTutorial() {
+  if ($('#dialogs .tut')) return;
+  const pages = TUTORIAL[LANG] || TUTORIAL.ja;
+  let i = 0;
+  const { back, dlg, close } = dialog(`<div class="tut">
+    <div class="tnum s"></div><h2></h2><p></p>
+    <div class="btns"><label class="s">${t('言語')} <select class="lang"><option value="ja">日本語</option><option value="en">English</option></select></label>
+    <span class="sp"></span><button class="prev">${t('前へ')}</button><button class="next on">${t('次へ')}</button></div></div>`);
+  const done = () => { close(); call('saveUi', { tutorialSeen: true }); input.focus(); };
+  back._cancel = done;
+  const sel = $('.lang', dlg);
+  sel.value = LANG;
+  sel.onchange = () => { call('saveUi', { tutorialSeen: false }); call('setLang', sel.value); };
+  const show = () => {
+    $('.tnum', dlg).textContent = `${i + 1} / ${pages.length}`;
+    $('h2', dlg).textContent = pages[i][0];
+    $('p', dlg).textContent = pages[i][1];
+    $('.prev', dlg).disabled = i === 0;
+    $('.next', dlg).textContent = i === pages.length - 1 ? t('閉じる') : t('次へ');
+  };
+  $('.prev', dlg).onclick = () => { if (i > 0) { i--; show(); } };
+  $('.next', dlg).onclick = () => { if (i < pages.length - 1) { i++; show(); } else done(); };
+  dlg.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); $('.next', dlg).click(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); $('.prev', dlg).click(); }
+  });
+  show();
+  $('.next', dlg).focus();
+}
+$('#helpBtn').onclick = () => openTutorial();
+
 // ---------- 起動 ----------
 
 (async function init() {
+  document.documentElement.lang = LANG;
+  translateStatic();
   S.dir = await call('dir');
   S.dirUrl = (await call('fileUrl', 'x')).replace(/\/x$/, '');
   const st = await call('settings');
@@ -1529,5 +1564,6 @@ $('#resizer').addEventListener('dblclick', () => { panel.style.width = ''; call(
   await loadStream({ scroll: 'bottom' });
   await refreshIndex({ scroll: 'bottom' });
   input.focus();
-  if (st.migrated) toast(`グループ ${st.migrated.groups}個を インデックスへ移した（${st.migrated.items}項目・元は old-groups/）`, 5000);
+  if (!st.tutorialSeen) openTutorial();
+  if (st.migrated) toast(t('グループ {g}個を インデックスへ移した（{n}項目・元は old-groups/）', { g: st.migrated.groups, n: st.migrated.items }), 5000);
 })();

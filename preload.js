@@ -10,6 +10,7 @@ const call = async (name, ...args) => {
 
 contextBridge.exposeInMainWorld('ylog', {
   call,
+  lang: ipcRenderer.sendSync('lang'),
   pathForFile: (file) => webUtils.getPathForFile(file),
   onChanged: (fn) => ipcRenderer.on('changed', (_e, list) => fn(list)),
 });

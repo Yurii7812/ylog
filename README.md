@@ -2,7 +2,23 @@
 
 紙の日記と同じ考えで作った、チャット形式のジャーナリング（日記）アプリ。書くのはいつも「一番下に足す」だけ。大事なものは、あとで左のインデックス（ひとつだけ）に要点を書いて入れる。分類は、そのあとでトピックを付けるだけ。保存は全部ふつうの `.md` ファイル（日記は日付ごと、インデックスは `index.md`、あとで整理の印は `later.md`）。
 
-## 動かす（Linux）
+## 入れ方 / Install
+
+**Windows**: [Releases](https://github.com/Yurii7812/ylog/releases/latest) の `ylog-setup.exe` を開くだけ。
+（署名していないので「Windows によって PC が保護されました」と出たら「詳細情報」→「実行」。 / The installer is unsigned: click “More info” → “Run anyway”.）
+
+**macOS / Linux**: ターミナルで1行 / one line in a terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Yurii7812/ylog/main/install.sh | sh
+```
+
+- macOS: `/Applications/ylog.app` に入る（Apple Silicon / Intel を自動で選ぶ）。
+- Linux: `~/.local/share/ylog/ylog.AppImage` に入り、メニューと `ylog` コマンドから開ける。同じ行をもう一度流すと新しい版に上がる。
+
+初めて開くと、言語（日本語 / English）を選び、日記を置くフォルダを選び、使い方の案内が出る。案内は上の「?」でいつでも見られる。言語は案内の中で変えられる。
+
+## 開発 / Development
 
 ```sh
 git clone https://github.com/Yurii7812/ylog.git
@@ -11,9 +27,11 @@ npm install
 npm start
 ```
 
-初回に、日記を置くフォルダを選ぶ。環境変数 `YLOG_DIR` があれば、そのフォルダを使う。
+環境変数 `YLOG_DIR` があれば、そのフォルダを使う。
 
 - 試験: `npm test`（`src/store.js` の読み書き）
+- 配る物を作る: `npm run dist`。`v*` のタグを push すると、GitHub Actions が Windows / macOS / Linux 用を作って Releases に置く。
+- 言葉: `renderer/i18n.js`（日本語の文が鍵。英語の表と使い方の案内）
 - 仕様: [docs/SPEC.md](docs/SPEC.md)
 
 ## キー

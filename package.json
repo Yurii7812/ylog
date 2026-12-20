@@ -1,14 +1,80 @@
 {
   "name": "ylog",
-  "version": "0.1.0",
-  "description": "紙の日記と同じ考えの、チャット形式のジャーナリング",
+  "version": "0.2.0",
+  "description": "Chat-style journaling app / チャット形式のジャーナリング",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/store.test.js"
+    "test": "node test/store.test.js",
+    "dist": "electron-builder --publish never"
   },
   "devDependencies": {
-    "electron": "45.8.2"
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "author": "Yurii7812",
+  "homepage": "https://github.com/Yurii7812/ylog",
+  "build": {
+    "appId": "io.github.yurii7812.ylog",
+    "productName": "ylog",
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**",
+      "src/**",
+      "build/icon.png",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "artifactName": "ylog-${os}-${arch}.${ext}",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "ylog-setup.${ext}",
+      "shortcutName": "ylog"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "identity": null
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "Office",
+      "executableName": "ylog",
+      "synopsis": "Chat-style journaling"
+    }
   }
 }

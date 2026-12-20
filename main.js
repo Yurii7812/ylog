@@ -19,6 +19,12 @@ function saveSettings(s) {
   fs.renameSync(tmp, settingsFile());
 }
 
+// 言葉: 設定（lang）か、パソコンの言語（日本語なら ja、ほかは en）
+function lang() {
+  if (settings.lang === 'ja' || settings.lang === 'en') return settings.lang;
+  return /^ja/i.test(app.getLocale() || '') ? 'ja' : 'en';
+}
+
 let win = null;
 let store = null;
 let settings = {};
@@ -28,7 +34,7 @@ let migrated = null;
 async function chooseDir() {
   if (process.env.YLOG_DIR) return path.resolve(process.env.YLOG_DIR);
   if (settings.dir && fs.existsSync(settings.dir)) return settings.dir;
-  const r = await dialog.showOpenDialog({ title: '日記を置くフォルダを選ぶ', properties: ['openDirectory', 'createDirectory'] });
+  const r = await dialog.showOpenDialog({ title: lang() === 'ja' ? '日記を置くフォルダを選ぶ' : 'Choose a folder for your journal', properties: ['openDirectory', 'createDirectory'] });
   if (r.canceled || !r.filePaths[0]) return null;
   settings.dir = r.filePaths[0];
   saveSettings(settings);
@@ -74,11 +80,18 @@ function setupIpc() {
   api('fileUrl', (f) => 'file://' + path.join(store.dir, path.basename(f)).split('/').map(encodeURIComponent).join('/'));
   api('dir', () => store.dir);
   // indexAutoCommit: ← / + を押した時点で新しい項目を確定する（既定）。false で Enter を待つ（画面には出さない設定）
-  api('settings', () => ({ indexAutoCommit: settings.indexAutoCommit !== false, panelWidth: settings.panelWidth || null, migrated }));
+  api('settings', () => ({ indexAutoCommit: settings.indexAutoCommit !== false, panelWidth: settings.panelWidth || null, tutorialSeen: !!settings.tutorialSeen, migrated }));
   api('saveUi', (o) => {
     if ('panelWidth' in o) { if (o.panelWidth) settings.panelWidth = o.panelWidth; else delete settings.panelWidth; }
+    if ('tutorialSeen' in o) settings.tutorialSeen = !!o.tutorialSeen;
     saveSettings(settings);
   });
+  api('setLang', (l) => {
+    settings.lang = l === 'en' ? 'en' : 'ja';
+    saveSettings(settings);
+    if (win) win.webContents.reload();
+  });
+  ipcMain.on('lang', (e) => { e.returnValue = lang(); });
   api('clipboardHasImage', () => !clipboard.readImage().isEmpty());
   api('pasteImage', () => {
     const img = clipboard.readImage();
@@ -87,8 +100,20 @@ function setupIpc() {
   });
 }
 
+// 初めて開いたとき: まず言語を選ぶ（フォルダ選びより前）
+async function chooseLang() {
+  if (settings.lang === 'ja' || settings.lang === 'en') return;
+  const r = await dialog.showMessageBox({
+    type: 'question', title: 'ylog', buttons: ['日本語', 'English'], defaultId: /^ja/i.test(app.getLocale() || '') ? 0 : 1,
+    cancelId: -1, noLink: true, message: '言語を選んでください\nChoose your language',
+  });
+  settings.lang = r.response === 0 ? 'ja' : r.response === 1 ? 'en' : (/^ja/i.test(app.getLocale() || '') ? 'ja' : 'en');
+  saveSettings(settings);
+}
+
 async function createWindow() {
   settings = loadSettings();
+  if (!process.env.YLOG_SHOT) await chooseLang();
   const dir = await chooseDir();
   if (!dir) { app.quit(); return; }
   fs.mkdirSync(dir, { recursive: true });
@@ -98,6 +123,7 @@ async function createWindow() {
   watch(dir);
   Menu.setApplicationMenu(null);
   win = new BrowserWindow({
+    icon: path.join(__dirname, 'build', 'icon.png'),
     width: 1280, height: 820, minWidth: 420, minHeight: 360,
     backgroundColor: '#17191c',
     title: 'ylog',

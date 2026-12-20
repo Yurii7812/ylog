@@ -214,3 +214,11 @@ mark{background:#6b5a1e;color:var(--fg);border-radius:2px}
 .res .blk .dh{align-self:flex-start;cursor:pointer;color:var(--dim);font-size:14px}
 .res .blk .dh:hover{color:var(--fg)}
 .res .b{font-size:17px}
+
+/* 使い方 */
+.tut{display:flex;flex-direction:column;gap:8px}
+.tut h2{margin:0;font-size:20px}
+.tut p{margin:0 0 6px;line-height:1.7;min-height:7.5em}
+.tut .tnum{font-size:13px}
+.tut .btns{align-items:center}
+.tut select{font-family:inherit;font-size:14px;background:var(--input);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:2px 6px}
