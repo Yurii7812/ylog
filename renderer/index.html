@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>ylog</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="panel">
+    <div class="tabs"><button id="tabRecent">最近</button><button id="tabGroups" class="on">グループ</button></div>
+    <div id="panelBody"></div>
+  </aside>
+  <div id="scrim"></div>
+  <main id="main">
+    <div id="bar">
+      <button id="prev" title="前のページ">◀</button>
+      <span id="dateLabel" title="カレンダー"></span>
+      <button id="next" title="次のページ">▶</button>
+      <button id="today" title="一番新しいページ">今日</button>
+      <span class="sp"></span>
+      <button class="tb" id="attachBtn" title="Ctrl+V で貼っても入る">添付</button>
+      <button class="tb" id="bigBtn" title="Ctrl+K">大区切り</button>
+      <button class="tb" id="smallBtn" title="Ctrl+L">小区切り</button>
+      <span style="width:10px"></span>
+      <button id="searchBtn" title="Ctrl+F">検索</button>
+      <button id="panelBtn" title="Ctrl+P">グループ</button>
+    </div>
+    <div id="selband" hidden>
+      <span id="selCount"></span>
+      <button class="tb" id="selQuote">引用</button>
+      <button class="tb" id="selGroup">グループに入れる…</button>
+      <button class="tb" id="selDelete">削除</button>
+      <span class="sp"></span>
+      <button class="tb" id="selClose" title="Ctrl+M / Esc">×</button>
+    </div>
+    <div id="stream"><div class="inner" id="streamInner"></div></div>
+    <div id="inbar">
+      <div id="chips"></div>
+      <div id="input" class="ed f" contenteditable="true" data-ph="ここに書く" spellcheck="false"></div>
+    </div>
+  </main>
+</div>
+<div id="cal" hidden></div>
+<div id="menu" hidden></div>
+<div id="tip" hidden></div>
+<div id="toast" hidden></div>
+<div id="viewer" hidden><img alt=""></div>
+<div id="dialogs"></div>
+<script src="app.js"></script>
+</body>
+</html>

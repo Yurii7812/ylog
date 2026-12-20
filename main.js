@@ -1,0 +1,123 @@
+'use strict';
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, clipboard } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const { createStore } = require('./src/store');
+
+// Wayland で日本語入力（fcitx5 など）を使うため
+if (process.platform === 'linux' && !process.env.YLOG_X11) {
+  app.commandLine.appendSwitch('enable-wayland-ime');
+  app.commandLine.appendSwitch('wayland-text-input-version', '3');
+}
+
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+function loadSettings() { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { return {}; } }
+function saveSettings(s) {
+  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+  const tmp = settingsFile() + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
+  fs.renameSync(tmp, settingsFile());
+}
+
+let win = null;
+let store = null;
+let settings = {};
+let watcher = null;
+
+async function chooseDir() {
+  if (process.env.YLOG_DIR) return path.resolve(process.env.YLOG_DIR);
+  if (settings.dir && fs.existsSync(settings.dir)) return settings.dir;
+  const r = await dialog.showOpenDialog({ title: '日記を置くフォルダを選ぶ', properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  settings.dir = r.filePaths[0];
+  saveSettings(settings);
+  return settings.dir;
+}
+
+function watch(dir) {
+  if (watcher) watcher.close();
+  let timer = null;
+  const changed = new Set();
+  watcher = fs.watch(dir, (ev, name) => {
+    if (!name || name.startsWith('.') || !store.isOwnFile(name)) return;
+    changed.add(name);
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const list = [...changed]; changed.clear();
+      if (win && !win.isDestroyed()) win.webContents.send('changed', list);
+    }, 150);
+  });
+}
+
+function api(name, fn) {
+  ipcMain.handle(name, async (_e, ...args) => {
+    try { return { ok: true, value: await fn(...args) }; } catch (e) { return { ok: false, error: e.message }; }
+  });
+}
+
+function setupIpc() {
+  const s = () => store;
+  for (const k of ['listPages', 'latestPage', 'pageView', 'appendBubble', 'addSeparator', 'editBubble', 'deleteBubble',
+    'deleteBlockAt', 'getBubble', 'idLabel', 'resolveId', 'linkFor', 'listGroups', 'groupView', 'createGroup', 'renameGroup',
+    'deleteGroup', 'countReferences', 'addChild', 'removeChild', 'createChildGroup', 'canAddChild', 'addLine', 'addBubbles',
+    'editLine', 'removeLines', 'getLines', 'transferLines', 'pasteLines', 'tree', 'search', 'linkInfo', 'today']) {
+    api(k, (...a) => s()[k](...a));
+  }
+  api('saveAttachment', (o) => store.saveAttachment(o));
+  api('pickAttachments', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] });
+    if (r.canceled) return [];
+    return r.filePaths.map((f) => store.saveAttachment({ srcPath: f }));
+  });
+  api('openFile', (f) => shell.openPath(path.join(store.dir, path.basename(f))));
+  api('fileUrl', (f) => 'file://' + path.join(store.dir, path.basename(f)).split('/').map(encodeURIComponent).join('/'));
+  api('dir', () => store.dir);
+  api('settings', () => ({ recent: settings.recent || [], sort: settings.sort || null, insertedAt: settings.insertedAt || {} }));
+  api('saveUi', (o) => {
+    for (const k of ['recent', 'sort', 'insertedAt']) if (o[k] !== undefined) settings[k] = o[k];
+    saveSettings(settings);
+  });
+  api('clipboardHasImage', () => !clipboard.readImage().isEmpty());
+  api('pasteImage', () => {
+    const img = clipboard.readImage();
+    if (img.isEmpty()) return null;
+    return store.saveAttachment({ data: img.toPNG(), name: 'paste.png' });
+  });
+}
+
+async function createWindow() {
+  settings = loadSettings();
+  const dir = await chooseDir();
+  if (!dir) { app.quit(); return; }
+  fs.mkdirSync(dir, { recursive: true });
+  store = createStore(dir);
+  watch(dir);
+  Menu.setApplicationMenu(null);
+  win = new BrowserWindow({
+    width: 1280, height: 820, minWidth: 420, minHeight: 360,
+    backgroundColor: '#17191c',
+    title: 'ylog',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false },
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    e.preventDefault();
+    if (/^https?:/.test(url)) shell.openExternal(url);
+  });
+  if (process.env.YLOG_SHOT) {
+    // 画面の試験用: 窓の写真を撮って終わる
+    win.webContents.once('did-finish-load', () => setTimeout(async () => {
+      if (process.env.YLOG_SHOT_JS) { try { await win.webContents.executeJavaScript(fs.readFileSync(process.env.YLOG_SHOT_JS, 'utf8')); } catch (e) { console.error(e); } await new Promise((r) => setTimeout(r, 800)); }
+      const img = await win.webContents.capturePage();
+      fs.writeFileSync(process.env.YLOG_SHOT, img.toPNG());
+      app.quit();
+    }, 1500));
+  }
+}
+
+app.whenReady().then(() => { setupIpc(); createWindow(); });
+app.on('window-all-closed', () => app.quit());

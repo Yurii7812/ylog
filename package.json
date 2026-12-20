@@ -1,0 +1,14 @@
+{
+  "name": "ylog",
+  "version": "0.1.0",
+  "description": "紙の日記と同じ考えの、チャット形式のジャーナリング",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/store.test.js"
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
+}
