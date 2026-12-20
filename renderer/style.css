@@ -237,3 +237,8 @@ mark{background:#6b5a1e;color:var(--fg);border-radius:2px}
 #coach.ok p::before{content:'✓ ';color:#5fb37f;font-weight:bold}
 body.practice #bar::after{content:'練習用のフォルダ';font-size:12px;color:#e2b44c;margin-left:6px;align-self:center}
 html[lang=en] body.practice #bar::after{content:'Practice folder'}
+.offer .list{display:flex;flex-direction:column;gap:8px}
+.offer .list .opt{word-break:normal;font-family:inherit;font-size:15px;display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.offer .list .opt:hover{border-color:#e2b44c;background:#2a2f36}
+.offer .list .opt b{font-size:16px}
+.offer .list .opt .sub{font-size:13px;color:var(--dim);margin:0;white-space:normal}

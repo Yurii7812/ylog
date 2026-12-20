@@ -1531,7 +1531,7 @@ async function openSettings() {
       <select class="lang"><option value="ja">日本語</option><option value="en">English</option></select></div>
     <div class="row"><div class="lbl">${t('使い方')}</div>
       <div class="btns l"><button class="prac">${t('練習する（触りながら覚える）')}</button></div>
-      <div class="s">${t('練習用の一時フォルダで動かす。本物の日記には書かない。終わると消える。')}</div></div>
+      </div>
     <div class="btns"><button class="cls on">${t('閉じる')}</button></div></div>`);
   back._cancel = () => { close(); input.focus(); };
   $('.cls', dlg).onclick = back._cancel;
@@ -1541,23 +1541,26 @@ async function openSettings() {
   const sel = $('.lang', dlg);
   sel.value = LANG;
   sel.onchange = () => call('setLang', sel.value);
-  $('.prac', dlg).onclick = () => { close(); call('startPractice'); };
+  $('.prac', dlg).onclick = () => { close(); offerPractice(); };
   $('.cls', dlg).focus();
 }
 $('#setBtn').onclick = () => openSettings();
 
 // ---------- 使い方: 初めて開いたとき ----------
 
-function offerPractice() {
-  if ($('#dialogs .offer')) return;
-  const { back, dlg, close } = dialog(`<div class="setg offer"><h2>${t('ylog へようこそ')}</h2>
-    <p>${t('練習用のフォルダで、実際に触りながら使い方を覚えられます（5分くらい）。本物の日記には書きません。あとから ⚙ の設定でも始められます。')}</p>
-    <div class="btns"><button class="no">${t('あとで')}</button><button class="yes on">${t('練習する')}</button></div></div>`);
-  const done = () => { close(); call('saveUi', { tutorialSeen: true }); input.focus(); };
-  back._cancel = done;
-  $('.no', dlg).onclick = done;
-  $('.yes', dlg).onclick = () => { close(); call('saveUi', { tutorialSeen: true }); call('startPractice'); };
-  $('.yes', dlg).focus();
+// welcome=true: 初めて開いたとき（「あとで」で閉じると、次からは出さない）
+function offerPractice({ welcome = false } = {}) {
+  if ($('#dialogs .offer') || S.practice) return;
+  const { back, dlg, close } = dialog(`<div class="setg offer"><h2>${welcome ? t('ylog へようこそ') : t('練習')}</h2>
+    <p>${t('実際に触りながら使い方を覚えられます（5分くらい）。練習で書いたものを残しますか？')}</p>
+    <div class="list"><div class="opt keep0"><b>${t('残さない')}</b><span class="sub">${t('練習用の一時フォルダで練習する。本物の日記には書かない。終わると消える。')}</span></div>
+    <div class="opt keep1"><b>${t('残す')}</b><span class="sub">${t('いまの日記でそのまま練習する。書いたもの・区切り・印・インデックスの項目は残る。')}</span></div></div>
+    <div class="btns"><button class="no">${welcome ? t('あとで') : t('やめる')}</button></div></div>`);
+  const seen = () => { if (welcome) call('saveUi', { tutorialSeen: true }); };
+  back._cancel = () => { close(); seen(); input.focus(); };
+  $('.no', dlg).onclick = back._cancel;
+  $('.keep0', dlg).onclick = () => { close(); seen(); call('startPractice'); };
+  $('.keep1', dlg).onclick = () => { close(); seen(); startCoach({ keep: true }); };
 }
 
 // ---------- 練習（触りながら覚える） ----------
@@ -1565,23 +1568,23 @@ function offerPractice() {
 
 const PRACTICE = [
   { el: '#input', text: '下の欄に、いま思っていることを何か書いて Enter で送ってください（改行は Shift+Enter）。',
-    done: () => $$('#streamInner .b').length >= 1 },
+    done: (c) => more(c, 'bubbles') },
   { el: '#input', text: 'もう一つ書いてみましょう。書いたものは、いつも一番下に足されます。',
-    done: (c) => $$('#streamInner .b').length >= c.n0 + 1, init: (c) => { c.n0 = $$('#streamInner .b').length; } },
+    done: (c) => more(c, 'bubbles') },
   { el: '#bigBtn', text: '話が変わったら区切りを入れます。Ctrl+K を押してください（上の「大区切り」でも）。',
-    done: () => !!$('#streamInner .sep.big') },
+    done: (c) => more(c, 'big') },
   { el: '#smallBtn', text: '少しだけ話が変わったときは小区切り。Ctrl+L を押してください。線に乗せると出る × で消せます。',
-    done: () => !!$('#streamInner .sep.sm') },
+    done: (c) => more(c, 'small') },
   { el: () => lastBubble(), text: 'あとで見返したい吹き出しに印を付けます。吹き出しにマウスを乗せて、右下の ☆ を押してください。',
-    done: () => S.marks.later.size >= 1 },
+    done: (c) => more(c, 'marks') },
   { el: '#ixInput', text: '左はインデックスです。左下の欄に要点や疑問を一言書いて（Enter は押さずに）、右の吹き出しに乗せて出る ← を押してください。その吹き出しへのリンクごと、項目になります。',
-    done: () => S.ix.items.some((i) => /\]\(/.test(i.text)) },
+    done: (c) => more(c, 'linked') },
   { el: () => $('#ixInner .ix'), text: '項目にトピック（分類）を付けます。項目に乗せて右上のタグの形を押し、名前を打って Enter（新しく作れます）。/ で階層にできます（例: 練習/はじめて）。',
-    done: () => S.ix.items.some((i) => i.topic) },
+    done: (c) => more(c, 'topics') },
   { el: '#topicBtn', text: '左上のボタンで、トピックごとに絞り込めます。押してトピックを選び、そのあと「すべて」に戻してください。',
     done: (c) => { if (S.filter.kind === 'path') c.seen = true; return c.seen && S.filter.kind === 'all'; } },
   { el: () => lastBubble(), text: '吹き出しの続きを書けます。吹き出しを Ctrl+クリック（または左に出る ↩）して、下の欄に続きを書いて送ってください。',
-    done: () => !!$('#streamInner .b .q') },
+    done: (c) => more(c, 'quotes') },
   { el: () => $('#streamInner .b .q'), text: '続きの吹き出しの引用に乗せて「連なり」を押すと、つながった吹き出しだけが並びます。押してみてください。',
     done: () => !!S.thread },
   { el: '#bandClose', text: 'Esc（または ×）で元に戻ります。',
@@ -1591,26 +1594,41 @@ const PRACTICE = [
   { el: '#searchBtn', text: 'Ctrl+F で検索します。押して何か探し、Esc で閉じてください。',
     done: (c) => { if ($('#dialogs input.search')) c.seen = true; return c.seen && !$('#dialogs input.search'); } },
   { el: '#setBtn', text: 'おしまいです。日記のフォルダや言語は、右上の ⚙ で変えられます。「終わる」で練習用のフォルダを消して、本物の日記に戻ります。',
+    keepText: 'おしまいです。日記のフォルダや言語は、右上の ⚙ で変えられます。練習で書いたものは、そのまま残っています（要らなければ右クリックで消せます）。',
     last: true },
 ];
 
+// 数えるもの。段を始めたときの数と比べて、増えたら「できた」
+function counts() {
+  return {
+    bubbles: $$('#streamInner .b').length, big: $$('#streamInner .sep.big').length, small: $$('#streamInner .sep.sm').length,
+    marks: S.marks.later.size, linked: S.ix.items.filter((i) => /\]\(/.test(i.text)).length,
+    topics: S.ix.items.filter((i) => i.topic).length, quotes: $$('#streamInner .b .q').length,
+  };
+}
+function more(c, k) { return counts()[k] > c.base[k]; }
 function lastBubble() { const l = $$('#streamInner .b'); return l[l.length - 1] || null; }
 
-function startCoach() {
+function startCoach({ keep = false } = {}) {
+  if ($('#coach')) return;
   const card = document.createElement('div');
   card.id = 'coach';
   const ring = document.createElement('div');
   ring.id = 'coachRing';
   document.body.append(ring, card);
   let i = 0; let ctx = {};
-  const finish = () => call('endPractice');
+  let timer = null;
+  const finish = () => {
+    if (!keep) { call('endPractice'); return; }
+    clearInterval(timer); card.remove(); ring.remove(); S.practice = false; document.body.classList.remove('practice'); input.focus();
+  };
   const next = () => { if (i < PRACTICE.length - 1) { i++; show(); } };
   const show = () => {
     const st = PRACTICE[i];
-    ctx = {}; if (st.init) st.init(ctx);
+    ctx = { base: counts() }; if (st.init) st.init(ctx);
     card.innerHTML = `<div class="hd"><b>${t('練習')}</b><span class="s">${i + 1} / ${PRACTICE.length}</span><span class="sp"></span>
       <button class="tb skip">${t('飛ばす')}</button><button class="tb end">${t('練習をやめる')}</button></div>
-      <p>${esc(t(st.text))}</p>${st.last ? `<div class="btns"><button class="on fin">${t('終わる')}</button></div>` : ''}`;
+      <p>${esc(t(keep && st.keepText ? st.keepText : st.text))}</p>${st.last ? `<div class="btns"><button class="on fin">${t('終わる')}</button></div>` : ''}`;
     $('.skip', card).onclick = next;
     $('.end', card).onclick = finish;
     if (st.last) { $('.skip', card).hidden = true; $('.fin', card).onclick = finish; }
@@ -1631,8 +1649,10 @@ function startCoach() {
       setTimeout(() => { passing = false; next(); }, 700);
     }
   };
+  S.practice = true;
+  if (!keep) document.body.classList.add('practice');
   show();
-  setInterval(tick, 250);
+  timer = setInterval(tick, 250);
 }
 
 $('#helpBtn').onclick = () => { if (!S.practice) offerPractice(); };
@@ -1654,8 +1674,7 @@ $('#helpBtn').onclick = () => { if (!S.practice) offerPractice(); };
   await loadStream({ scroll: 'bottom' });
   await refreshIndex({ scroll: 'bottom' });
   input.focus();
-  S.practice = !!st.practice;
-  if (S.practice) { document.body.classList.add('practice'); startCoach(); }
-  else if (!st.tutorialSeen) offerPractice();
+  if (st.practice) startCoach();
+  else if (!st.tutorialSeen) offerPractice({ welcome: true });
   if (st.migrated) toast(t('グループ {g}個を インデックスへ移した（{n}項目・元は old-groups/）', { g: st.migrated.groups, n: st.migrated.items }), 5000);
 })();
